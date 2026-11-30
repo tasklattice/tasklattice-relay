@@ -1,6 +1,3 @@
-{{- if hasKey .Values.litellm "caCertificate" }}
-{{- fail "litellm.caCertificate was removed; use litellm.caCertificateBase64 with Base64-encoded PEM" }}
-{{- end }}
 {{- if .Values.litellm.caCertificateBase64 }}
 {{- $encoded := regexReplaceAll "[\\r\\n\\t ]" .Values.litellm.caCertificateBase64 "" -}}
 {{- $pem := b64dec $encoded -}}

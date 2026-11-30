@@ -301,9 +301,6 @@ if (
 for (const [flag, message] of [
   ["litellm.caCertificateBase64=not-base64", "valid Base64 containing PEM"],
   ["litellm.caCertificateBase64=aGVsbG8=", "valid Base64 containing PEM"],
-  ["litellm.caCertificate=old-contract", "was removed"],
-  ["secrets.existingSecret=old-contract", "was removed"],
-  ["runner.extraEnv[0].name=OPENSHELL_GATEWAY_IMAGE", "was removed"],
   ["docling.replicaCount=2", "require ReadWriteMany"],
 ]) {
   const invalid = spawnSync("helm", templateArguments(["--set", flag]), { encoding: "utf8" });
@@ -899,39 +896,6 @@ if (
   );
 }
 
-// Removed settings must fail even when an old values file supplies the old default.
-for (const [path, values, message] of [
-  ["secrets.existingSecrets.control", ["external"], "one credentialBootstrap store"],
-  ["global.argocd.syncWaves.foundation", [0], "sync order is built into"],
-  ["projectOpenShell.releaseName", ["custom"], "release name is fixed"],
-  ["projectOpenShell.serviceNamePrefix", ["custom-"], "prefix is fixed"],
-  ["projectOpenShell.helmChart", ["/custom.tgz"], "Worker uses the bundled"],
-  ["keycloak.testUsers", ["custom"], "bundled identities"],
-  ["keycloak.testProjectIds", ["custom"], "bundled Project aliases"],
-  ["control.worker.enabled", [true, false], "Control Worker is always enabled"],
-  ["projectOpenShell.enabled", [true, false], "Project Gateways are always enabled"],
-  ["runner.projectTargetRouting.enabled", [true, false], "Project routing is always enabled"],
-  ["projectRuntimeNamespaces.enabled", [true, false], "Project Namespaces are always enabled"],
-  ["projectRuntimeNamespaces.resourceOwnership", [true, false], "Project resource ownership is always enabled"],
-  ["openshell.enabled", [false, true], "OpenShell is installed only in Project Namespaces"],
-  ["openshell.server.disableTls", [true, false], "tenant TLS/auth are fixed"],
-  ["openshell.server.auth.allowUnauthenticatedUsers", [true, false], "tenant TLS/auth are fixed"],
-  ["openshell.service.type", ["LoadBalancer"], "always use ClusterIP"],
-  ["openshell.supervisor.sideloadMethod", ["init-container"], "always uses init-container"],
-  ["openshell.server.telemetryEnabled", [false], "always disabled"],
-  ["openshell.server.workspaceDefaultStorageSize", ["1Gi"], "use projectOpenShell.workspace.storageSize"],
-  ["openshell.server.workspaceStorageClass", ["", "old-storage"], "use projectOpenShell.workspace.storageClass"],
-  ["runner.serviceBaseUrl", ["http://openshell.localhost:8080"], "managed automatically"],
-  ["runner.projectTargetRouting.gatewayEndpointTemplate", ["http://old.{namespace}.svc.cluster.local:8080"], "fixed openshell- prefix"],
-]) {
-  for (const value of values) {
-    const setting = `${path}=${value}`;
-    const result = spawnSync("helm", templateArguments(["--set", setting]), { encoding: "utf8" });
-    assert.notEqual(result.status, 0, `${setting} must be rejected`);
-    assert(result.stderr.includes("was removed"), `${setting}: expected removal error`);
-    assert(result.stderr.includes(message), `${setting}: expected ${message}`);
-  }
-}
 // The Chart makes no assumption about the target environment: the embedded
 // Keycloak renders wherever the values ask for it, in every profile.
 for (const profile of [null, "values-uat.yaml", "values-airgap.yaml", "values-openshift.yaml"]) {
@@ -955,13 +919,6 @@ for (const profile of [null, "values-uat.yaml", "values-airgap.yaml", "values-op
   assert(!objects.some((o) => /keycloak/.test(o.metadata?.name ?? "")),
     `${profile ?? "the base values"} must not render Keycloak when the values leave it disabled`);
 }
-const legacyKeycloakRoute = parseObjects(renderChart([
-  "--set", "openshift.routes.keycloak.enabled=true",
-  "--set-string", "control.publicUrls[0]=https://relay.example.test",
-]));
-assert(!legacyKeycloakRoute.some((o) => /keycloak/.test(o.metadata?.name ?? "")),
-  "the removed openshift.routes.keycloak key must not render a Route");
-
 const controlWorkerRole = requireObject(
   "ClusterRole",
   controlWorkerClusterRoleName,

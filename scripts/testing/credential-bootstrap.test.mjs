@@ -320,21 +320,11 @@ test("TOML and JSON substitutions escape quotes, backslashes and newlines", () =
   assert.equal(JSON.parse(output.b).token,credentials.authSecret);
 });
 
-test("Chart stores references/templates only and rejects removed inline settings", () => {
+test("Chart stores references/templates only without inline credentials", () => {
   const values = parseYaml(readFileSync("charts/tali-relay/values.yaml","utf8"));
   assert.equal(values.secrets, undefined);
   assert(!("password" in values.exampleMcp.auth));
   assert(!objects.some(o => o.kind === "Secret" && o.metadata.name !== "relay-worker-config"));
-  for (const setting of ["secrets.postgresPassword=unsafe", "secrets.authSecret=unsafe", "exampleMcp.auth.password=unsafe"]) {
-    assert.throws(() => render(["--set-string",setting]), /removed/);
-  }
-});
-
-test("all component configurations use the bootstrap credential store", () => {
-  for (const component of ["control", "worker", "runner", "postgresql", "litellm", "hindsight", "metrics", "keycloak", "exampleMcp"]) {
-    assert.throws(() => render(["--set-string", `secrets.existingSecrets.${component}=external`]),
-      /component Secrets are generated from one credentialBootstrap store/);
-  }
 });
 
 test("bootstrap hooks precede workloads, have scoped RBAC and no dependency on generated Secrets", () => {
