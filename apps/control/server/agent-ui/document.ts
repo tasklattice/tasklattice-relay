@@ -1,8 +1,10 @@
 /** The native document is given an opaque origin by the response CSP sandbox. */
 function nativeBootstrap(prefix: string, platform: string, publicBase: string, expiresAt: number) {
   // Native UIs must detect these origin-bound capabilities as unavailable.
-  // Do not let an optional service-worker registration abort application startup.
-  Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
+  // Opaque origins expose Web Locks but reject requests. Hermes claims a PTY
+  // attach lock before opening its socket, and falls back when locks are absent.
+  // Our per-document sessionStorage already isolates its attach token by tab.
+  for (const name of ["serviceWorker", "locks"]) Reflect.deleteProperty(Navigator.prototype, name);
   const root = new URL(prefix, location.href);
   const mapUrl = (value: string | URL) => {
     const url = new URL(String(value), document.baseURI);
