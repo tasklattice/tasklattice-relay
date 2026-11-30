@@ -1,0 +1,45 @@
+{{- if .Values.openshell.sandboxCompatibility.omitSupplementalGroupsPolicy -}}
+{{- $component := "sandbox-supplemental-groups-compat" -}}
+{{- $name := include "tali.componentName" (dict "root" . "component" $component) -}}
+{{- $clusterScopeId := printf "%s/%s" .Release.Namespace $name -}}
+{{- $policyName := printf "%s-%s" ($name | trunc 48 | trimSuffix "-") ($clusterScopeId | sha256sum | trunc 12) -}}
+# Compatibility policy for container runtimes (such as OrbStack's cri-dockerd)
+# that reject supplementalGroupsPolicy: Strict. OpenShell 0.1.10 allows
+# supplementalGroupsPolicy to be omitted and still enforces exact runtime groups
+# inside its sandbox boundary confirmation.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: {{ $policyName }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "foundation") | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["agents.x-k8s.io"]
+        apiVersions: ["v1beta1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["sandboxes"]
+  matchConditions:
+    - name: has-supplemental-groups-policy
+      expression: "has(object.spec.podTemplate) && has(object.spec.podTemplate.spec) && has(object.spec.podTemplate.spec.securityContext) && has(object.spec.podTemplate.spec.securityContext.supplementalGroupsPolicy)"
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: "[JSONPatch{op: 'remove', path: '/spec/podTemplate/spec/securityContext/supplementalGroupsPolicy'}]"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ $policyName }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "foundation") | nindent 4 }}
+spec:
+  policyName: {{ $policyName }}
+{{- end -}}

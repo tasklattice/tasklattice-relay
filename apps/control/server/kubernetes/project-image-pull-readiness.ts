@@ -212,7 +212,7 @@ export async function prepareRuntimeImagePull(target: Target, image: string, sec
 export async function prepareGatewayImagePull(target: Target, config: {
   releaseName: string; serviceNamePrefix: string;
   gatewayImageRepository: string; gatewayImageTag: string; imagePullSecrets: PullSecret[];
-  supervisorImageRepository: string; supervisorImageTag: string; sandboxImage: string; sandboxImages?: string[] | undefined; sandboxImagePullSecrets: PullSecret[];
+  supervisorImageRepository: string; supervisorImageTag: string; sandboxImage: string; sandboxImages?: string[] | undefined; sandboxRuntimeImage?: string; sandboxImagePullSecrets: PullSecret[];
 }) {
   if (!getWorkerConfig().openshift.enabled) return undefined;
   const names = projectPullServiceAccounts(`${config.serviceNamePrefix}${target.namespace}`);
@@ -221,7 +221,7 @@ export async function prepareGatewayImagePull(target: Target, config: {
     { name: names.gateway, managed: true, release: config.releaseName, images: [gateway], secrets: config.imagePullSecrets },
     { name: names.certgen, managed: true, release: config.releaseName, hook: true, images: [gateway], secrets: config.imagePullSecrets },
     { name: names.sandbox, managed: true, release: config.releaseName,
-      images: [config.sandboxImage, ...(config.sandboxImages ?? []), `${config.supervisorImageRepository}:${config.supervisorImageTag}`], secrets: config.sandboxImagePullSecrets },
+      images: [config.sandboxImage, ...(config.sandboxRuntimeImage ? [config.sandboxRuntimeImage] : []), ...(config.sandboxImages ?? []), `${config.supervisorImageRepository}:${config.supervisorImageTag}`], secrets: config.sandboxImagePullSecrets },
   ]);
   return { gatewaySecrets: gatewaySecrets!, certgenSecrets: certgenSecrets!, sandboxSecrets: sandboxSecrets! };
 }
@@ -234,7 +234,7 @@ export function validateWorkerImageSources(config = getWorkerConfig()): void {
   }
   const gateway = config.project_openshell;
   if (gateway.enabled) images.push(`${gateway.gatewayImageRepository}:${gateway.gatewayImageTag}`,
-    `${gateway.supervisorImageRepository}:${gateway.supervisorImageTag}`, gateway.sandboxImage,
+    `${gateway.supervisorImageRepository}:${gateway.supervisorImageTag}`, gateway.sandboxRuntimeImage, gateway.sandboxImage,
     ...(gateway.sandboxImages ?? []));
   validateProjectImageSources(images, config.openshift);
 }

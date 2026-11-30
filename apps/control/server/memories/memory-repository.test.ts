@@ -107,7 +107,7 @@ describe("MemoryRepository", () => {
     await repository.bindPrimary({
       memoryId: firstMemory.id,
       instanceId: "memory-agent-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
       idempotencyKey: "bind:first:a",
     });
 
@@ -121,7 +121,7 @@ describe("MemoryRepository", () => {
     await expect(repository.bindPrimary({
       memoryId: secondMemory.id,
       instanceId: "memory-agent-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
       idempotencyKey: "bind:second:a",
     })).rejects.toThrow();
   });
@@ -143,7 +143,7 @@ describe("MemoryRepository", () => {
     await expect(repository.bindPrimary({
       memoryId: memory.id,
       instanceId: "memory-agent-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
       idempotencyKey: "bind:deleting:a",
     })).rejects.toThrow("ready, unbound Memory");
   });

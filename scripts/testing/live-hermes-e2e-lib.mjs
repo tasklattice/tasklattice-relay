@@ -63,11 +63,8 @@ export function terminalResize(cols, rows) {
 }
 
 export function inferenceTuiReady(output, agentPlatform) {
-  if (agentPlatform === "openclaw") {
-    return /gateway connected\s*\|\s*idle/i.test(stripAnsi(output));
-  }
   if (agentPlatform === "hermes") return hermesTuiReady(output);
-  return stripAnsi(output).trim().length > 0;
+  return agentPlatform === "pi" && /Pi > /i.test(stripAnsi(output));
 }
 
 export async function eventually(operation, {
@@ -408,7 +405,7 @@ export async function runRelayTerminalInference({
         socket.send(terminalPrompt(prompt));
         // Interactive TUIs can coalesce a burst containing both text and
         // Enter into one edit operation. Preserve a real keystroke boundary
-        // so OpenClaw, Hermes, and Deep Agents all submit the prompt.
+        // so Hermes and Pi all submit the prompt.
         setTimeout(() => socket.send("\r"), 500);
         return;
       }

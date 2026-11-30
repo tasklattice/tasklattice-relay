@@ -11,11 +11,11 @@ SDK automatic retries are disabled: Relay owns the recall deadline and outbox
 retry schedule. The launcher supplies Bank context for native knowledge-page
 calls; review that adapter when changing the provider version.
 
-Dcode 0.1.71 and Pi 0.84.1 stay at the NemoClaw v0.0.138 versions. Both images
-include the official Hindsight coding plugin 0.8.2. Creating either Agent with
-Memory automatically attaches the bundled Hindsight Skill; Native mode keeps
-the harness's built-in behavior. Package downloads are required only at build
-time, while runtime traffic uses the project's internal bridge and model route.
+NemoClaw v0.1.0-rc.7 supports Hermes and Pi. Hermes loads the pinned
+official Hindsight provider through its public configuration backend. Pi exposes the preinstalled Hindsight coding
+plugin 0.8.2 as local MCP tools, with explicit capture rather than native session
+hooks. Runtime traffic uses the Instance-scoped internal Bridge. See the
+[current runtime contract](nemoclaw-v0.1.0-rc.7.md).
 
 ## Configuration and gradual rollout
 
@@ -94,7 +94,7 @@ retention policy.
 - A degraded Memory remains visible with its safe error summary. Use Provider
   Settings to confirm health, then use Retry for provisioning failures.
 - Agent deletion detaches the binding and leaves the Memory `unbound`; rebind
-  that same Memory during a later OpenClaw or Hermes Agent creation.
+  that same Memory during a later Hermes or Pi Agent creation.
 - A dead-letter outbox row may be replayed by an authorized administrator after
   the provider is healthy. Replay is rate-limited and audited.
 - A `deletion_failed` Memory is not reusable. Retry deletion rather than
@@ -173,14 +173,6 @@ content-free audit/tombstone evidence required by policy.
 | Memory UI disappears after rollout | Environment flag and Project allowlist | Add the Project deliberately; running bound Agents remain intact |
 
 ## Hermes native Hindsight
-
-The native Hermes provider is bundled in the pinned runtime image and uses
-`hindsight-client==0.6.1`. Frontend Native selects builtin memory; selecting a
-Project Memory configures `hindsight` in both CLI and Dashboard. The existing
-Project Runtime Bridge carries the native Hindsight protocol with a scoped
-Instance credential. No additional service or custom Hermes MemoryProvider is
-installed. Retain uses Hindsight's native async queue, so Relay outbox replay
-applies to the OpenClaw integration only.
 
 For NVIDIA hosted embeddings, `nvidia/nemotron-3.5-embed-1b` is configured with
 1536 dimensions, matching the default Hindsight schema. A successful model

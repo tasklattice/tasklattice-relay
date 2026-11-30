@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   agentPlatformPresentations,
-  getAgentPlatformPresentation,
 } from "./agent-platforms";
 
 describe("agent platform presentations", () => {
@@ -18,9 +17,4 @@ describe("agent platform presentations", () => {
     }
   });
 
-  it("uses the LangGraph artwork for Deep Agents Code", () => {
-    expect(getAgentPlatformPresentation("deepagents").brandAsset).toBe(
-      "/assets/agent-providers/langgraph.png",
-    );
-  });
 });

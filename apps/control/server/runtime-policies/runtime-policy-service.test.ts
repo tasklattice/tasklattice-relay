@@ -107,7 +107,7 @@ describe("RuntimePolicyService", () => {
       name: "Policy user",
       description: "",
       runtime: "openshell",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       modelDeploymentId: "model-a",
       policyId: policy.id,
       systemPrompt: "Use the assigned policy for this test.",

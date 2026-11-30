@@ -1222,7 +1222,7 @@ flowchart TB
 | TanStack Start 服务端与 API | 提取可共享业务逻辑；桌面使用静态 UI 和本地命令接口，不能直接复制 SSR 服务部署 | 保留 REST 与 WebSocket 服务形态 |
 | Agent / Version / Runtime 契约 | 执行时自动冻结快照，隐藏手工 Publish / Release | 保留现有显式发布和实例语义 |
 | LangGraph 与专家运行库 | 按现有具体 Agent / Playbook 使用验证打包、取消和恢复；不能据此默认重写整个平台规划 | 继续对接现有运行适配器 |
-| Hermes、OpenClaw、Deep Agents 与 A2A Bridge | 用户不必在 onboarding 选择运行平台；先验证已有 Agent Runtime 打包及默认 Supervisor 适配，复用发现与委派，再扩展计划视图和控制 | 保留已有平台、Supervisor / Kanban、专家目录与启动协议；Bridge 不变成规划器 |
+| Hermes、Pi 与 A2A Bridge | 用户不必在 onboarding 选择运行平台；先验证已有 Agent Runtime 打包及默认 Supervisor 适配，复用发现与委派，再扩展计划视图和控制 | 保留已有平台、Supervisor / Kanban、专家目录与启动协议；Bridge 不变成规划器 |
 | PostgreSQL / Prisma 控制存储 | 桌面使用 SQLite 适配器及迁移机制 | 继续使用 PostgreSQL 控制数据 |
 | 资料与 Memory 服务 | 完整的本机 Memory / 索引 / 版本和删除适配器，无外部服务部署前提 | 企业 Memory 保留受控服务实现及治理，切换模型 / embedding 路径 |
 | Sandbox 与 Runner | 实现并验证本机 Sandbox 和受支持代码执行，不要求用户手工部署企业集群 | 企业 Runtime 与 Sandbox 保留企业隔离和调度，不能下放个人设备执行 |
@@ -1395,7 +1395,7 @@ Workspace 初始化与维护的验证调用使用单独事件类型和 Workspace
 ### 15.5 企业切换与回滚门槛
 
 - 验证正常、流式中断、工具循环、取消、429、5xx 和不可恢复错误；实际重试费用有归因。
-- Hermes、OpenClaw、Deep Agents 以及专家 Runtime 的实际模型协议全部测试，知识 embedding 也纳入。
+- Hermes、Pi 以及专家 Runtime 的实际模型协议全部测试，知识 embedding 也纳入。
 - 现有实例运行身份、虚拟密钥限制、既有 Project / Team 额度向 Workspace 映射和域规则不降低。
 - 同时派发和重复请求不会重复扣账或绕过预留；未知上游账务可追溯。
 - 企业对照请求默认使用录制样本；真实双发会增加费用并发送数据，必须在明确范围下开展，不能作为无感影子流量。

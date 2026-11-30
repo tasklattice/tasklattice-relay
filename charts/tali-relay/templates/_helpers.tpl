@@ -336,9 +336,6 @@ ports:
 {{- end }}
 
 {{- define "tali.controlConfig" -}}
-{{- if hasKey .Values.control "publicUrl" -}}
-{{- fail "control.publicUrl was removed; configure control.publicUrls as an origin array" -}}
-{{- end -}}
 {{- if not .Values.control.publicUrls -}}
 {{- fail "control.publicUrls must contain at least one allowed origin" -}}
 {{- end -}}
@@ -450,8 +447,9 @@ imagePullPolicy = {{ .Values.openshell.image.pullPolicy | toJson }}
 supervisorImageRepository = {{ include "tali.runtimeImageReference" (dict "root" . "reference" .Values.openshell.supervisor.image.repository "repositoryOnly" true) | toJson }}
 supervisorImageTag = {{ .Values.openshell.supervisor.image.tag | toJson }}
 supervisorImagePullPolicy = {{ .Values.openshell.supervisor.image.pullPolicy | toJson }}
-sandboxImage = {{ include "tali.runtimeImageReference" (dict "root" . "reference" .Values.openshell.server.sandboxImage) | toJson }}
-sandboxImages = {{ list (include "tali.runtimeImage" (dict "root" . "image" .Values.images.openclawSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.hermesSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.deepagentsSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.piSandbox)) | toJson }}
+sandboxImage = {{ include "tali.runtimeImageReference" (dict "root" . "reference" (.Values.openshell.server.sandboxImage | default (include "tali.image" (dict "root" . "image" .Values.images.hermesSandbox)))) | toJson }}
+sandboxRuntimeImage = {{ include "tali.runtimeImageReference" (dict "root" . "reference" .Values.openshell.sandboxRuntime.image) | toJson }}
+sandboxImages = {{ list (include "tali.runtimeImage" (dict "root" . "image" .Values.images.hermesSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.openclawSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.piSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.codexSandbox)) (include "tali.runtimeImage" (dict "root" . "image" .Values.images.claudeSandbox)) | toJson }}
 sandboxImagePullPolicy = {{ .Values.openshell.server.sandboxImagePullPolicy | toJson }}
 sandboxImagePullSecrets = {{ include "tali.tomlValue" .Values.openshell.server.sandboxImagePullSecrets }}
 workspaceDefaultStorageSize = {{ .Values.projectOpenShell.workspace.storageSize | toJson }}
@@ -497,11 +495,20 @@ resources = {{ include "tali.tomlValue" .Values.expertAgentRuntime.resources }}
   resources: ["configmaps", "persistentvolumeclaims", "secrets", "serviceaccounts", "services"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 - apiGroups: [""]
-  resources: ["events", "pods"]
+  resources: ["events"]
   verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch", "create", "patch", "delete"]
 - apiGroups: [""]
   resources: ["nodes"]
   verbs: ["get", "list", "watch"]
+- apiGroups: ["node.k8s.io"]
+  resources: ["runtimeclasses"]
+  verbs: ["get"]
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs: ["get"]
 - apiGroups: ["authentication.k8s.io"]
   resources: ["tokenreviews"]
   verbs: ["create"]
@@ -545,8 +552,9 @@ max_sync_wait: {{ .Values.docling.maxSyncWaitSeconds }}
 
 {{- define "tali.runnerConfig" -}}
 {{- $server := dict "host" "0.0.0.0" "port" 9090 "token" ((include "tali.credential" "runnerToken")) "mode" "openshell-kubernetes" "shutdownTimeoutMs" 540000 -}}
-{{- $sandbox := dict "cpu" (.Values.runner.sandbox.cpu | toString) "memory" .Values.runner.sandbox.memory "images" (dict "openclaw" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.openclawSandbox)) "hermes" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.hermesSandbox)) "deepagents" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.deepagentsSandbox)) "pi" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.piSandbox))) -}}
+{{- $sandbox := dict "cpu" (.Values.runner.sandbox.cpu | toString) "memory" .Values.runner.sandbox.memory "images" (dict "hermes" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.hermesSandbox)) "openclaw" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.openclawSandbox)) "pi" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.piSandbox)) "codex" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.codexSandbox)) "claude" (include "tali.runtimeImage" (dict "root" . "image" .Values.images.claudeSandbox))) -}}
 {{- with .Values.runner.sandbox.cpuRequest -}}{{- $_ := set $sandbox "cpuRequest" (. | toString) -}}{{- end -}}
+{{- with .Values.runner.sandbox.memoryRequest -}}{{- $_ := set $sandbox "memoryRequest" (. | toString) -}}{{- end -}}
 {{- $runtime := dict "startTimeoutMs" .Values.runner.startTimeoutMs "projectTargetRouting" true "gatewayEndpointTemplate" "http://openshell-{namespace}.{namespace}.svc.cluster.local:8080" "serviceBaseUrl" "http://openshell.localhost:8080" "nemoclawVersion" .Values.projectOpenShell.nemoclawVersion "kubernetesServiceCidrs" (splitList "," .Values.runner.kubernetesServiceCidrs) "sandbox" $sandbox -}}
 {{- dict "schemaVersion" 1 "server" $server "openshell" $runtime | toPrettyJson -}}
 {{- end }}

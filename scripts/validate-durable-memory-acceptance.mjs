@@ -85,12 +85,12 @@ run(
   join(root, "apps/control"),
 );
 run(
-  "OpenClaw and Hermes runtime integration",
+  "Hermes and Pi runtime integration",
   join(root, "node_modules/.bin/vitest"),
   [
     "run",
-    "src/openclaw-durable-memory-plugin.test.ts",
-    "src/hermes-config-bootstrap.test.ts",
+    "src/pi-runtime.test.ts",
+    "src/nemoclaw.test.ts",
   ],
   join(root, "apps/runner"),
 );
@@ -104,8 +104,8 @@ validateProductionHasNoMemoryMocks();
 const scenarios = [
   "1 automatic Memory provisioning and binding",
   "2 Agent deletion preserves Memory/Bank/content as unbound",
-  "3 same-runtime OpenClaw continuity",
-  "4 Hermes/OpenClaw cross-runtime continuity",
+  "3 same-runtime Hermes continuity",
+  "4 Hermes/Pi cross-runtime continuity",
   "5 Fact revision changes current recall",
   "6 invalidate and restore",
   "7 Conversation evidence redaction/deletion invalidates derived content",

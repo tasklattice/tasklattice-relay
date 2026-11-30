@@ -1,5 +1,7 @@
 # Pi Agent 接入研究
 
+> Historical evidence. Current runtime: [NemoClaw v0.1.0-rc.7](../nemoclaw-v0.1.0-rc.7.md).
+
 研究日期：2026 年 10 月 24 日。状态：已完成接入、OrbStack 部署和原生 TUI 验收。
 
 实际结果见 [本地验收记录](../../output/pi-agent-acceptance/README.md)。

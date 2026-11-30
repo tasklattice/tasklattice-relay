@@ -327,7 +327,7 @@ export function MemoryListPage() {
         onOpenChange={(open) => { if (!create.isPending) setCreateOpen(open); }}
         eyebrow="Durable Memory"
         title="Create Memory"
-        description="Create a Project-level Memory that can be attached to one OpenClaw or Hermes Agent at a time."
+        description="Create a Project-level Memory that can be attached to one Hermes or Pi Agent at a time."
         width="md"
         footer={<><Button variant="outline" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="create" disabled={!embeddingModelReady || !createName.trim() || create.isPending} onClick={() => create.mutate()}>{create.isPending ? "Creating…" : "Create Memory"}</Button></>}
       >

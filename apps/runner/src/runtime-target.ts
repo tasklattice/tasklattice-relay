@@ -44,7 +44,7 @@ export function resolveOpenShellTarget(
   }
   return {
     gatewayEndpoint: gatewayUrl.toString().replace(/\/$/, ""),
-    // OpenShell 0.0.116 uses the workspace in physical object and service-route
+    // OpenShell uses the workspace in physical object and service-route
     // names. Matching it to the Project Namespace gives the shared edge proxy a
     // deterministic, database-free route to the correct Project Gateway.
     workspace: namespace,
@@ -57,5 +57,5 @@ export function sandboxStateKey(
   name: string,
   target?: RunnerRuntimeTarget,
 ): string {
-  return `${target?.namespace ?? "legacy"}:${name}`;
+  return `${target?.namespace ?? "default"}:${name}`;
 }

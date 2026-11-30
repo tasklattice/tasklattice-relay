@@ -70,7 +70,7 @@ describe("Project isolation live checks", () => {
     const checks = await check();
     expect(checks.filter(c => c.status !== "passed")).toEqual([]);
     for (const [kind, name] of [["NetworkPolicy", `${gateway}-sandbox-ssh`], ["Role", `${gateway}-sandbox`],
-      ["ClusterRoleBinding", `${gateway}-node-reader`], ["Secret", "openshell-postgresql"], ["Secret", `${gateway}-jwt-keys`],
+      ["ClusterRoleBinding", `${gateway}-node-reader-${input.namespace}`], ["Secret", "openshell-postgresql"], ["Secret", `${gateway}-jwt-keys`],
       ["ServiceAccount", `${gateway}-sandbox`], ["RoleBinding", "tali-project-isolation-reader"]]) {
       expect(checks.some(c => c.label === `${kind}/${name}`)).toBe(true);
     }

@@ -8,7 +8,7 @@ const agent = {
   name: "research-agent",
   description: "",
   runtime: "openshell",
-  agentPlatform: "openclaw",
+  agentPlatform: "hermes",
   modelDeploymentId: "deployment",
   systemPrompt: "You are a research Agent.",
   policyId: "default",
@@ -45,7 +45,7 @@ const agent = {
   skillIds: ["one", "two"],
   mcpServerIds: ["mcp"],
   knowledgeSourceIds: [],
-  httpEndpoint: { kind: "openclaw-webui", status: "READY", url: "https://agent.example" },
+  httpEndpoint: { kind: "hermes-dashboard", status: "READY", url: "https://agent.example" },
 } satisfies Agent;
 
 describe("instance detail model", () => {

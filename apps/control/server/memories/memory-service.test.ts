@@ -69,7 +69,7 @@ describe("MemoryService lifecycle", () => {
       displayName: "Research Agent",
       instanceId: "agent-a",
       requestIdempotencyKey: "request-a",
-      runtimeType: "openclaw" as const,
+      runtimeType: "hermes" as const,
     };
 
     const first = await service.prepareForAgent(input);
@@ -104,13 +104,13 @@ describe("MemoryService lifecycle", () => {
       existingMemoryId: first.memory.id,
       instanceId: "agent-b",
       requestIdempotencyKey: "request-b",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     expect(rebound.memory.id).toBe(first.memory.id);
     expect(rebound.memory.providerRef).toBe(first.memory.providerRef);
     expect(rebound.binding).toMatchObject({
       instanceId: "agent-b",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
       status: "active",
     });
     expect(provider.bankCount()).toBe(1);
@@ -138,7 +138,7 @@ describe("MemoryService lifecycle", () => {
       displayName: "Research Agent",
       instanceId: "agent-a",
       requestIdempotencyKey: "request-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
 
     await expect(service.delete(prepared.memory.id, "local-admin"))
@@ -168,7 +168,7 @@ describe("MemoryService lifecycle", () => {
       displayName: "Cleanup Agent",
       instanceId: "agent-a",
       requestIdempotencyKey: "cleanup-request",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
 
     await expect(
@@ -209,7 +209,7 @@ describe("MemoryService retain outbox", () => {
       displayName: "Research Agent",
       instanceId: "agent-a",
       requestIdempotencyKey: "request-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     const first = await service.enqueueConversation({
       memoryId: prepared.memory.id,
@@ -267,7 +267,7 @@ describe("MemoryService retain outbox", () => {
       displayName: "Research Agent",
       instanceId: "agent-a",
       requestIdempotencyKey: "request-a",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     const outbox = await service.enqueueConversation({
       memoryId: prepared.memory.id,

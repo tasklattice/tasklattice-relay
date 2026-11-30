@@ -282,7 +282,7 @@ describe("ResourceCatalogService", () => {
       author: "Developer Experience",
       category: "Developer Tools",
       trustLevel: "UNSAFE",
-      compatibleAgents: ["openclaw", "claude-code"],
+      compatibleAgents: ["hermes", "claude-code"],
       version: "1.0.0",
       endpoint: "https://skills.internal.example/release-notes.tar.zst",
       digest: "Pending source check",
@@ -293,7 +293,7 @@ describe("ResourceCatalogService", () => {
 
     expect(created).toMatchObject({
       trustLevel: "UNSAFE",
-      compatibleAgents: ["openclaw", "claude-code"],
+      compatibleAgents: ["hermes", "claude-code"],
       author: "Developer Experience",
     });
     expect(created.updatedAt).toEqual(expect.any(String));

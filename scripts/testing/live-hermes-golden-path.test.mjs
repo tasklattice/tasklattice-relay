@@ -33,7 +33,7 @@ test("requires the Instance Routing and LiteLLM spend fact to identify the selec
   const evidence = await waitForInstanceModelAttribution({
     instance: {
       id: "agent-1",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       modelDeploymentId: "model-routing:routing-1",
       modelRoutingId: "routing-1",
     },
@@ -79,12 +79,12 @@ test("waits for a non-empty Hermes tool catalog and submits one terminal line", 
   assert.equal(terminalPrompt("first step\n  second step"), "first step second step");
 });
 
-test("uses the Runner resize protocol and waits for OpenClaw idle", () => {
+test("uses the Runner resize protocol and waits for Hermes idle", () => {
   assert.equal(terminalResize(120, 40), "\u0000TALI_RESIZE:120:40");
   assert.equal(dashboardResize(120, 40), "\u001b[RESIZE:120;40]");
-  assert.equal(inferenceTuiReady("starting up", "openclaw"), false);
+  assert.equal(inferenceTuiReady("starting up", "hermes"), false);
   assert.equal(
-    inferenceTuiReady("gateway connected | idle", "openclaw"),
+    inferenceTuiReady("Available Skills (69)", "hermes"),
     true,
   );
 });

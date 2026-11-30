@@ -82,7 +82,7 @@ else
   helm show values "$FIXED_CHART" > "$EVIDENCE/chart-defaults.yaml"
   jq -n --arg v "$RELAY_VERSION" '{images:{control:{tag:$v},runner:{tag:$v},
     expertAgentRuntime:{tag:$v},openclawSandbox:{tag:$v},hermesSandbox:{tag:$v},
-    deepagentsSandbox:{tag:$v},exampleMcp:{tag:$v}}}' > "$EVIDENCE/values.versions.json"
+    piSandbox:{tag:$v},exampleMcp:{tag:$v}}}' > "$EVIDENCE/values.versions.json"
   BASE_ARGS=(-f charts/tali-relay/values-openshift.yaml -f "$SITE_VALUES" -f "$EVIDENCE/values.versions.json")
 fi
 # 保存已有租户 release 修订号及状态。回退后以 Worker reconcile 收敛，保留历史供诊断。

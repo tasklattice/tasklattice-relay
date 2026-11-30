@@ -1,3 +1,7 @@
+import fabricRuntimeMigration from "../../prisma/migrations/20261130000000_fabric_runtime/migration.sql?raw";
+import codexHarnessMigration from "../../prisma/migrations/20261130010000_codex_harness/migration.sql?raw";
+import claudeHarnessMigration from "../../prisma/migrations/20261130020000_claude_harness/migration.sql?raw";
+import openclawHarnessMigration from "../../prisma/migrations/20261130030000_openclaw_fabric_harness/migration.sql?raw";
 import codingMemoryMigration from "../../prisma/migrations/20261024220000_coding_agent_memory/migration.sql?raw";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -89,6 +93,10 @@ export function createTestPrisma(): PrismaClient {
   memory.public.none(testMigration.replace(/^CREATE (?:UNIQUE )?INDEX[^;]+ WHERE [^;]+;/gm, ""));
   memory.public.none(partialIndexes.join("\n"));
   memory.public.none(workCostMigration);
+  memory.public.none(fabricRuntimeMigration.split("-- Runtime source constraints")[1]!.replace("COMMIT;", ""));
+  memory.public.none(codexHarnessMigration.split("-- Runtime source constraints")[1]!);
+  memory.public.none(claudeHarnessMigration.split("-- Runtime source constraints")[1]!);
+  memory.public.none(openclawHarnessMigration.split("-- Runtime source constraints")[1]!);
   // pg-mem supports ADD VALUE but not its PostgreSQL idempotency clause.
   memory.public.none(codingMemoryMigration.replaceAll(" IF NOT EXISTS", ""));
   memory.public.none("UPDATE tasklattice.projects SET name = 'admin' WHERE id = 'individual';");

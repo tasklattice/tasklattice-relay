@@ -49,7 +49,7 @@ describe("Memory metrics", () => {
         projectId: "individual",
         memoryId: memory.id,
         instanceId: "metrics-agent",
-        runtimeType: "openclaw",
+        runtimeType: "hermes",
         idempotencyKey: "metrics-binding",
         status: "active",
         attachedAt: new Date("2026-08-28T00:00:00.000Z"),

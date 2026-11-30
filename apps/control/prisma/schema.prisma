@@ -121,10 +121,11 @@ enum MemoryBindingStatus {
 }
 
 enum MemoryRuntimeType {
-  openclaw
   hermes
-  deepagents
+  openclaw
   pi
+  codex
+  claude
 
   @@map("memory_runtime_type")
   @@schema("tasklattice")

@@ -55,7 +55,7 @@ describe("ProjectDeletionService", () => {
         ownerUserId: "local-admin",
         createdAt: requestedAt,
         payload: {
-          agentPlatform: "openclaw",
+          agentPlatform: "hermes",
           id: "cleanup-agent",
           liteLLMTokenId: "instance-key-1",
           name: "Cleanup Agent",
@@ -79,7 +79,7 @@ describe("ProjectDeletionService", () => {
       displayName: "Cleanup Agent",
       instanceId: "cleanup-agent",
       requestIdempotencyKey: "project-cleanup-memory",
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     const deleteProjectNamespace = vi.fn(async () => true);
     const service = new ProjectDeletionService(
@@ -98,7 +98,7 @@ describe("ProjectDeletionService", () => {
     await expect(service.purge("individual")).resolves.toBe(true);
     expect(dependencies.destroySandbox).toHaveBeenCalledWith(
       "tali-cleanup-agent",
-      "openclaw",
+      "hermes",
       undefined,
     );
     expect(dependencies.revokeKey).toHaveBeenCalledWith("instance-key-1");
@@ -163,7 +163,7 @@ describe("ProjectDeletionService", () => {
         ownerUserId: "local-admin",
         createdAt: requestedAt,
         payload: {
-          agentPlatform: "openclaw",
+          agentPlatform: "hermes",
           id: "retry-agent",
           name: "Retry Agent",
           sandboxName: "tali-retry-agent",

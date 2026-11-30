@@ -227,7 +227,7 @@ describe("Project route capability declarations", () => {
     expect(conditionalRequestRequirements(
       instancePolicy,
       new URL("http://tali.test/api/v1/projects/individual/instances/"),
-      { agentPlatform: "openclaw" },
+      { agentPlatform: "hermes" },
     ).map(({ capability }) => capability)).toContain(
       "CAP_AGENT_MEMORY_CONFIG_UPDATE",
     );
@@ -309,14 +309,14 @@ describe("Project route capability declarations", () => {
 
   it("adds every side-effecting binding implied by Instance creation", () => {
     expect(conditionalInstanceCreateRequirements({
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       accessPolicyIds: ["policy-1"],
       modelRoutingId: "routing-1",
       policyId: "runtime-default",
       skillIds: ["skill-1"],
       mcpServerIds: ["mcp-1"],
       knowledgeSourceIds: ["knowledge-1"],
-      memory: { mode: "hybrid" },
+      memory: { mode: "native" },
     }).map(({ capability }) => capability)).toEqual([
       "CAP_AGENT_INSTANCE_ACCESS_POLICY_ASSIGN",
       "CAP_AGENT_INSTANCE_MODEL_ROUTING_ASSIGN",
@@ -325,7 +325,6 @@ describe("Project route capability declarations", () => {
       "CAP_AGENT_INSTANCE_MCP_SERVER_ASSIGN",
       "CAP_AGENT_INSTANCE_KNOWLEDGE_SOURCE_ASSIGN",
       "CAP_AGENT_MEMORY_CONFIG_UPDATE",
-      "CAP_AGENT_MEMORY_EMBEDDING_ASSIGN",
     ]);
   });
 

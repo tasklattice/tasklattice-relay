@@ -26,12 +26,12 @@ async function fixture(t) {
 
 test('a cached release works offline and platform patches do not contaminate it', async (t) => {
   const { root, repository, prepare } = await fixture(t);
-  const entry = await prepare('openclaw');
-  await writeFile(join(root, 'openclaw', 'Dockerfile'), 'patched\n');
+  const entry = await prepare('hermes');
+  await writeFile(join(root, 'hermes', 'Dockerfile'), 'patched\n');
   await rename(repository, `${repository}-offline`);
-  assert.equal(await prepare('deepagents'), entry);
-  assert.equal(await readFile(join(root, 'deepagents', 'Dockerfile'), 'utf8'), 'FROM scratch\n');
-  assert.equal(await readlink(join(root, 'deepagents', 'dockerfile-link')), 'Dockerfile');
+  assert.equal(await prepare('pi'), entry);
+  assert.equal(await readFile(join(root, 'pi', 'Dockerfile'), 'utf8'), 'FROM scratch\n');
+  assert.equal(await readlink(join(root, 'pi', 'dockerfile-link')), 'Dockerfile');
 });
 
 test('failed downloads are not published and a later retry succeeds', async (t) => {
@@ -46,10 +46,10 @@ test('failed downloads are not published and a later retry succeeds', async (t) 
 
 test('concurrent builders publish one complete cache entry', async (t) => {
   const { root, cacheRoot, prepare } = await fixture(t);
-  const entries = await Promise.all([prepare('hermes'), prepare('deepagents')]);
+  const entries = await Promise.all([prepare('hermes'), prepare('pi')]);
   assert.equal(entries[0], entries[1]);
   assert.equal((await readdir(cacheRoot)).length, 1);
-  for (const platform of ['hermes', 'deepagents']) {
+  for (const platform of ['hermes', 'pi']) {
     assert.equal(await readFile(join(root, platform, 'Dockerfile'), 'utf8'), 'FROM scratch\n');
   }
 });

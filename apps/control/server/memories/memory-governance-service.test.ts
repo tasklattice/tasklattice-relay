@@ -42,7 +42,7 @@ async function fixture(): Promise<{
       id: "governance-agent",
       ownerUserId: "local-admin",
       createdAt: new Date(occurredAt),
-      payload: { agentPlatform: "openclaw" },
+      payload: { agentPlatform: "hermes" },
     },
   });
   return {
@@ -192,7 +192,7 @@ describe("Memory governance queries", () => {
       idempotencyKey: "bind-first",
       instanceId: "governance-agent",
       memoryId: setup.memoryId,
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     await expect(setup.service.detachBinding(
       setup.memoryId,
@@ -204,7 +204,7 @@ describe("Memory governance queries", () => {
       idempotencyKey: "bind-second",
       instanceId: "governance-agent",
       memoryId: setup.memoryId,
-      runtimeType: "openclaw",
+      runtimeType: "hermes",
     });
     expect(rebound.id).not.toBe(first.id);
     expect(setup.provider.bankCount()).toBe(1);

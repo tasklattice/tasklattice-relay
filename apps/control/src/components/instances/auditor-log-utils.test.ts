@@ -8,7 +8,7 @@ const agent = {
   name: "audit-agent",
   description: "",
   runtime: "openshell",
-  agentPlatform: "openclaw",
+  agentPlatform: "hermes",
   modelDeploymentId: "deployment",
   systemPrompt: "",
   policyId: "default",

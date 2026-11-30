@@ -43,7 +43,7 @@ function waitForMessage(socket, accept) {
 
 try {
   await expectStatus('/api/v1/access-context', 403, { headers: { origin: 'null' } });
-  for (const platform of ['hermes', 'openclaw']) {
+  for (const platform of ['hermes']) {
     const instance = instances.find(x => x.agentPlatform === platform && x.status === 'READY');
     assert(instance, `A Ready ${platform} instance is required.`);
     const publicPath = `/${projectId}/${instance.id}/ui/`;
@@ -57,7 +57,7 @@ try {
     assert(!page.headers.get('content-security-policy').includes('allow-same-origin'));
     const html = await page.text();
     assert(!html.includes('<iframe'), 'Native UI must not use a wrapper iframe.');
-    assert.match(html, platform === 'hermes' ? /Hermes Agent/ : /OpenClaw Control/);
+    assert.match(html, /Hermes Agent/);
     const capability = html.match(/<base href="(\/_agent-ui\/([\da-f-]{36})\/([\w-]{43})\/)"/);
     assert(capability, 'Native document did not receive its bounded content route.');
     const contentPath = capability[1]; capabilities.push(contentPath);
@@ -72,25 +72,11 @@ try {
     const api = await fetch(new URL(contentPath + apiPath, baseUrl), { headers: { origin: 'null' } });
     assert.equal(api.status, 200); await api.body?.cancel();
     let socket;
-    if (platform === 'openclaw') {
-      socket = connect(contentPath);
-      await waitForMessage(socket, text => {
-        const frame = JSON.parse(text);
-        if (frame.event === 'connect.challenge') socket.send(JSON.stringify({ type: 'req', id: 'connect-check', method: 'connect', params: { auth: { token: 'untrusted-browser' }, scopes: ['operator.admin'] } }));
-        if (frame.id === 'connect-check') {
-          assert.equal(frame.ok, true, 'OpenClaw protocol handshake rejected.');
-          assert(!frame.payload.auth?.deviceToken);
-          assert(!frame.payload.auth?.scopes?.includes('operator.admin'));
-          socket.send(JSON.stringify({ type: 'req', id: 'health-check', method: 'health', params: {} }));
-        }
-        if (frame.id === 'health-check') { assert.equal(frame.ok, true); return true; }
-      });
-    } else {
+
       assert.match(html, /__HERMES_SESSION_TOKEN__\s*=\s*"relay-managed"/);
       socket = connect(contentPath + 'api/pty?channel=relay-ui-acceptance&token=relay-managed');
       let output = '';
       await waitForMessage(socket, text => { output += text; return /Hermes|starting agent|Session:/i.test(output); });
-    }
     const closed = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Revoked WebSocket remained open.')), 15_000);
       socket.once('close', () => { clearTimeout(timer); resolve(); });

@@ -16,12 +16,12 @@ describe("RunStore", () => {
 
     const first = await runs.ingest({
       instanceId: "11111111-1111-4111-8111-111111111111",
-      source: "openclaw",
+      source: "hermes",
       event: started,
     });
     const replay = await runs.ingest({
       instanceId: first.instanceId,
-      source: "openclaw",
+      source: "hermes",
       event: started,
     });
     expect(replay.id).toBe(first.id);
@@ -29,7 +29,7 @@ describe("RunStore", () => {
 
     const completed = await runs.ingest({
       instanceId: first.instanceId,
-      source: "openclaw",
+      source: "hermes",
       event: {
         event: "finished",
         runId: started.runId,
@@ -47,7 +47,7 @@ describe("RunStore", () => {
 
     const conflictingReplay = await runs.ingest({
       instanceId: first.instanceId,
-      source: "openclaw",
+      source: "hermes",
       event: {
         event: "finished",
         runId: started.runId,
@@ -79,12 +79,12 @@ describe("RunStore", () => {
     };
     await first.ingest({
       instanceId: "11111111-1111-4111-8111-111111111111",
-      source: "openclaw",
+      source: "hermes",
       event,
     });
     await second.ingest({
       instanceId: "22222222-2222-4222-8222-222222222222",
-      source: "openclaw",
+      source: "hermes",
       event,
     });
 
@@ -96,7 +96,7 @@ describe("RunStore", () => {
     ).resolves.toBe(1);
     expect((await first.get(
       "11111111-1111-4111-8111-111111111111",
-      "openclaw",
+      "hermes",
       event.runId,
     ))?.projectId).toBe("individual");
   });

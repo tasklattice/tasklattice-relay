@@ -9,17 +9,15 @@ TaskLattice Relay publishes **seven first-party images**:
 | `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, and PostgreSQL control data | amd64, arm64 |
 | `tali-openshell-runner` | `infra/docker/Dockerfile`, target `runner` | Invokes OpenShell to create, observe, connect to, and destroy Sandboxes | amd64, arm64 |
 | `demo-test` | `infra/docker/Dockerfile`, target `demo-test` | Multi-mode MCP and managed A2A example runtime | amd64, arm64 |
-| `tali-nemoclaw-sandbox` | `scripts/build-nemoclaw-sandbox.sh` (`openclaw`) + `Dockerfile.nemoclaw-openclaw` | Dynamic Sandbox for the OpenClaw Agent | amd64, arm64 |
 | `tali-nemoclaw-hermes-sandbox` | The same script (`hermes`) + `Dockerfile.nemoclaw-hermes` | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
-| `tali-nemoclaw-deepagents-sandbox` | The same script (`deepagents`) + `Dockerfile.nemoclaw-deepagents` | Dynamic terminal Sandbox for Deep Agents Code | amd64, arm64 |
+| `tali-nemoclaw-pi-sandbox` | The same script (`pi`) + `Dockerfile.nemoclaw-pi` | Pi Fabric console | amd64, arm64 |
+| `tali-nemoclaw-codex-sandbox` | The same script (`codex`) + `Dockerfile.nemoclaw-codex` | Codex Fabric console | amd64, arm64 |
+| `tali-expert-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Managed specialist runtime | amd64, arm64 |
 
-A complete deployment also pulls **four version-tagged third-party images**: PostgreSQL,
-the OpenShell gateway, the OpenShell supervisor, and the Agent Sandbox
-controller. A deployment using the optional example MCP server and running at
-least one OpenClaw, one Hermes, and one Deep Agents Code Instance therefore uses
-**eleven unique images**. The three Agent images and the supervisor do not create
-long-lived Pods immediately after installation and before an Agent Instance is
-created, but the runner already retains their released image references.
+Runtime dependencies include PostgreSQL, LiteLLM, Docling, Hindsight, the Agent
+Sandbox controller, and the OpenShell gateway, supervisor and trusted Sandbox
+runtime. Optional Keycloak adds its own image. Use the rendered chart image
+inventory for a concrete installation; the count depends on enabled resources.
 
 ## Build Relationships
 
@@ -35,19 +33,15 @@ or LiteLLM release, change that pin after the Provider project publishes it.
 Local development inherits the same published pin.
 `scripts/prepare-litellm-local.mjs` pulls that image into the local Docker store.
 
-All three Agent images are built from a selected NemoClaw release tag and then passed through
-their respective thin, repository-owned wrapper layers to produce the final
-published images. OpenClaw applies the repository's no-proxy patch before the
-upstream build, while `Dockerfile.nemoclaw-openclaw` provides the customization
-boundary for future TaskLattice Relay changes. If the upstream Hermes image cannot be
-pulled anonymously, the Hermes build first creates its selected-tag base fallback and
-then uses `Dockerfile.nemoclaw-hermes` to align the UID/GID with OpenShell's
-requirements and add the configuration bootstrap. Deep Agents Code retains the
-upstream `dcode` TUI/headless runtime and adds a Relay-owned image boundary; its
-runtime configuration is regenerated for the Instance's LiteLLM route before
-`nemoclaw-start` begins. The release workflow builds all three pipelines
-independently for amd64 and arm64, then combines them into
-multi-architecture manifests.
+Both Agent images use the immutable NemoClaw v0.1.0-rc.7/Fabric/OpenShell
+cohort in `infra/nemoclaw-release.json`. Image assets are downloaded and checked
+against upstream SHA-256 digests. The official Fabric Dockerfile exports its
+catalog first, then embeds the matching catalog in the labeled image. Thin Relay
+wrappers add `tali-fabric`, resource plugins and build-time Memory dependencies.
+The source cache stays pristine. Runtime startup never installs packages.
+
+Hermes uses the native API and TUI backend managed by Fabric; Pi uses the Fabric SDK and a local Hindsight MCP process.
+See [the runtime contract](nemoclaw-v0.1.0-rc.7.md) for supported behavior.
 
 `npm run images:build:dev` builds all seven first-party images from the current
 checkout and selected upstream sources, then stores the results only in the
@@ -68,15 +62,9 @@ selected upstream source tag + selected base image tag
   -> ghcr.io/<owner>/tali-nemoclaw-<agent>-sandbox:<release>
 ```
 
-The upstream Dockerfiles are not copied into this repository, so each build uses
-the content currently published under the selected NemoClaw tag. TaskLattice Relay-owned
-startup scripts, configuration bootstraps, identity adaptations, and runtime
-extensions belong only in the wrapper layers. New Agent runtimes should follow
-the same convention with a dedicated wrapper Dockerfile instead of accumulating
-platform-specific customization in `build-nemoclaw-sandbox.sh`. OpenClaw retains
-the historical published name `tali-nemoclaw-sandbox` for compatibility
-with existing deployments, while its internal upstream tag explicitly includes
-`openclaw`.
+The selected source tag must resolve to the reviewed commit. Update the release
+manifest and review the cohort and asset hashes together when changing upstream
+versions. Relay startup and integration code belongs in wrapper layers.
 
 ## GitHub Actions Release
 
@@ -104,10 +92,9 @@ workflow:
 4. Triggers a fresh Kind smoke test that downloads the attached package, pulls
    the `X.Y.Z` images, installs the packaged Chart, and waits for healthy Pods.
 
-Upstream image references are refreshed on every Release build, and the
-OpenShell CLI download stage bypasses the build cache. Rerunning the workflow
-therefore resolves the current content of the declared upstream tags and
-replaces the images and release asset published under the same Relay version.
+Upstream source commits and asset digests are checked on each build. The
+OpenShell CLI stage bypasses the build cache and verifies the selected binary
+against the release cohort checksum.
 
 GHCR packages must be public unless the target cluster is configured with a
 pull secret. After publishing packages from the repository for the first time,

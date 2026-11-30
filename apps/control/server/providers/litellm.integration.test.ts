@@ -72,6 +72,23 @@ describe.skipIf(!base).sequential("Relay against the Chart's real LiteLLM gatewa
     expect(instance.info).toMatchObject({ team_id: team, models: [model] });
   });
 
+  it("authorizes a Routing alias by its target without granting unrelated models", async () => {
+    const alias = `tali-routing-${randomUUID()}`;
+    const routedKey = await client.createInstanceServiceAccountKey({
+      alias: `${project}-routing`, duration: "1h", teamId: team,
+      models: [model], aliases: { [alias]: model },
+      metadata: { managed_by: "tali" }, objectPermissions: { mcpServers: [] },
+    });
+    try {
+      const response = await completion(routedKey.secret, alias);
+      expect(response.status).toBe(200);
+      expect((await response.json()).choices[0].message.content).toBe("Relay integration response");
+      expect([401, 403]).toContain((await completion(routedKey.secret, otherModel)).status);
+    } finally {
+      await client.revokeKey(routedKey.tokenId);
+    }
+  });
+
   it("serves scoped completions and SSE, rejects other existing models and persists spend", async () => {
     const response = await completion(key.secret);
     expect(response.status).toBe(200);

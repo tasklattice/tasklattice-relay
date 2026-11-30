@@ -80,11 +80,11 @@ async function recordRun(
     runId: string;
     at: string;
     status: "SUCCEEDED" | "FAILED" | "TIMED_OUT";
-    platform?: "openclaw" | "hermes";
+    platform?: "pi" | "hermes";
     instanceId?: string;
   },
 ) {
-  const platform = input.platform ?? "openclaw";
+  const platform = input.platform ?? "hermes";
   const runs = new RunStore(store.projectId, store.database());
   await runs.ingest({
     instanceId: input.instanceId ?? instanceId,
@@ -126,7 +126,7 @@ describe("ProjectOverviewService", () => {
         runId: `current-${index}`,
         at: `2026-08-${10 + Math.floor(index / 2)}T0${index}:00:00.000Z`,
         status,
-        platform: index < 4 ? "openclaw" : "hermes",
+        platform: index < 4 ? "hermes" : "pi",
       });
     }
     await recordRun(store, {
@@ -179,7 +179,7 @@ describe("ProjectOverviewService", () => {
       store,
       {
         list: async () => [
-          instance("READY", "openclaw"),
+          instance("READY", "hermes"),
           instance("FAILED", "hermes", "22222222-2222-4222-8222-222222222222"),
         ],
       },
@@ -213,8 +213,8 @@ describe("ProjectOverviewService", () => {
     });
     expect(overview.budget.forecastUsd).toBeCloseTo(46.67, 1);
     expect(overview.workload).toEqual([
-      { runtimeType: "hermes", runs: 2, percentage: 2 / 6 },
-      { runtimeType: "openclaw", runs: 4, percentage: 4 / 6 },
+      { runtimeType: "hermes", runs: 4, percentage: 4 / 6 },
+      { runtimeType: "pi", runs: 2, percentage: 2 / 6 },
     ]);
     expect(overview.attention.map((item) => item.code)).toEqual(expect.arrayContaining([
       "BUDGET_THRESHOLD",
@@ -345,9 +345,9 @@ describe("ProjectOverviewService", () => {
       store,
       {
         list: async () => [
-          instance("READY", "openclaw", researchId, { name: "Research", modelRoutingId: "single-routing" }),
+          instance("READY", "hermes", researchId, { name: "Research", modelRoutingId: "single-routing" }),
           instance("READY", "hermes", routedId, { name: "Router", modelRoutingId: "auto-routing" }),
-          instance("READY", "openclaw", idleId, { name: "Idle", modelRoutingId: "single-routing" }),
+          instance("READY", "hermes", idleId, { name: "Idle", modelRoutingId: "single-routing" }),
           instance("DESTROYING", "hermes", destroyingId, { name: "Deleting", modelRoutingId: "single-routing" }),
         ],
       },

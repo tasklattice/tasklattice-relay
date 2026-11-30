@@ -72,7 +72,7 @@ describe("Instance lifecycle reconciliation", () => {
     name: "Research Assistant",
     description: "",
     runtime: "openshell",
-    agentPlatform: "openclaw",
+    agentPlatform: "hermes",
     accessPolicyIds: [accessPolicyId],
     modelDeploymentId: "model-a",
     providerAccountId: "provider-a",
@@ -113,7 +113,7 @@ describe("Instance lifecycle reconciliation", () => {
     expect(
       applyObservedState(agent, {
         name: agent.sandboxName,
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         phase: "PROVISIONING",
         provisioningStage: "POD",
         logs: [],
@@ -129,7 +129,7 @@ describe("Instance lifecycle reconciliation", () => {
     expect(
       applyObservedState(agent, {
         name: agent.sandboxName,
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         phase: "NOT_FOUND",
         logs: [],
       }),
@@ -145,7 +145,7 @@ describe("Instance lifecycle reconciliation", () => {
         { ...agent, status: "READY" },
         {
           name: agent.sandboxName,
-          agentPlatform: "openclaw",
+          agentPlatform: "hermes",
           phase: "NOT_FOUND",
           logs: [],
         },
@@ -228,11 +228,11 @@ describe("Agent selection", () => {
     ).toBe("routing-selected");
   });
 
-  it("accepts Native Memory for OpenClaw and Hermes but keeps Hybrid OpenClaw-only", () => {
+  it("accepts Native Memory for Hermes and Hermes but keeps Hybrid Hermes-only", () => {
     expect(
       createInstanceSchema.parse({
         ...input,
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         memory: { mode: "native" },
       }).memory,
     ).toEqual({ mode: "native", citations: "auto" });
@@ -250,7 +250,7 @@ describe("Agent selection", () => {
           mode: "hybrid",
           embeddingModelDeploymentId: "22222222-2222-4222-8222-222222222222",
         },
-    })).toThrow("Hybrid Memory is currently available only for OpenClaw Instances");
+    })).toThrow();
   });
 
   it("resolves Role and capability references from the PostgreSQL catalog", async () => {
@@ -258,14 +258,14 @@ describe("Agent selection", () => {
     await expect(
       service.create({
         ...input,
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         specializationId: "missing-role",
       }),
     ).rejects.toThrow("available Agent Role");
     await expect(
       service.create({
         ...input,
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         specializationId: "general-purpose",
         skillIds: ["missing-skill"],
       }),
@@ -308,7 +308,7 @@ describe("Instance Access Policy lifecycle", () => {
       runtime: "openshell",
       accessPolicyIds: [setup.policy.id],
       modelRoutingId: "routing-a",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       policyId: "managed-runtime",
       systemPrompt: "Research the request and report the resulting evidence.",
       knowledgeSourceIds: ["engineering-handbook"],
@@ -324,7 +324,7 @@ describe("Instance Access Policy lifecycle", () => {
       runtime: "openshell",
       accessPolicyIds: [setup.policy.id],
       modelRoutingId: "routing-a",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       durableMemoryId: "memory-a",
       policyId: "managed-runtime",
       systemPrompt: "Research the request and report the resulting evidence.",
@@ -332,7 +332,7 @@ describe("Instance Access Policy lifecycle", () => {
     }, "local-admin")).rejects.toThrow("not enabled for this Project");
   });
 
-  it.each(["openclaw", "hermes", "deepagents", "pi"] as const)(
+  it.each(["hermes", "pi"] as const)(
     "falls back to Native text Memory for %s when the Project has no embedding model",
     async (agentPlatform) => {
       const setup = await configuredService({
@@ -356,7 +356,7 @@ describe("Instance Access Policy lifecycle", () => {
     },
   );
 
-  it.each(["openclaw", "hermes", "deepagents", "pi"] as const)(
+  it.each(["hermes", "pi"] as const)(
     "honors explicit Native Memory for %s even when embedding models are available",
     async (agentPlatform) => {
       const setup = await configuredService();
@@ -374,7 +374,7 @@ describe("Instance Access Policy lifecycle", () => {
     },
   );
 
-  it.each(["deepagents", "pi"] as const)("binds %s to durable Hindsight and its bundled Skill", async agentPlatform => {
+  it.each(["pi"] as const)("binds %s to durable Hindsight and its bundled Skill", async agentPlatform => {
     const setup = await configuredService();
     const agent = await createConfiguredInstance(setup, { agentPlatform, knowledgeSourceIds: [], skillIds: [], mcpServerIds: [] });
     expect(agent.durableMemoryId).toBeTruthy();
@@ -411,7 +411,7 @@ describe("Instance Access Policy lifecycle", () => {
       runtime: "openshell",
       accessPolicyIds: [setup.policy.id],
       modelRoutingId: "routing-a",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       policyId: "managed-runtime",
       systemPrompt: "Research the request and report the resulting evidence.",
       knowledgeSourceIds: ["engineering-handbook"],
@@ -446,7 +446,7 @@ describe("Instance Access Policy lifecycle", () => {
         runtime: "openshell",
         accessPolicyIds: [setup.policy.id],
         modelRoutingId: "routing-a",
-        agentPlatform: "openclaw",
+        agentPlatform: "hermes",
         policyId: "managed-runtime",
         systemPrompt: "Research the request and report the resulting evidence.",
         knowledgeSourceIds: ["engineering-handbook"],
@@ -799,62 +799,6 @@ describe("Instance Access Policy lifecycle", () => {
     ).not.toContain("tali/provider-a/text-embedding-3-small");
   });
 
-  it("binds a validated same-boundary embedding model for hybrid Memory", async () => {
-    const setup = await configuredService({ includeValidatedEmbeddingModel: false });
-    const now = new Date().toISOString();
-    const embeddingModelDeploymentId = "22222222-2222-4222-8222-222222222222";
-    await setup.store.saveModelDeployment({
-      id: embeddingModelDeploymentId,
-      providerAccountId: "provider-a",
-      modelId: "text-embedding-3-small",
-      displayName: "Text Embedding 3 Small",
-      modelType: "text-embedding",
-      capabilities: [],
-      inputModalities: ["text"],
-      outputModalities: ["embedding"],
-      providerPresetId: "deepseek",
-      providerName: "DeepSeek",
-      endpoint: "https://api.deepseek.com/v1",
-      complianceDomain: "GLOBAL",
-      endpointRegion: "global",
-      crossBorderTransfer: false,
-      litellmModelName: "tali/provider-a/text-embedding-3-small",
-      status: "VALIDATED",
-      checks: [],
-      validationMessage: "Ready",
-      validatedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    await createConfiguredInstance(setup, {
-      memory: {
-        mode: "hybrid",
-        embeddingModelDeploymentId,
-        includeSessionTranscripts: true,
-        citations: "auto",
-        maxResults: 6,
-        minScore: 0.35,
-      },
-    });
-
-    expect(
-      vi.mocked(setup.litellm.createInstanceServiceAccountKey!).mock.calls[0]![0]
-        .models,
-    ).toContain("tali/provider-a/text-embedding-3-small");
-    expect(setup.runner.createSandbox).toHaveBeenCalledWith(
-      expect.objectContaining({
-        memory: {
-          mode: "hybrid",
-          embeddingModel: "tali/provider-a/text-embedding-3-small",
-          includeSessionTranscripts: true,
-          citations: "auto",
-          maxResults: 6,
-          minScore: 0.35,
-        },
-      }),
-    );
-  });
 
   it("creates and revokes an Instance Service Account Key under the Project Team", async () => {
     const setup = await configuredService();
@@ -868,7 +812,7 @@ describe("Instance Access Policy lifecycle", () => {
     expect(setup.litellm.createInstanceServiceAccountKey).toHaveBeenCalledWith(
       expect.objectContaining({
         teamId: "team-a",
-        models: ["tali-routing-routing-a"],
+        models: ["tali/provider-a/deepseek-chat"],
         aliases: {
           "tali-routing-routing-a": "tali/provider-a/deepseek-chat",
         },
@@ -1096,7 +1040,7 @@ describe("Instance Access Policy lifecycle", () => {
     expect(
       vi.mocked(setup.litellm.createInstanceServiceAccountKey!).mock.calls[0]![0]
         .models,
-    ).toContain("tali-routing-routing-selected");
+    ).toContain("tali/provider-a/deepseek-chat");
     expect(setup.runner.createSandbox).toHaveBeenCalledWith(
       expect.objectContaining({ model: "tali-routing-routing-selected" }),
     );

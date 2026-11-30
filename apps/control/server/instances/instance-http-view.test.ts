@@ -42,7 +42,7 @@ function agent(): Agent {
     name: "Research",
     description: "",
     runtime: "openshell",
-    agentPlatform: "openclaw",
+    agentPlatform: "hermes",
     policyId: "restricted",
     systemPrompt: "Research safely.",
     accessPolicyIds: ["default"],
@@ -83,7 +83,7 @@ function agent(): Agent {
     ],
     error: "runtime failed token='private-token' with private details",
     httpEndpoint: {
-      kind: "openclaw-webui",
+      kind: "hermes-dashboard",
       status: "READY",
       url: "https://agent.example/#token=gateway-secret",
     },
@@ -94,7 +94,7 @@ describe("Agent HTTP views", () => {
   it("never exposes the interaction URL through CONFIG_VIEW", () => {
     const view = instanceConfigurationView(agent());
     expect(view.httpEndpoint).toEqual({
-      kind: "openclaw-webui",
+      kind: "hermes-dashboard",
       status: "READY",
     });
     expect(JSON.stringify(view)).not.toContain("gateway-secret");

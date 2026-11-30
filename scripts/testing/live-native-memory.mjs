@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Isolated Kubernetes acceptance for the real Relay Runner and all three images.
+// Isolated Kubernetes acceptance for the real Relay Runner and all three Harness images.
 // No embedding provider is installed. The local HTTP fixture rejects embeddings.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { parse, stringify } from "yaml";
+import { deleteOmitSupplementalGroupsPolicy, ensureOmitSupplementalGroupsPolicy } from "../check-openshell-nodes.mjs";
 
-const context = process.env.KUBE_CONTEXT ?? "orbstack";
+const context = process.env.KUBE_CONTEXT
+  || execFileSync("kubectl", ["config", "current-context"], { encoding: "utf8" }).trim();
 const namespace = `tali-native-${Date.now()}`;
 const runnerImage = "ghcr.io/tasklattice/tali-openshell-runner:dev";
 const token = "native-memory-acceptance-local-token";
@@ -36,6 +38,13 @@ http.createServer(async(req,res)=>{
   if(req.url.includes("embeddings")){embeddings++;res.statusCode=400;res.end(JSON.stringify({error:"No embedding model is configured"}));return;}
   if(req.url==="/stats"){res.end(JSON.stringify({embeddings,completions}));return;}
   if(req.url.endsWith("/models")){res.end(JSON.stringify({object:"list",data:[{id:"native-test-chat",object:"model"}]}));return;}
+  if(req.url.endsWith("/responses")){
+    completions++;
+    const item={id:"msg_native",type:"message",role:"assistant",status:"completed",content:[{type:"output_text",text:"NATIVE_MEMORY_READY",annotations:[]}]};
+    const response={id:"resp_native",object:"response",created_at:1,status:"completed",model:body.model,output:[item],usage:{input_tokens:1,output_tokens:1,total_tokens:2,input_tokens_details:{cached_tokens:0}}};
+    const events=[{type:"response.created",response:{...response,status:"in_progress",output:[]}},{type:"response.output_item.added",output_index:0,item:{...item,status:"in_progress"}},{type:"response.output_text.delta",item_id:item.id,output_index:0,content_index:0,delta:"NATIVE_MEMORY_READY"},{type:"response.output_item.done",output_index:0,item},{type:"response.completed",response}];
+    res.setHeader("content-type","text/event-stream");res.end(events.map((e,i)=>'event: '+e.type+'\ndata: '+JSON.stringify({...e,sequence_number:i})+'\n\n').join(''));return;
+  }
   if(req.url.endsWith("/chat/completions")){
     completions++;
     const message={role:"assistant",content:"NATIVE_MEMORY_READY"};
@@ -45,18 +54,28 @@ http.createServer(async(req,res)=>{
   res.end(JSON.stringify({ok:true}));
 }).listen(8080,"0.0.0.0");`;
 
+const nodeMode = execFileSync(process.execPath, ["scripts/check-openshell-nodes.mjs", "--mode", context], { encoding: "utf8" }).trim();
+
 // Reuse the cluster owner's controller; never install a competing controller.
 const sandboxCrd = JSON.parse(k("get", "crd", "sandboxes.agents.x-k8s.io", "-o", "json"));
 assert(sandboxCrd.spec.versions.some((version) => version.name === "v1beta1" && version.served),
   "Install Agent Sandbox v1.0.2 first: npm run helm:deploy:agent-sandbox");
 k("create", "namespace", namespace);
+let compatPolicyName = "";
 let passed = false;
 try {
+  if (nodeMode === "omit-policy") {
+    compatPolicyName = await ensureOmitSupplementalGroupsPolicy(context, namespace);
+  }
   console.log(`[native-memory] Installing test Gateway in ${namespace}`);
   helm("upgrade", "--install", namespace, ".helm-dependencies/openshell",
-    "--set", "image.tag=0.0.116", "--set", "supervisor.image.tag=0.0.116",
-    "--set", "supervisor.sideloadMethod=init-container",
+    "--set", "gateway.image.tag=0.1.10", "--set", "supervisor.image.tag=0.1.10",
+    "--set", "sandboxRuntime.image.tag=0.1.10",
     "--set", "server.disableTls=true", "--set", "server.auth.allowUnauthenticatedUsers=true",
+    "--set-json", JSON.stringify({
+      "openshell": { version: 2 }, "openshell.gateway": { enable_gateway_service_routing: true },
+      "openshell.drivers.kubernetes": { sandbox_uid: 10001, sandbox_gid: 10001, allow_driver_config: true },
+    }).replace(/^/, "gatewayConfig="),
     "--set", "server.telemetryEnabled=false", "--set", "server.sandboxImagePullPolicy=IfNotPresent",
     "--set", "server.workspaceDefaultStorageSize=1Gi", "--set", "service.type=ClusterIP", "--wait", "--timeout", "5m");
   apply({ apiVersion: "v1", kind: "Pod", metadata: { name: "native-model", labels: { app: "native-model" } },
@@ -78,7 +97,8 @@ try {
   k("wait", "pod/native-model", "pod/native-runner", "--for=condition=Ready", "--timeout=120s");
   const policy = parse(readFileSync("apps/control/server/runtime-policies/runtime-policy-catalog.yaml", "utf8")).basePolicy;
   const endpoint = `http://native-model.${namespace}.svc.cluster.local:8080`;
-  for (const platform of ["hermes", "openclaw", "deepagents"]) {
+  for (const platform of (process.env.TALI_NATIVE_PLATFORMS ?? "hermes pi codex").split(/\s+/)) {
+    assert(["hermes", "pi", "codex"].includes(platform));
     const name = `native-${platform}`;
     console.log(`[native-memory] Creating ${platform} with no embedding model or external memory`);
     request("/v1/sandboxes", "POST", {
@@ -104,21 +124,16 @@ try {
     }
     assert.equal(state.phase, "READY", JSON.stringify(state));
     const marker = `native-memory-${platform}-${Date.now()}`;
-    const path = platform === "hermes" ? "/sandbox/.hermes/memories/MEMORY.md"
-      : platform === "openclaw" ? "/sandbox/.openclaw/workspace/MEMORY.md"
-        : "/sandbox/.deepagents/agent/AGENTS.md";
+    const path = platform === "hermes"
+      ? "/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main/memories/MEMORY.md"
+      : "/sandbox/workspace/MEMORY.md";
     if (platform === "hermes") {
-      shell(name, `/opt/hermes/.venv/bin/python3 -c 'import yaml; c=yaml.safe_load(open("/sandbox/.hermes/config.yaml")); assert c["memory"]["memory_enabled"] and not c["memory"].get("provider"); from tools.memory_tool import MemoryStore; s=MemoryStore(); s.load_from_disk(); print(s.add("memory", "${marker}"))'`);
+      shell(name, `/opt/fabric/bin/python -c 'import os; os.environ["HERMES_HOME"]="/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main"; from tools.memory_tool import MemoryStore; s=MemoryStore(); s.load_from_disk(); print(s.add("memory", "${marker}"))'`);
     } else {
       shell(name, `printf '\n${marker}\n' >> ${path}`);
-      if (platform === "openclaw") shell(name, `node -e 'const c=require("/sandbox/.openclaw/openclaw.json"); if(c.agents.defaults.memorySearch.enabled!==false)process.exit(1)'`);
     }
     assert(shell(name, `cat ${path}`).includes(marker));
-    const chat = platform === "hermes"
-      ? 'hermes chat -q "Reply with NATIVE_MEMORY_READY."'
-      : platform === "openclaw"
-        ? 'openclaw agent --agent main --session-id native-acceptance --message "Reply with NATIVE_MEMORY_READY." --json'
-        : 'dcode -n "Reply with NATIVE_MEMORY_READY." --quiet --no-stream --max-turns 2';
+    const chat = '/usr/local/bin/tali-fabric invoke "Reply with NATIVE_MEMORY_READY."';
     assert(shell(name, chat).includes("NATIVE_MEMORY_READY"), `${platform} chat failed`);
     const podName = `default--${name}`;
     const pvcName = `workspace-${podName}`;
@@ -130,7 +145,12 @@ try {
     k("wait", `sandbox/${podName}`, "--for=condition=Ready", "--timeout=120s");
     assert.notEqual(k("get", "pod", podName, "-o", "jsonpath={.metadata.uid}"), beforePod);
     assert.equal(k("get", "pvc", pvcName, "-o", "jsonpath={.metadata.uid}"), beforePvc);
+    const readyDeadline = Date.now() + 240_000;
+    while (Date.now() < readyDeadline) {
+      try { shell(name, '/usr/local/bin/tali-fabric check'); break; } catch { await delay(2000); }
+    }
     assert(shell(name, `cat ${path}`).includes(marker));
+    assert(shell(name, chat).includes("NATIVE_MEMORY_READY"), `${platform} chat after restart failed`);
     request(`/v1/sandboxes/${name}?agentPlatform=${platform}`, "DELETE");
     k("wait", `sandbox/${podName}`, `pod/${podName}`, `pvc/${pvcName}`, "--for=delete", "--timeout=120s");
     results.push({ platform, creation: "READY", chat: "PASS (local model fixture)", nativeMemory: "persisted across stop/start", deletion: "PASS" });
@@ -139,13 +159,14 @@ try {
   const stats = JSON.parse(k("exec", "native-runner", "--", "node", "-e",
     `fetch("${endpoint}/stats").then(r=>r.text()).then(console.log)`));
   assert.equal(stats.embeddings, 0);
-  assert(stats.completions >= 3);
+  assert(stats.completions >= 2 * results.length);
   passed = true;
-  console.log(JSON.stringify({ result: "PASS", context, version: "v0.0.138", embeddingRequests: 0, completionRequests: stats.completions, results }, null, 2));
+  console.log(JSON.stringify({ result: "PASS", context, version: "v0.1.0-rc.7", embeddingRequests: 0, completionRequests: stats.completions, results }, null, 2));
 } finally {
   if (!passed) console.error(`Inspect the failed test namespace: ${namespace}`);
   if (passed || process.env.TALI_KEEP_FAILED_TEST !== "1") {
     try { helm("uninstall", namespace); } catch { /* Namespace owns the rest. */ }
+    deleteOmitSupplementalGroupsPolicy(context, compatPolicyName);
     k("delete", "namespace", namespace, "--wait=false");
   }
 }

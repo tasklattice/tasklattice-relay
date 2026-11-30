@@ -21,27 +21,9 @@ export interface CreateSandboxInput {
   projectRuntimeBridgeToken?: string;
   durableMemoryEnabled?: boolean;
   sandboxImage?: string;
-  sandboxResources?: {
-    cpu?: string;
-    memory?: string;
-  };
-  runTelemetry: {
-    endpoint: string;
-    token: string;
-  };
-  memory?:
-    | {
-        mode: "native";
-        citations: "auto" | "on" | "off";
-      }
-    | {
-        mode: "hybrid";
-        embeddingModel: string;
-        includeSessionTranscripts: boolean;
-        citations: "auto" | "on" | "off";
-        maxResults: number;
-        minScore: number;
-      };
+  sandboxResources?: { cpu?: string; memory?: string };
+  runTelemetry: { endpoint: string; token: string };
+  memory?: { mode: "native"; citations: "auto" | "on" | "off" };
 }
 
 export type { RunnerRuntimeTarget } from "@tali/contracts";

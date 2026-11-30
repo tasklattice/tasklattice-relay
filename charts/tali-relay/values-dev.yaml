@@ -18,13 +18,15 @@ images:
   exampleMcp:
     tag: dev
     pullPolicy: IfNotPresent
-  openclawSandbox:
-    tag: dev
   hermesSandbox:
     tag: dev
-  deepagentsSandbox:
-    tag: dev
   piSandbox:
+    tag: dev
+  codexSandbox:
+    tag: dev
+  claudeSandbox:
+    tag: dev
+  openclawSandbox:
     tag: dev
 
 # Match the existing trusted local-cluster developer experience. OrbStack exposes
@@ -66,7 +68,10 @@ runner:
   # the control stack and any developer Sandboxes already on a single node.
   sandbox:
     cpu: "1"
-    cpuRequest: 500m
+    cpuRequest: 250m
+    # Hermes's dashboard and terminal share one native backend.
+    memory: 4Gi
+    memoryRequest: 128Mi
   startTimeoutMs: 600000
 
 keycloak:

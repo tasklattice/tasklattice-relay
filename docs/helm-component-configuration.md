@@ -121,6 +121,14 @@ proxy. Its execution parameters therefore belong in `runner.json`; it does not
 receive Gateway/Supervisor deployment metadata. Its only chart environment
 setting is `TALI_RUNNER_CONFIG`. Legacy `runner.extraEnv` is rejected.
 
+`runner.sandbox.cpuRequest` and `runner.sandbox.memoryRequest` set Kubernetes
+scheduling requests independently of the `cpu` and `memory` limits. An empty
+request uses the corresponding limit. `values-dev.yaml` requests 250m CPU and
+128Mi memory per new Sandbox with 1 CPU / 4Gi limits, allowing small local demos
+to share one node. The memory limit accommodates the Hermes native dashboard and terminal
+backend. These settings apply to newly created
+Sandboxes; existing Sandbox resources remain unchanged.
+
 Initialization uses each owning component's exact image reference: Control for
 migration/seed, Docling for model seeding, LiteLLM for database waiting and CA
 assembly, Hindsight for database bootstrap and migration. Hindsight bootstrap

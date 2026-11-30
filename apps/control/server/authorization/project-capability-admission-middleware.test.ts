@@ -356,7 +356,7 @@ describe("Project Capability admission middleware", () => {
       users.developer,
       "/api/v1/projects/individual/instances/",
       {
-        body: JSON.stringify({ agentPlatform: "openclaw" }),
+        body: JSON.stringify({ agentPlatform: "hermes" }),
         headers: { "content-type": "application/json" },
         method: "POST",
       },
@@ -379,10 +379,10 @@ describe("Project Capability admission middleware", () => {
       {
         body: JSON.stringify({
           accessPolicyIds: ["default-access"],
-          agentPlatform: "openclaw",
+          agentPlatform: "hermes",
           knowledgeSourceIds: ["project-docs"],
           mcpServerIds: ["tools"],
-          memory: { mode: "hybrid" },
+          memory: { mode: "native" },
           modelRoutingId: "default-routing",
           policyId: "runtime-default",
           skillIds: ["summarize"],

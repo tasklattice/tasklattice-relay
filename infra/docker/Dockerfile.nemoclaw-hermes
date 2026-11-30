@@ -1,81 +1,15 @@
 ARG BASE_IMAGE=tali-nemoclaw-hermes-upstream:local
 FROM ${BASE_IMAGE}
-
-# Stage the Relay overlay together to stay below containerd's layer limit.
-# NemoClaw v0.0.138 shares the native Hermes home across CLI and Dashboard;
-# no separate Dashboard config seeder is needed.
-COPY scripts/bootstrap-hermes-config.py \
-     scripts/verify-hermes-bootstrap.py \
-     scripts/migrate-hermes-legacy-dashboard.py \
-     scripts/patch-hermes-hindsight-env.py \
-     scripts/patch-hermes-dashboard-health-auth.py \
-     scripts/patch-hermes-nonroot-cron-drain.py \
-     scripts/verify-hermes-a2a-plugin.py \
-     scripts/verify-hermes-vector-database-plugin.py \
-     scripts/verify-hermes-hindsight.py \
-     runtime-integrations \
-     /tmp/tali-hermes-overlay/
-
-# OpenShell's Kubernetes driver executes the named sandbox identity as the
-# provider-wide workload UID/GID. The upstream Hermes base inherits the Node
-# image's 1000:1000 account and therefore allocates a different system ID to
-# `sandbox`; align the image account database with the OpenShell contract so
-# Hermes' own owner/group/mode validator sees the same identity as the kernel.
-ARG OPENSHELL_SANDBOX_UID=1000
-ARG OPENSHELL_SANDBOX_GID=1000
+LABEL io.tasklattice.agent.platform="hermes"
 USER root
-RUN set -eux; \
-    uv pip install --python /opt/hermes/.venv/bin/python3 "hindsight-client==0.6.1"; \
-    /opt/hermes/.venv/bin/python3 -I /tmp/tali-hermes-overlay/patch-hermes-dashboard-health-auth.py /opt/hermes/hermes_cli/web_server_gateway.py; \
-    /opt/hermes/.venv/bin/python3 -I /tmp/tali-hermes-overlay/patch-hermes-nonroot-cron-drain.py /opt/hermes/gateway/drain_control.py; \
-    /opt/hermes/.venv/bin/python3 -I /tmp/tali-hermes-overlay/patch-hermes-hindsight-env.py /usr/local/lib/nemoclaw/validate-hermes-env-secret-boundary.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/bootstrap-hermes-config.py /usr/local/lib/tali/bootstrap-hermes-config.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/verify-hermes-a2a-plugin.py /usr/local/lib/tali/verify-hermes-a2a-plugin.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/verify-hermes-vector-database-plugin.py /usr/local/lib/tali/verify-hermes-vector-database-plugin.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/migrate-hermes-legacy-dashboard.py /usr/local/lib/tali/migrate-hermes-legacy-dashboard.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/verify-hermes-bootstrap.py /usr/local/lib/tali/verify-hermes-bootstrap.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/verify-hermes-hindsight.py /usr/local/lib/tali/verify-hermes-hindsight.py; \
-    install -d -m 0755 /opt/hermes/plugins/tali-a2a; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-a2a-plugin/plugin.yaml /opt/hermes/plugins/tali-a2a/plugin.yaml; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-a2a-plugin/__init__.py /opt/hermes/plugins/tali-a2a/__init__.py; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-a2a-plugin/client.py /opt/hermes/plugins/tali-a2a/client.py; \
-    install -d -m 0755 /opt/hermes/plugins/tali-vector-database; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-vector-database-plugin/plugin.yaml /opt/hermes/plugins/tali-vector-database/plugin.yaml; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-vector-database-plugin/__init__.py /opt/hermes/plugins/tali-vector-database/__init__.py; \
-    install -d -m 0755 /opt/hermes/plugins/tali-run-telemetry; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-run-telemetry/plugin.yaml /opt/hermes/plugins/tali-run-telemetry/plugin.yaml; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-run-telemetry/__init__.py /opt/hermes/plugins/tali-run-telemetry/__init__.py; \
-    install -m 0444 /tmp/tali-hermes-overlay/hermes-vector-database-plugin/client.py /opt/hermes/plugins/tali-vector-database/client.py; \
-    install -D -m 0555 /tmp/tali-hermes-overlay/hermes-webui-auth-proxy.py /usr/local/lib/tali/hermes-webui-auth-proxy.py; \
-    rm -rf /tmp/tali-hermes-overlay; \
-    uid_owner="$(getent passwd "${OPENSHELL_SANDBOX_UID}" | cut -d: -f1 || true)"; \
-    gid_owner="$(getent group "${OPENSHELL_SANDBOX_GID}" | cut -d: -f1 || true)"; \
-    if [ -n "$uid_owner" ] && [ "$uid_owner" != "node" ] && [ "$uid_owner" != "sandbox" ]; then \
-      echo "UID ${OPENSHELL_SANDBOX_UID} is unexpectedly owned by ${uid_owner}" >&2; \
-      exit 1; \
-    fi; \
-    if [ -n "$gid_owner" ] && [ "$gid_owner" != "node" ] && [ "$gid_owner" != "sandbox" ]; then \
-      echo "GID ${OPENSHELL_SANDBOX_GID} is unexpectedly owned by ${gid_owner}" >&2; \
-      exit 1; \
-    fi; \
-    if getent passwd node >/dev/null; then userdel --remove node; fi; \
-    if getent group node >/dev/null; then groupdel node; fi; \
-    groupmod --gid "${OPENSHELL_SANDBOX_GID}" sandbox; \
-    usermod --uid "${OPENSHELL_SANDBOX_UID}" --gid "${OPENSHELL_SANDBOX_GID}" sandbox; \
-    chown -R sandbox:sandbox /sandbox; \
-    rm -rf /root/.cache/node-gyp; \
-    test "$(id -u sandbox)" = "${OPENSHELL_SANDBOX_UID}"; \
-    test "$(id -g sandbox)" = "${OPENSHELL_SANDBOX_GID}"; \
-    test "$(stat -c '%u:%g' /sandbox)" = "${OPENSHELL_SANDBOX_UID}:${OPENSHELL_SANDBOX_GID}"; \
-    /usr/local/lib/tali/verify-hermes-bootstrap.py; \
-    /usr/local/lib/tali/verify-hermes-a2a-plugin.py; \
-    /usr/local/lib/tali/verify-hermes-vector-database-plugin.py; \
-    /usr/local/lib/tali/verify-hermes-hindsight.py; \
-    /opt/hermes/.venv/bin/python3 -m py_compile /opt/hermes/plugins/tali-run-telemetry/__init__.py; \
-    /opt/hermes/.venv/bin/python3 -m py_compile /opt/hermes/hermes_cli/web_server_gateway.py; \
-    /opt/hermes/.venv/bin/python3 -m py_compile /opt/hermes/gateway/drain_control.py; \
-    /opt/hermes/.venv/bin/python3 -c 'import aiohttp'; \
-    /usr/local/lib/tali/hermes-webui-auth-proxy.py --help >/dev/null
-
-# OpenShell 0.0.116 validates the OCI default user before creating a sandbox.
-USER sandbox
+RUN apt-get update && apt-get install -y --no-install-recommends bash curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0555 scripts/fabric-runtime.py /usr/local/bin/tali-fabric
+COPY --chmod=0555 runtime-integrations /usr/local/lib/tali/
+COPY --from=sources /hindsight-hermes /usr/local/lib/tali/hermes-hindsight
+COPY runtime-integrations/hermes-config-backend /opt/hermes/plugins/config_backends/tali
+RUN --mount=from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f,source=/uv,target=/usr/local/bin/uv \
+    uv pip install --python /opt/fabric/bin/python --no-deps \
+      "aiohttp-retry==2.9.1" "hindsight-client==0.10.1" "hindsight-embed==0.10.1"
+RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric
+USER node

@@ -67,7 +67,7 @@ describe("Agent deterministic golden path", () => {
     });
     expect(setup.litellm.createInstanceServiceAccountKey)
       .toHaveBeenCalledWith(expect.objectContaining({
-        models: ["tali-routing-routing-a"],
+        models: ["tali/provider-a/deepseek-chat"],
         objectPermissions: expect.objectContaining({
           vectorStores: ["vs_engineering_handbook"],
         }),

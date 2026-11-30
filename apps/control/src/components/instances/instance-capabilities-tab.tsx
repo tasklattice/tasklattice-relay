@@ -202,14 +202,10 @@ export function InstanceCapabilitiesTab({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-medium">
-                    {agent.memory.mode === "hybrid"
-                      ? "Hybrid memory"
-                      : "Native memory"}
+                    Native memory
                   </h4>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    {agent.memory.mode === "hybrid"
-                      ? "Curated notes with LiteLLM-routed semantic recall."
-                      : "Curated MEMORY.md and dated daily notes."}
+                    Persistent text notes inside this Instance.
                   </p>
                 </div>
               </div>
@@ -227,10 +223,7 @@ export function InstanceCapabilitiesTab({
                 <div className="space-y-1">
                   <dt className="text-muted-foreground">Session recall</dt>
                   <dd className="font-medium">
-                    {agent.memory.mode === "hybrid" &&
-                    agent.memory.includeSessionTranscripts
-                      ? "Included"
-                      : "Not indexed"}
+                    Not indexed
                   </dd>
                 </div>
               </dl>

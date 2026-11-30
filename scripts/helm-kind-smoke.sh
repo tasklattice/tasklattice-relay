@@ -51,10 +51,11 @@ helm_values=(
   --set-string "images.runner.pullPolicy=$first_party_image_pull_policy" \
   --set-string "images.exampleMcp.tag=$image_tag" \
   --set-string "images.exampleMcp.pullPolicy=$first_party_image_pull_policy" \
-  --set-string "images.openclawSandbox.tag=$image_tag" \
   --set-string "images.hermesSandbox.tag=$image_tag" \
   --set-string "images.piSandbox.tag=$image_tag" \
-  --set-string "images.deepagentsSandbox.tag=$image_tag" \
+  --set-string "images.codexSandbox.tag=$image_tag" \
+  --set-string "images.claudeSandbox.tag=$image_tag" \
+  --set-string "images.openclawSandbox.tag=$image_tag" \
   --set "control.service.type=ClusterIP" \
   --set "litellm.service.type=ClusterIP" \
 )

@@ -95,12 +95,19 @@ export function taliLiteLlmProviderProfile(
         {
           name: "api_key",
           description: "TaskLattice Relay Instance virtual key",
-          // Deep Agents Code reads its provider key from this dedicated name;
-          // both names resolve to the same instance-scoped LiteLLM credential.
-          env_vars: ["OPENAI_API_KEY", "DEEPAGENTS_CODE_OPENAI_API_KEY"],
+          env_vars: ["OPENAI_API_KEY"],
           required: true,
           auth_style: "bearer",
           header_name: "authorization",
+          query_param: "",
+        },
+        {
+          name: "anthropic_api_key",
+          description: "TaskLattice Relay Instance virtual key for Anthropic Messages",
+          env_vars: ["ANTHROPIC_API_KEY"],
+          required: false,
+          auth_style: "header",
+          header_name: "x-api-key",
           query_param: "",
         },
         {
@@ -132,18 +139,22 @@ export function taliLiteLlmProviderProfile(
       ],
       binaries: [
         "/usr/local/bin/node",
+        "/usr/bin/node",
+        "/usr/local/bin/openclaw",
+        "/app/**",
+        "/opt/fabric/lib/**/codex_cli_bin/**",
+        "/opt/fabric/lib/**/claude_agent_sdk/_bundled/**",
         "/usr/local/bin/hermes",
-        "/opt/hermes/.venv/bin/python",
-        "/opt/hermes/.venv/bin/python3",
         "/usr/local/bin/python",
         "/usr/local/bin/python3",
+        "/usr/local/bin/python3.*",
+        "/opt/fabric/bin/python",
+        "/opt/fabric/**",
+        "/opt/fabric-source/**",
         "/usr/bin/python3.*",
-        "/usr/local/bin/dcode",
-        "/opt/venv/bin/python3*",
-        "/opt/venv/lib/python3.13/**",
       ],
       inference_capable: true,
-      discovery: { credentials: ["api_key", "run_telemetry_token"] },
+      discovery: { credentials: ["api_key", "anthropic_api_key", "run_telemetry_token"] },
     },
     { lineWidth: 0 },
   ).trimEnd() + "\n";
@@ -195,12 +206,15 @@ export function taliRuntimeBridgeProviderProfile(
       ],
       binaries: [
         "/usr/local/bin/hermes",
-        "/opt/hermes/.venv/bin/python",
-        "/opt/hermes/.venv/bin/python3",
         "/usr/local/bin/python",
         "/usr/local/bin/python3",
+        "/usr/local/bin/python3.*",
+        "/opt/fabric/bin/python",
+        "/opt/fabric/**",
+        "/opt/fabric-source/**",
         "/usr/bin/python3.*",
         "/usr/local/bin/node",
+        "/usr/bin/node",
       ],
       inference_capable: false,
       discovery: { credentials: ["runtime_bridge_token"] },
@@ -239,7 +253,7 @@ export function openShellWorkspaceAdminArguments(
     "--gateway-endpoint",
     openShellGatewayEndpoint(target),
     // Every OpenShell Gateway bootstraps this workspace. Workspace creation
-    // must be issued from a scope that already exists on 0.0.116.
+    // must be issued from a scope that already exists on 0.1.10.
     "--workspace",
     "default",
     ...args,
@@ -325,7 +339,7 @@ export async function getOpenShellAuditEvents(
   return parseOpenShellAuditLog(result.stdout);
 }
 
-export function deepSeekProviderCreateCommand(
+export function inferenceProviderCreateCommand(
   input: ProvisionInput,
   target?: OpenShellTarget,
 ): {
@@ -345,7 +359,7 @@ export function deepSeekProviderCreateCommand(
       "--credential",
       "OPENAI_API_KEY",
       "--credential",
-      "DEEPAGENTS_CODE_OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY",
       "--credential",
       "TALI_RUN_TELEMETRY_TOKEN",
       "--config",
@@ -356,7 +370,7 @@ export function deepSeekProviderCreateCommand(
       ...(apiKey
         ? {
             OPENAI_API_KEY: apiKey,
-            DEEPAGENTS_CODE_OPENAI_API_KEY: apiKey,
+            ANTHROPIC_API_KEY: apiKey,
             TALI_RUN_TELEMETRY_TOKEN: input.runTelemetry.token,
           }
         : {}),
@@ -636,44 +650,6 @@ async function ensureRuntimeBridgeProviderProfile(
   }
 }
 
-async function ensureProviderPolicyCompositionEnabled(
-  target?: OpenShellTarget,
-): Promise<void> {
-  const current = await runCommand(
-    openShellBinary(),
-    openShellArguments(["settings", "get", "--global", "--json"], target),
-  );
-  if (current.exitCode !== 0)
-    throw new Error(
-      current.stderr.trim() || "Unable to read OpenShell global settings.",
-    );
-  const document = JSON.parse(current.stdout) as unknown;
-  if (
-    isRecord(document) &&
-    isRecord(document.settings) &&
-    document.settings.providers_v2_enabled === "true"
-  )
-    return;
-  const enabled = await runCommand(
-    openShellBinary(),
-    openShellArguments([
-      "settings",
-      "set",
-      "--global",
-      "--key",
-      "providers_v2_enabled",
-      "--value",
-      "true",
-      "--yes",
-    ], target),
-  );
-  if (enabled.exitCode !== 0)
-    throw new Error(
-      enabled.stderr.trim() ||
-        "Unable to enable OpenShell Provider policy composition.",
-    );
-}
-
 export function openShellProviderName(sandboxName: string): string {
   return kubernetesResourceName("credential", JSON.stringify([sandboxName, "inference"]));
 }
@@ -795,7 +771,21 @@ export function composeOpenShellInferencePolicy(
   if (!isRecord(document) || document.version !== 1)
     throw new Error("OpenShell Policy YAML must be an object with version: 1.");
 
-  if (agentPlatform === "hermes") {
+  // The v1 images and Kubernetes runtime share a numeric non-root identity.
+  const processPolicy = isRecord(document.process) ? { ...document.process } : {};
+  for (const field of ["run_as_user", "run_as_group"]) {
+    if (processPolicy[field] === undefined) processPolicy[field] = "10001";
+  }
+  document.process = processPolicy;
+  const filesystem = isRecord(document.filesystem_policy) ? { ...document.filesystem_policy } : {};
+  const readOnly = Array.isArray(filesystem.read_only) ? [...filesystem.read_only] : [];
+  for (const path of ["/usr", "/opt", "/app", "/etc", "/bin", "/lib", "/proc"]) {
+    if (!readOnly.includes(path)) readOnly.push(path);
+  }
+  filesystem.read_only = readOnly;
+  document.filesystem_policy = filesystem;
+
+  if (agentPlatform === "hermes" || agentPlatform === "openclaw" || agentPlatform === "codex" || agentPlatform === "claude") {
     const filesystemPolicy = isRecord(document.filesystem_policy)
       ? { ...document.filesystem_policy }
       : {};
@@ -808,7 +798,7 @@ export function composeOpenShellInferencePolicy(
     const readWrite = Array.isArray(filesystemPolicy.read_write)
       ? [...filesystemPolicy.read_write]
       : [];
-    // Hermes' browser Chat launches its TUI in a nested PTY. OpenShell 0.0.116
+    // Hermes' browser Chat launches its TUI in a nested PTY. OpenShell 0.1.10
     // can safely prepare the existing devpts mount, while adding /dev/ptmx
     // itself would fail because that path is a symlink. Landlock authorizes
     // the resolved /dev/pts/ptmx device through this mount-level rule.
@@ -837,7 +827,7 @@ export function composeOpenShellInferencePolicy(
   return stringify(document, { lineWidth: 0 }).trimEnd() + "\n";
 }
 
-// OpenShell 0.0.116 persists the canonical command and rejects --upload with it.
+// OpenShell 0.1.10 persists the canonical command and rejects --upload with it.
 // Carry only non-secret bootstrap data; Provider references arrive at runtime.
 export function openShellSandboxMainCommand(
   instructionsPath: string,
@@ -893,29 +883,43 @@ export function openShellSandboxCreateArguments(
   const runtime = getAgentPlatformRuntime(input.agentPlatform);
   const capabilities = getAgentPlatformDefinition(input.agentPlatform)
     .capabilities;
-  const nemoClawVersion = (getRunnerConfig().openshell.nemoclawVersion ?? "0.0.138")
+  const nemoClawVersion = (getRunnerConfig().openshell.nemoclawVersion ?? "0.1.0-rc.7")
     .replace(/^v/, "");
   const cpuLimit = input.sandboxResources?.cpu
     ?? getRunnerConfig().openshell.sandbox.cpu
     ?? "1";
   const cpuRequest = getRunnerConfig().openshell.sandbox.cpuRequest?.trim();
-  const cpuArguments = cpuRequest && cpuRequest !== cpuLimit
-    ? [
+  const memoryLimit = input.sandboxResources?.memory
+    ?? getRunnerConfig().openshell.sandbox.memory
+    ?? "2Gi";
+  const memoryRequest = getRunnerConfig().openshell.sandbox.memoryRequest?.trim();
+  const separateCpu = Boolean(cpuRequest && cpuRequest !== cpuLimit);
+  const separateMemory = Boolean(memoryRequest && memoryRequest !== memoryLimit);
+  const resourceArguments = [
+    ...(separateCpu ? [] : ["--cpu", cpuLimit]),
+    ...(separateMemory ? [] : ["--memory", memoryLimit]),
+    ...(separateCpu || separateMemory ? [
         "--driver-config-json",
         JSON.stringify({
           kubernetes: {
             containers: {
               agent: {
                 resources: {
-                  limits: { cpu: cpuLimit },
-                  requests: { cpu: cpuRequest },
+                  limits: {
+                    ...(separateCpu ? { cpu: cpuLimit } : {}),
+                    ...(separateMemory ? { memory: memoryLimit } : {}),
+                  },
+                  requests: {
+                    ...(separateCpu ? { cpu: cpuRequest } : {}),
+                    ...(separateMemory ? { memory: memoryRequest } : {}),
+                  },
                 },
               },
             },
           },
         }),
-      ]
-    : ["--cpu", cpuLimit];
+      ] : []),
+  ];
   return openShellArguments([
     "sandbox",
     "create",
@@ -923,9 +927,7 @@ export function openShellSandboxCreateArguments(
     input.name,
     "--from",
     input.sandboxImage ?? runtime.sandboxImage(),
-    ...cpuArguments,
-    "--memory",
-    input.sandboxResources?.memory ?? getRunnerConfig().openshell.sandbox.memory ?? "2Gi",
+    ...resourceArguments,
     "--provider",
     openShellProviderName(input.name),
     ...(input.projectRuntimeBridgeToken && target
@@ -943,9 +945,7 @@ export function openShellSandboxCreateArguments(
     `tali.io/nemoclaw-version=${nemoClawVersion}`,
     "--env",
     `TALI_AGENT_INSTANCE_ID=${input.instanceId}`,
-    ...(input.agentPlatform === "hermes"
-      ? ["--env", "HERMES_LAZY_INSTALL_TARGET=/sandbox/.hermes/lazy-packages"]
-      : []),
+
     "--no-tty",
     "--",
     ...openShellSandboxMainCommand(
@@ -1050,7 +1050,10 @@ export function openShellWebUiOrigin(
   return base.origin;
 }
 
-export function openShellWebUiTokenArguments(
+const openClawWebUiTokenFile =
+  "/sandbox/artifacts/.fabric/state/nvidia.fabric.openclaw/main/interfaces/dashboard.token";
+
+export function openShellOpenClawWebUiTokenArguments(
   name: string,
   target?: OpenShellTarget,
 ): string[] {
@@ -1060,10 +1063,32 @@ export function openShellWebUiTokenArguments(
     "--name",
     name,
     "--",
-    "node",
-    "-e",
-    'const c=require("/sandbox/.openclaw/openclaw.json");process.stdout.write(c.gateway.auth.token)',
+    "/bin/sh",
+    "-lc",
+    `test -s ${openClawWebUiTokenFile} && cat ${openClawWebUiTokenFile}`,
   ], target);
+}
+
+export function openShellOpenClawWebUiProbeArguments(
+  name: string,
+  target?: OpenShellTarget,
+): string[] {
+  return openShellArguments([
+    "sandbox",
+    "exec",
+    "--name",
+    name,
+    "--",
+    "/bin/sh",
+    "-lc",
+    `dashboard_status="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:${nemoClawGatewayPort}/)" && test "$dashboard_status" -ge 200 && test "$dashboard_status" -lt 500 && test -s ${openClawWebUiTokenFile}`,
+  ], target);
+}
+
+export function tokenizedOpenClawUrl(endpointUrl: string, token: string): string {
+  const url = new URL(endpointUrl);
+  url.hash = new URLSearchParams({ token: token.trim() }).toString();
+  return url.toString();
 }
 
 export function openShellHermesWebUiSecretArguments(
@@ -1096,48 +1121,6 @@ export function openShellHermesWebUiProbeArguments(
     "-lc",
     `curl -fsS --max-time 3 http://127.0.0.1:${nemoClawGatewayPort}/__tali/health >/dev/null && dashboard_status="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:${hermesDashboardUpstreamPort}/)" && test "$dashboard_status" -ge 200 && test "$dashboard_status" -lt 500 && test -s ${hermesWebUiSecretFile}`,
   ], target);
-}
-
-export function openShellWebUiOriginProbeArguments(
-  name: string,
-  endpointUrl: string,
-  target?: OpenShellTarget,
-): string[] {
-  return openShellArguments([
-    "sandbox",
-    "exec",
-    "--name",
-    name,
-    "--",
-    "node",
-    "-e",
-    'const c=require("/sandbox/.openclaw/openclaw.json");if(!c.gateway?.controlUi?.allowedOrigins?.includes(process.argv[1]))process.exit(1)',
-    new URL(endpointUrl).origin,
-  ], target);
-}
-
-export function openShellWebUiOriginEnsureArguments(
-  name: string,
-  endpointUrl: string,
-  target?: OpenShellTarget,
-): string[] {
-  return openShellArguments([
-    "sandbox",
-    "exec",
-    "--name",
-    name,
-    "--",
-    "node",
-    "-e",
-    'const fs=require("node:fs");const p="/sandbox/.openclaw/openclaw.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));const u=(c.gateway??={}).controlUi??={};const a=Array.isArray(u.allowedOrigins)?u.allowedOrigins:[];const o=process.argv[1];if(!a.includes(o)){u.allowedOrigins=[...new Set([...a,o])];const t=`${p}.tali-${process.pid}.tmp`;try{fs.writeFileSync(t,JSON.stringify(c,null,2)+"\\n",{mode:0o660});fs.chmodSync(t,0o660);fs.renameSync(t,p)}finally{if(fs.existsSync(t))fs.unlinkSync(t)}}',
-    new URL(endpointUrl).origin,
-  ], target);
-}
-
-export function tokenizedOpenClawUrl(endpointUrl: string, token: string): string {
-  const url = new URL(endpointUrl);
-  url.hash = new URLSearchParams({ token: token.trim() }).toString();
-  return url.toString();
 }
 
 export function tokenizedHermesDashboardUrl(
@@ -1235,7 +1218,7 @@ export async function ensureOpenShellWebUiEndpoint(
 
   const expectedOrigin = openShellWebUiOrigin(name, target);
   if (new URL(endpointUrl).origin !== expectedOrigin) {
-    if (agentPlatform === "hermes")
+    if (agentPlatform === "hermes" || agentPlatform === "openclaw")
       await deleteOpenShellWebUiEndpoint(name, target);
     throw new Error(
       "The OpenShell service URL does not match OPENSHELL_SERVICE_BASE_URL and OPENSHELL_WORKSPACE; Web UI access was not issued.",
@@ -1259,38 +1242,21 @@ export async function ensureOpenShellWebUiEndpoint(
     return endpointUrl;
   }
 
-  // Instances created before OpenShell added the workspace route prefix retain
-  // the former origin in OpenClaw. Migrate only after the gateway-returned URL
-  // has passed the exact trusted-origin check above.
-  const originEnsure = await runCommand(
-    openShellBinary(),
-    openShellWebUiOriginEnsureArguments(name, endpointUrl, target),
-  );
-  if (originEnsure.exitCode !== 0)
-    throw new Error(
-      originEnsure.stderr.trim() ||
-        "The OpenClaw gateway Web UI origin allowlist could not be updated.",
+  if (agentPlatform === "openclaw") {
+    const probe = await runCommand(
+      openShellBinary(),
+      openShellOpenClawWebUiProbeArguments(name, target),
     );
+    if (probe.exitCode !== 0) {
+      await deleteOpenShellWebUiEndpoint(name, target);
+      throw new Error(
+        "The OpenClaw Control Web UI is not ready; Web UI access was not issued.",
+      );
+    }
+    return endpointUrl;
+  }
 
-  const originProbe = await runCommand(
-    openShellBinary(),
-    openShellWebUiOriginProbeArguments(name, endpointUrl, target),
-  );
-  if (originProbe.exitCode !== 0)
-    throw new Error(
-      "The OpenClaw gateway did not retain the routed Web UI origin allowlist.",
-    );
-
-  const token = await runCommand(
-    openShellBinary(),
-    openShellWebUiTokenArguments(name, target),
-  );
-  if (token.exitCode !== 0 || !token.stdout.trim())
-    throw new Error(
-      token.stderr.trim() || "Unable to resolve the OpenClaw Web UI token.",
-    );
-
-  return tokenizedOpenClawUrl(endpointUrl, token.stdout);
+  throw new Error("This Agent does not publish a Web UI endpoint.");
 }
 
 export async function issueOpenShellWebUiEndpoint(
@@ -1304,6 +1270,15 @@ export async function issueOpenShellWebUiEndpoint(
     agentPlatform,
     target,
   );
+  if (agentPlatform === "openclaw") {
+    const token = await runCommand(
+      openShellBinary(),
+      openShellOpenClawWebUiTokenArguments(name, target),
+    );
+    if (token.exitCode !== 0 || !token.stdout.trim())
+      throw new Error("Unable to issue OpenClaw Web UI access.");
+    return tokenizedOpenClawUrl(endpointUrl, token.stdout);
+  }
   if (agentPlatform !== "hermes") return endpointUrl;
   const secret = await runCommand(
     openShellBinary(),
@@ -1386,7 +1361,7 @@ async function createOpenShellNemoClawSandbox(
           ),
         );
         if (probe.exitCode === 0) {
-          // OpenShell 0.0.116 keeps the startup command attached to the create
+          // OpenShell 0.1.10 keeps the startup command attached to the create
           // stream. Once health is proven, detach the local CLI; the sandbox
           // runtime keeps the long-lived NemoClaw process running.
           settled = true;
@@ -1420,7 +1395,7 @@ async function createOpenShellNemoClawSandbox(
 
     child.on("error", (error) => finish(error));
     child.on("close", (code) => {
-      // The v0.0.116 client can detach on stdin EOF before services are ready.
+      // The v0.1.10 client can detach on stdin EOF before services are ready.
       // A successful create still needs the application health gate below.
       if (settled || code === 0) return;
       finish(
@@ -1436,7 +1411,6 @@ async function ensureInstanceProvider(
   input: ProvisionInput,
   target?: OpenShellTarget,
 ): Promise<void> {
-  await ensureProviderPolicyCompositionEnabled(target);
   await ensureLiteLlmProviderProfile(input.inferenceEndpoint, target, input.runTelemetry.endpoint);
   const providerName = openShellProviderName(input.name);
   const existing = await runCommand(
@@ -1448,7 +1422,7 @@ async function ensureInstanceProvider(
     const providerType = plain.match(/^\s*Type:\s*(\S+)/m)?.[1];
     if (providerType === taliLiteLlmProviderProfileId) return;
     throw new Error(
-      `Existing OpenShell Provider ${providerName} uses legacy type ${providerType ?? "unknown"}; migrate or remove it before reprovisioning this Instance.`,
+      `Existing OpenShell Provider ${providerName} uses unsupported type ${providerType ?? "unknown"}; remove it before reprovisioning this Instance.`,
     );
   }
 
@@ -1458,7 +1432,7 @@ async function ensureInstanceProvider(
       "A LiteLLM virtual key is required to create the OpenShell provider.",
     );
 
-  const command = deepSeekProviderCreateCommand(input, target);
+  const command = inferenceProviderCreateCommand(input, target);
   const created = await runCommand(
     openShellBinary(),
     command.args,
@@ -1570,7 +1544,7 @@ export async function provisionOpenShellSandbox(
   try {
     await writeFile(
       instructionsFile,
-      `## TaskLattice Relay Agent Instructions\n\n${input.systemPrompt.trim()}${agentMemoryInstructions(input.memory, input.agentPlatform)}${hermesRuntimeInstructions}\n`,
+      `## TaskLattice Relay Agent Instructions\n\n${input.systemPrompt.trim()}${agentMemoryInstructions(input.memory, input.agentPlatform, input.durableMemoryEnabled)}${hermesRuntimeInstructions}\n`,
       { mode: 0o600 },
     );
     await writeFile(
@@ -1656,7 +1630,7 @@ export async function observeOpenShellSandbox(
 ): Promise<OpenShellSandbox | undefined> {
   const result = await runCommand(
     openShellBinary(),
-    openShellArguments(["sandbox", "list", "-o", "json"], target),
+    openShellArguments(["sandbox", "get", name, "-o", "json"], target),
   );
   if (result.exitCode !== 0) {
     const output = `${result.stdout}\n${result.stderr}`;
@@ -1664,12 +1638,16 @@ export async function observeOpenShellSandbox(
     // workspace. Treat the routed workspace as empty so provisioning can reach
     // ensureOpenShellWorkspace() and initialize it on the first Agent.
     if (target && isOpenShellWorkspaceNotFoundError(output)) return undefined;
+    if (/sandbox[^\n]*not found/i.test(output)) return undefined;
     throw new Error(
-      result.stderr.trim() || "Unable to list OpenShell sandboxes.",
+      result.stderr.trim() || "Unable to read OpenShell sandbox.",
     );
   }
-  const sandboxes = JSON.parse(result.stdout) as OpenShellSandbox[];
-  return sandboxes.find((sandbox) => sandbox.name === name);
+  const sandbox = JSON.parse(result.stdout) as OpenShellSandbox;
+  if (sandbox.name !== name || typeof sandbox.phase !== "string") {
+    throw new Error("OpenShell returned an invalid sandbox status.");
+  }
+  return sandbox;
 }
 
 export async function deleteOpenShellSandbox(

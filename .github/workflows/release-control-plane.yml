@@ -15,8 +15,8 @@ permissions:
 env:
   NODE_VERSION: "22"
   HELM_VERSION: "v3.18.4"
-  OPENSHELL_VERSION: "0.0.116"
-  NEMOCLAW_VERSION: "v0.0.138"
+  OPENSHELL_VERSION: "0.1.10"
+  NEMOCLAW_VERSION: "v0.1.0-rc.7"
   AGENT_SANDBOX_VERSION: "v1.0.2"
   DOCKER_BUILD_RECORD_UPLOAD: "false"
   DOCKER_BUILD_SUMMARY: "false"
@@ -68,7 +68,7 @@ jobs:
             echo "This RC is already released. Create a new RC tag instead." >&2
             exit 1
           fi
-          for repository in tali-control tali-openshell-runner tali-expert-agent-runtime demo-test tali-nemoclaw-sandbox tali-nemoclaw-hermes-sandbox tali-nemoclaw-deepagents-sandbox tali-nemoclaw-pi-sandbox charts/tali-relay; do
+          for repository in tali-control tali-openshell-runner tali-expert-agent-runtime demo-test tali-nemoclaw-hermes-sandbox tali-nemoclaw-pi-sandbox tali-nemoclaw-codex-sandbox charts/tali-relay; do
             reference="$REGISTRY/$repository:$VERSION"
             if docker buildx imagetools inspect "$reference" >/dev/null 2>&1; then
               echo "Refusing to overwrite published artifact: $reference" >&2
@@ -100,8 +100,8 @@ jobs:
       - run: npm ci
       - name: Audit production and build dependencies
         run: npm audit --audit-level=high
-      - name: Audit and smoke test OpenClaw MCP runtime
-        run: npm run test:mcporter
+      - name: Audit Hindsight runtime dependencies
+        run: npm run test:runtime:config && npm run test:runtime:dependencies && node --test scripts/testing/openshell-nodes.test.mjs
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
           version: ${{ env.HELM_VERSION }}
@@ -196,14 +196,13 @@ jobs:
           IMAGE: ${{ matrix.reference }}
           ARCH: ${{ matrix.architecture }}
         run: |
-          export NEMOCLAW_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_HERMES_IMAGE="$IMAGE-$ARCH"
-          export NEMOCLAW_DEEPAGENTS_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_PI_IMAGE="$IMAGE-$ARCH"
+          export NEMOCLAW_CODEX_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_BUILD_OUTPUT=ci-push
           export NEMOCLAW_UPSTREAM_IMAGE="${IMAGE%:*}:build-upstream-${IMAGE##*:}-$ARCH"
-          export NEMOCLAW_FALLBACK_BASE_IMAGE="${IMAGE%:*}:build-base-${IMAGE##*:}-$ARCH"
           bash scripts/build-nemoclaw-sandbox.sh
+          TALI_RUNTIME_SMOKE_PLATFORMS="$NEMOCLAW_AGENT_PLATFORM" TALI_RUNTIME_SMOKE_IMAGE="$IMAGE-$ARCH" bash scripts/testing/coding-hindsight-offline.sh
 
   publish-core-manifests:
     name: Manifest Core / ${{ matrix.image }} / ${{ matrix.action }}

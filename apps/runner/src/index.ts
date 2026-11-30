@@ -17,11 +17,6 @@ import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { getAgentPlatformRuntime } from "./agent-platform.js";
 import {
-  installAgentInstructions,
-  nemoClawTerminalArguments,
-  onboardCommand,
-  runCommand,
-  verifyDeepSeek,
   type ProvisionInput,
 } from "./nemoclaw.js";
 import {
@@ -61,7 +56,7 @@ const sockets = new WebSocketServer({ noServer: true });
 const port = getRunnerConfig().server.port;
 const host = getRunnerConfig().server.host;
 const token = getRunnerConfig().server.token ?? "local-dev-token";
-const mode = getRunnerConfig().server.mode ?? "nemoclaw";
+const mode = getRunnerConfig().server.mode;
 const isOpenShell = mode === "openshell-kubernetes";
 const states = new Map<string, SandboxState>();
 const activeProvisions = new Set<string>();
@@ -71,20 +66,9 @@ const shutdownTimeoutMs = Number(
 );
 let shuttingDown = false;
 const agentPlatformSchema = z.enum(agentPlatformIds);
-const runtimeMemorySchema = z.discriminatedUnion("mode", [
-  z.object({
-    mode: z.literal("native"),
-    citations: z.enum(["auto", "on", "off"]),
-  }).strict(),
-  z.object({
-    mode: z.literal("hybrid"),
-    embeddingModel: z.string().min(1).max(240),
-    includeSessionTranscripts: z.boolean(),
-    citations: z.enum(["auto", "on", "off"]),
-    maxResults: z.number().int().min(1).max(20),
-    minScore: z.number().min(0).max(1),
-  }).strict(),
-]);
+const runtimeMemorySchema = z.object({
+  mode: z.literal("native"), citations: z.enum(["auto", "on", "off"]),
+}).strict();
 const createSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,61}[a-z0-9]$/),
   agentPlatform: agentPlatformSchema.default(defaultAgentPlatformId),
@@ -191,10 +175,6 @@ async function provision(
   try {
     let httpEndpoint: RunnerSandbox["httpEndpoint"];
     const platformRuntime = getAgentPlatformRuntime(input.agentPlatform);
-    if (process.env.DEEPSEEK_VERIFY_ON_CREATE === "1") {
-      await verifyDeepSeek(input);
-      state.logs.push("DeepSeek provider preflight succeeded through AI SDK.");
-    }
     if (mode === "fixture") {
       const fixtureStages: ReadonlyArray<[ProvisioningStage, string]> = [
         ["PROVIDER", "Fixture provider configuration accepted."],
@@ -267,20 +247,8 @@ async function provision(
           `${input.agentPlatform} is terminal-only; no browser endpoint is published.`,
         );
       }
-    } else {
-      updateProvisioningStage(state, "RUNTIME", "Starting NemoClaw non-interactive onboarding.");
-      const command = onboardCommand(input);
-      const result = await runCommand("nemoclaw", command.args, command.env);
-      state.logs.push(...result.stdout.split("\n").filter(Boolean).slice(-100));
-      if (result.exitCode !== 0)
-        throw new Error(
-          result.stderr.trim() || `nemoclaw exited ${result.exitCode}`,
-        );
-      await installAgentInstructions(input);
-      state.logs.push(
-        `Agent instructions installed for ${input.agentPlatform}.`,
-      );
     }
+
     states.set(key, {
       ...state,
       phase: "READY",
@@ -546,34 +514,7 @@ app.get("/v1/sandboxes/:name", async (request, response, next) => {
       else states.set(key, next);
       return void response.json(next);
     }
-    const result = await runCommand("nemoclaw", [
-      "sandbox",
-      "status",
-      name,
-      "--json",
-    ]);
-    if (result.exitCode !== 0 && !result.stdout)
-      return void response.json({
-        name,
-        agentPlatform,
-        phase: "FAILED",
-        logs: [],
-        error: result.stderr.trim(),
-      });
-    const payload = JSON.parse(result.stdout) as {
-      found?: boolean;
-      phase?: string;
-    };
-    const observedPhase = payload.phase?.toLowerCase();
-    const phase: Phase =
-      payload.found === false
-        ? "NOT_FOUND"
-        : observedPhase === "ready"
-          ? "READY"
-          : observedPhase === "failed" || observedPhase === "error"
-            ? "FAILED"
-            : "PROVISIONING";
-    response.json({ name, agentPlatform, phase, logs: local?.logs ?? [] });
+
   } catch (error) {
     next(error);
   }
@@ -618,10 +559,6 @@ app.delete("/v1/sandboxes/:name", async (request, response, next) => {
         await deleteOpenShellWebUiEndpoint(name, openShellTarget);
       await deleteOpenShellSandbox(name, openShellTarget);
       await deleteOpenShellProvider(name, openShellTarget);
-    } else if (mode !== "fixture") {
-      const result = await runCommand("nemoclaw", [name, "destroy", "--yes"]);
-      if (result.exitCode !== 0)
-        throw new Error(result.stderr.trim() || "NemoClaw destroy failed.");
     }
     states.delete(key);
     response.status(202).json({
@@ -696,14 +633,8 @@ server.on("upgrade", async (request, socket, head) => {
     );
     try {
       const terminal = pty.spawn(
-        isOpenShell ? openShellBinary() : "nemoclaw",
-        isOpenShell
-          ? openShellTerminalArguments(
-              state.name,
-              agentPlatform,
-              openShellTarget,
-            )
-          : nemoClawTerminalArguments(state.name, agentPlatform),
+        openShellBinary(),
+        openShellTerminalArguments(state.name, agentPlatform, openShellTarget),
         {
           name: "xterm-256color",
           cols: 100,

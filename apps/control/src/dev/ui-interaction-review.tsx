@@ -7,6 +7,10 @@ import { ResourceActionsMenu } from "@/components/shared/resource-actions-menu";
 import { Button } from "@/components/ui/button";
 import { NewFolderDialog, RenameMoveDialog, DeleteObjectDialog, UploadFilesSheet } from "@/features/vector-database-file-browser/vector-database-file-actions";
 import { ProviderInteractionReview } from "./provider-interaction-review";
+import { AgentSelect } from "@/components/agents/agent-select";
+import { Label } from "@/components/ui/label";
+import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
+import type { AgentPlatformId } from "@tali/contracts";
 import "@/styles.css";
 
 function InteractionReview() {
@@ -18,6 +22,7 @@ function InteractionReview() {
   const [fail, setFail] = useState(false);
   const [dark, setDark] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [harness, setHarness] = useState<AgentPlatformId>("hermes");
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
@@ -39,6 +44,11 @@ function InteractionReview() {
       <PageHeader title="UI interaction review" description="Local component fixture with simulated responses. No API calls or saved changes."
         actions={<Button variant="outline" onClick={() => setDark(!dark)}>{dark ? "Light mode" : "Dark mode"}</Button>} />
       <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={fail} onChange={(event) => setFail(event.target.checked)} />Simulate failure</label>
+      <section className="space-y-3 rounded-lg border bg-card p-4" aria-label="Harness selection review">
+        <Label htmlFor="review-harness">Harness</Label>
+        <AgentSelect id="review-harness" value={harness} onValueChange={setHarness} />
+        <p role="status" className="text-sm text-muted-foreground">{getAgentPlatformPresentation(harness).terminalLabel}</p>
+      </section>
       <section className="overflow-hidden rounded-lg border bg-card">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
           <h2 className="text-lg font-semibold">Project files</h2>

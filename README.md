@@ -4,7 +4,7 @@ TaskLattice Relay is a Project-scoped Kubernetes control plane for operating AI
 Agents. It manages model Providers and routing, Instance-bound access and
 runtime policies, Agent resources, and observability around
 OpenShell sandboxes. OpenShell is the fixed runtime; Hermes is the default
-Supervisor implementation, followed by OpenClaw and Deep Agents Code.
+Supervisor implementation, with Pi and Codex also supported.
 
 TaskLattice is the open-source project name; Relay is this module. User-facing
 copy uses **TaskLattice Relay**, while code, package scopes, environment
@@ -50,13 +50,13 @@ TaskLattice Relay OpenShell Runner
 
 - Project-scoped membership, quotas, configuration, and resource ownership.
 - One Kubernetes Namespace and OpenShell Gateway per Project on the pinned
-  OpenShell 0.0.116 compatibility path, routed by one central Runner.
+  OpenShell 0.1.10 runtime, routed by one central Runner.
 - Provider registration, model discovery, LiteLLM-backed Model Routings,
   per-Instance virtual keys, spend attribution, and cost views.
 - Direct, many-to-many Instance bindings to reusable Access Policies, with
   independently selected OpenShell Runtime Policies.
-- Hermes and OpenClaw Instances with browser UI and terminal access, plus Deep
-  Agents Code Instances with native TUI and headless CLI access.
+- Hermes Instances with browser UI and terminal access, plus Pi and Codex consoles
+  with headless invocation and persistent workspace files.
 - Agent Garden registration and Agent-to-Agent connections, plus Skills, MCP
   Servers, and built-in or externally managed Vector Databases.
 - Project audit logs and a preview Trace workbench for Agent, model, tool, MCP,
@@ -147,13 +147,15 @@ resolves to that exact value.
 | Runtime runner           | `ghcr.io/tasklattice/tali-openshell-runner:<release>`          | OpenShell sandbox lifecycle and terminal relay     |
 | LiteLLM                  | `ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1`             | Model gateway, virtual keys, and spend attribution; published by [tasklattice-litellm-guard](https://github.com/tasklattice/tasklattice-litellm-guard) at a pinned tag |
 | Demo test runtime        | `ghcr.io/tasklattice/demo-test:<release>`                       | Multi-mode MCP and managed A2A example runtime      |
-| OpenClaw sandbox         | `ghcr.io/tasklattice/tali-nemoclaw-sandbox:<release>`          | OpenClaw Agent sandbox                             |
 | Hermes sandbox           | `ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:<release>`   | Default Supervisor sandbox                         |
-| Deep Agents sandbox      | `ghcr.io/tasklattice/tali-nemoclaw-deepagents-sandbox:<release>` | Deep Agents Code terminal sandbox                |
+| Pi sandbox               | `ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:<release>` | Pi Fabric console sandbox |
+| Codex sandbox | `ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:<release>` | Codex Fabric console sandbox |
+| Expert runtime           | `ghcr.io/tasklattice/tali-expert-agent-runtime:<release>` | Managed specialist runtime |
 | PostgreSQL + pgvector    | `pgvector/pgvector:0.8.6-pg17`                                  | Control data, LiteLLM data, and knowledge vectors  |
 | Docling Serve            | `ghcr.io/docling-project/docling-serve-cpu:v1.29.0`              | Layout-aware parsing, table extraction, and OCR    |
-| OpenShell gateway        | `ghcr.io/nvidia/openshell/gateway:0.0.116`                      | Policy enforcement, audit, exec, and HTTP routing  |
-| OpenShell supervisor     | `ghcr.io/nvidia/openshell/supervisor:0.0.116`                   | Supervisor injected into Agent sandboxes           |
+| OpenShell gateway        | `quay.io/ai-openshell/gateway:0.1.10`                      | Policy enforcement, audit, exec, and HTTP routing  |
+| OpenShell supervisor     | `quay.io/ai-openshell/supervisor:0.1.10`                   | Supervisor injected into Agent sandboxes           |
+| OpenShell trusted runtime | `quay.io/ai-openshell/sandbox:0.1.10` | Injected Sandbox runtime boundary |
 | Agent Sandbox controller | `registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.2` | Sandbox CR, Pod, and workspace PVC lifecycle       |
 
 Local development uses the same published LiteLLM `1.106.4-guard.1` image as
@@ -191,7 +193,10 @@ kubectl -n tali port-forward service/tali-relay-control 18080:38080
 
 With `control.service.type=LoadBalancer` the external address of the
 `tali-relay-control` Service serves the same port. The `values-dev.yaml` profile
-keeps `LoadBalancer`, so OrbStack serves it at `http://localhost:38080`.
+keeps `LoadBalancer`, so OrbStack's native Kubernetes cluster serves it directly
+at `http://localhost:38080` (`scripts/deploy-local.sh` automatically omits
+`supplementalGroupsPolicy` via `MutatingAdmissionPolicy` on runtimes without
+native Strict group support).
 Agent native UIs use `/<projectId>/<instanceId>/ui/` on the same Control
 origin; no additional public service, port-forward, or local certificate is needed.
 
@@ -221,17 +226,17 @@ After signing in:
 3. Review the automatically configured `Default` Access Policy. It is Active
    and intentionally has no MCP allow rules, so a new Project starts from a
    deny-all baseline. Add narrower policies when the Instance needs tools.
-4. Create an Instance, choose Hermes, OpenClaw, or Deep Agents Code, select an Agent Role and one
+4. Create an Instance, choose Hermes, Pi or Codex, select an Agent Role and one
    or more Active Access Policies, and keep the built-in Unrestricted Runtime
    Policy for the first validation run. The Instance uses the Project's READY
    default Model Routing.
-5. Wait for the Instance to reach `READY`. Hermes and OpenClaw publish their
-   Agent UI and terminal; Deep Agents opens its `dcode` TUI in the terminal and
-   also supports `dcode -n` for headless use.
+5. Wait for the Instance to reach `READY`. Hermes publishes their
+   Agent UI and terminal; Pi opens its Fabric console. Both support
+   `tali-fabric invoke` for headless use.
 
 A successful Instance reaches `READY` and enables its platform-supported
-interaction surface. Deep Agents Code is intentionally terminal-only and does
-not publish a separate Web UI endpoint. Each Instance receives an isolated LiteLLM virtual key and an
+interaction surface. Pi uses a terminal console; conversation sessions are
+in memory and workspace files persist on its PVC. Each Instance receives an isolated LiteLLM virtual key and an
 OpenShell Sandbox with its own workspace PVC.
 
 ## Persistence and uninstall
@@ -256,7 +261,7 @@ before removal.
 Additional design documentation:
 
 - [Image release and Helm publishing](docs/image-release-and-helm.md)
-- [NemoClaw and OpenShell version contract](docs/nemoclaw-v0.0.138.md)
+- [NemoClaw and OpenShell version contract](docs/nemoclaw-v0.1.0-rc.7.md)
 - [Project Runtime Namespaces](docs/project-runtime-namespaces.md)
 - [Control Worker](docs/control-worker.md)
 - [Agent Garden architecture](docs/agent-garden-architecture.md)

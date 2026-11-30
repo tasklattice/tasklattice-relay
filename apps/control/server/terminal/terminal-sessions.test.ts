@@ -10,7 +10,7 @@ describe("terminal sessions", () => {
       "web3 analytics",
       "agent-id",
       "sandbox-name",
-      "openclaw",
+      "hermes",
       "primary",
     );
     const url = new URL(created.websocketUrl, "http://tali.local");

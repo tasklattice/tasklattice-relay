@@ -1,5 +1,7 @@
 # Durable Memory automated acceptance
 
+> Historical evidence. Current runtime: [NemoClaw v0.1.0-rc.7](nemoclaw-v0.1.0-rc.7.md).
+
 Run the complete repeatable gate from the repository root:
 
 ```bash

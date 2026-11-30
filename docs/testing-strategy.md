@@ -17,8 +17,7 @@ normal PR CI.
 | L4 live golden path | Real provider inference, embedding, document ingestion and Hermes chat | Manual only |
 
 The attachment is directionally right about these layers. Its inventory is not
-the current source of truth, however: Relay currently exposes Hermes, OpenClaw
-and DeepAgents, and its current authorization model is capability- and
+the current source of truth, however: Relay currently exposes Hermes and Pi, and its current authorization model is capability- and
 relationship-based rather than a fixed set of four Keycloak test users. Running
 an empty cluster and every real provider on every PR would also make ordinary
 changes expensive and flaky.
@@ -120,8 +119,8 @@ The manual L4 entry is `npm run test:e2e:live`. It refuses to run unless
 7. Prove the one-time Dashboard URL cannot be replayed and unauthenticated
    interaction access is rejected, then remove disposable resources.
 
-`npm run test:e2e:runtime-inference-matrix` separately starts OpenClaw and Deep
-Agents on the deployed OpenShell data plane. Each platform must become READY,
+`npm run test:e2e:runtime-inference-matrix` verifies Pi on the deployed
+OpenShell data plane; the Hermes golden path covers its native UI and API. Each platform must become READY,
 return one deterministic arithmetic result through its own TTY, retain the
 selected Model Routing, and appear in LiteLLM cost evidence with the expected
 resolved model. Hermes is not duplicated there because its L4 path already
@@ -166,8 +165,8 @@ exposing them to every test job.
 
 The live budget is deliberately fixed:
 
-- exactly four live user turns in the complete workflow: one OpenClaw turn, one
-  Deep Agents turn, one Hermes tool-use turn and one short Hermes Memory recall
+- exactly three live user turns in the complete workflow: one Pi turn,
+  one Hermes tool-use turn and one short Hermes Memory recall
   turn; there is no provider/model matrix;
 - one tiny Markdown document for chunking/embedding and one semantic query;
 - only a `SINGLE` Routing with no fallback deployments is accepted; its retry

@@ -198,11 +198,7 @@ export function InstanceOverviewTab({
               value={
                 agent.durableMemoryId
                   ? "Durable"
-                  : agent.memory?.mode === "hybrid"
-                    ? "Hybrid"
-                    : agent.memory
-                      ? "Native"
-                      : "None"
+                  : agent.memory ? "Native" : "None"
               }
             />
           </div>

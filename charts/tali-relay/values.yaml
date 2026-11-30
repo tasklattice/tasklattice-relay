@@ -64,17 +64,20 @@ images:
     repository: demo-test
     tag: ""
     pullPolicy: IfNotPresent
-  openclawSandbox:
-    repository: tali-nemoclaw-sandbox
-    tag: ""
   hermesSandbox:
     repository: tali-nemoclaw-hermes-sandbox
     tag: ""
-  deepagentsSandbox:
-    repository: tali-nemoclaw-deepagents-sandbox
-    tag: ""
   piSandbox:
     repository: tali-nemoclaw-pi-sandbox
+    tag: ""
+  codexSandbox:
+    repository: tali-nemoclaw-codex-sandbox
+    tag: ""
+  claudeSandbox:
+    repository: tali-nemoclaw-claude-sandbox
+    tag: ""
+  openclawSandbox:
+    repository: tali-nemoclaw-openclaw-sandbox
     tag: ""
   postgres:
     repository: pgvector/pgvector
@@ -273,6 +276,8 @@ runner:
     # Optional scheduling request. When empty, request equals cpu.
     cpuRequest: ""
     memory: 2Gi
+    # Optional scheduling request. When empty, request equals memory.
+    memoryRequest: ""
   resources:
     requests:
       cpu: 50m
@@ -285,7 +290,7 @@ runner:
 # central Runner routes by ProjectRuntimeTarget. Each Gateway shares the
 # PostgreSQL server with a dedicated database and login, and has no data PVC.
 projectOpenShell:
-  nemoclawVersion: 0.0.138
+  nemoclawVersion: 0.1.0-rc.7
   certgenActiveDeadlineSeconds: 300
   helmTimeoutSeconds: 600
   # Budget for hooks, readiness and atomic rollback; not just one Helm wait.
@@ -488,13 +493,20 @@ openshell:
   securityContext: {}
   imagePullSecrets: []
   image:
-    repository: ghcr.io/nvidia/openshell/gateway
-    tag: 0.0.116
+    repository: quay.io/ai-openshell/gateway
+    tag: 0.1.10
     pullPolicy: IfNotPresent
+  sandboxRuntime:
+    image: quay.io/ai-openshell/sandbox:0.1.10
+  # Compatibility controls for container runtimes (such as OrbStack's
+  # cri-dockerd) that cannot enforce supplementalGroupsPolicy: Strict.
+  # Leave false on containerd 2.0+ / CRI-O 1.31+ clusters.
+  sandboxCompatibility:
+    omitSupplementalGroupsPolicy: false
   supervisor:
     image:
-      repository: ghcr.io/nvidia/openshell/supervisor
-      tag: 0.0.116
+      repository: quay.io/ai-openshell/supervisor
+      tag: 0.1.10
       pullPolicy: IfNotPresent
   resources:
     requests:
@@ -504,7 +516,7 @@ openshell:
       cpu: "1"
       memory: 1Gi
   server:
-    # NemoClaw v0.0.138 declares OpenShell 0.0.116 as its supported runtime.
-    sandboxImage: ghcr.io/nvidia/nemoclaw/sandbox-base:v0.0.138
+    # NemoClaw v0.1.0-rc.7 declares OpenShell 0.1.10 as its supported runtime.
+    sandboxImage: ""
     sandboxImagePullPolicy: IfNotPresent
     sandboxImagePullSecrets: []

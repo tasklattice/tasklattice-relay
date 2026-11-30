@@ -168,7 +168,7 @@ if (agent.status !== "READY") throw new Error(`Agent did not become READY: ${JSO
 let httpEndpointEvidence;
 let interactionEndpoint;
 const expectsHttpEndpoint =
-  expectNemoClawRuntime && validationAgentPlatform !== "deepagents";
+  expectNemoClawRuntime && validationAgentPlatform !== "pi";
 if (expectsHttpEndpoint) {
   const interaction = await projectRequest(`/instances/${agent.id}/interaction`);
   interactionEndpoint = interaction.httpEndpoint;

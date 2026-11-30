@@ -1,16 +1,5 @@
 # Brand assets
 
-## OpenClaw
-
-- File: `openclaw-lobehub.webp`
-- Source: LobeHub Lobe Icons static Avatar package
-- Catalog URL: https://lobehub.com/icons/openclaw
-- Repository URL: https://github.com/lobehub/lobe-icons/blob/master/packages/static-avatar/avatars/openclaw.webp
-- Downloaded: 2026-07-18
-- SHA-256: `10eebb3976f0543f12156aecac52fae603a8a425d6210fd485276d946080ef58`
-
-The OpenClaw Avatar is kept unmodified and is used only to identify the Agent.
-
 ## Hermes Agent
 
 - File: `hermesagent-lobehub.webp`
@@ -39,3 +28,39 @@ pages share the same platform asset mapping.
 - SHA-256: `6a9f82908ded489a9b86777e9bde54efb3652384abf87dc299616b45fdc915cb`
 
 The original icon is kept unmodified and identifies Memory resources.
+
+## Codex
+
+- File: `codex-lobehub.webp`
+- Source: LobeHub Lobe Icons static Avatar package
+- Catalog URL: https://lobehub.com/icons/codex
+- Repository URL: https://github.com/lobehub/lobe-icons/blob/master/packages/static-avatar/avatars/codex.webp
+- Downloaded: 2026-11-30
+- SHA-256: `90a19c88a5a6717459ec2e6d901cb7c0958173cacf5294e4a122eefc246aad30`
+
+The Codex Avatar is used only to identify the Codex Harness option. Keep it
+unmodified and do not imply OpenAI endorsement.
+
+## Claude Code
+
+- File: `claudecode-lobehub.webp`
+- Source: LobeHub Lobe Icons static Avatar package
+- Catalog URL: https://lobehub.com/icons/claudecode
+- Repository URL: https://github.com/lobehub/lobe-icons/blob/master/packages/static-avatar/avatars/claudecode.webp
+- Downloaded: 2026-11-30
+- SHA-256: `7096eefe0cb2cae91f58f17ef9c53d6b6593648eb7111357d55586da0e8d9ce1`
+
+The Claude Code Avatar is used only to identify the Claude Code Harness option.
+Keep it unmodified and do not imply Anthropic endorsement.
+
+## OpenClaw
+
+- File: `openclaw-lobehub.webp`
+- Source: LobeHub Lobe Icons static Avatar package (resized to 256×256 WebP)
+- Catalog URL: https://lobehub.com/icons/openclaw
+- Repository URL: https://github.com/lobehub/lobe-icons/blob/master/packages/static-avatar/avatars/openclaw.webp
+- Downloaded: 2026-11-30
+- SHA-256: `0aaeac20b24bd22573b2332524832940b5fdb3f45784f44b8a06536d177ef5e1`
+
+The OpenClaw Avatar identifies the OpenClaw Harness option across Agent Garden,
+creation selectors, and Instance pages.

@@ -20,8 +20,8 @@ env:
   DOCKER_BUILD_SUMMARY: "false"
   NODE_VERSION: "22"
   HELM_VERSION: "v3.18.4"
-  OPENSHELL_VERSION: "0.0.116"
-  NEMOCLAW_VERSION: "v0.0.138"
+  OPENSHELL_VERSION: "0.1.10"
+  NEMOCLAW_VERSION: "v0.1.0-rc.7"
   AGENT_SANDBOX_VERSION: "v1.0.2"
   AGENT_SANDBOX_CHART_VERSION: "0.1.0"
 
@@ -45,8 +45,8 @@ jobs:
       - run: npm ci
       - name: Audit production and build dependencies
         run: npm audit --audit-level=high
-      - name: Audit and smoke test OpenClaw MCP runtime
-        run: npm run test:mcporter
+      - name: Audit Hindsight runtime dependencies
+        run: npm run test:runtime:config && npm run test:runtime:dependencies && node --test scripts/testing/openshell-nodes.test.mjs
       - run: npm run test:release:control
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
@@ -227,28 +227,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - agent: openclaw
-            architecture: amd64
-            runner: ubuntu-24.04
-          - agent: openclaw
-            architecture: arm64
-            runner: ubuntu-24.04-arm
           - agent: hermes
             architecture: amd64
             runner: ubuntu-24.04
           - agent: hermes
             architecture: arm64
             runner: ubuntu-24.04-arm
-          - agent: deepagents
+          - agent: pi
             architecture: amd64
             runner: ubuntu-24.04
-          - agent: deepagents
+          - agent: pi
             architecture: arm64
             runner: ubuntu-24.04-arm
-          - agent: pi
+          - agent: codex
             architecture: amd64
             runner: ubuntu-24.04
-          - agent: pi
+          - agent: codex
             architecture: arm64
             runner: ubuntu-24.04-arm
     steps:
@@ -268,23 +262,23 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
-          if [[ "${NEMOCLAW_AGENT_PLATFORM}" == "openclaw" ]]; then
-            image="${registry}/tali-nemoclaw-sandbox"
-            export NEMOCLAW_IMAGE="${image}:${version}-${{ matrix.architecture }}"
-          elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "hermes" ]]; then
+          if [[ "${NEMOCLAW_AGENT_PLATFORM}" == "hermes" ]]; then
             image="${registry}/tali-nemoclaw-hermes-sandbox"
             export NEMOCLAW_HERMES_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "pi" ]]; then
             image="${registry}/tali-nemoclaw-pi-sandbox"
             export NEMOCLAW_PI_IMAGE="${image}:${version}-${{ matrix.architecture }}"
+          elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "codex" ]]; then
+            image="${registry}/tali-nemoclaw-codex-sandbox"
+            export NEMOCLAW_CODEX_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           else
-            image="${registry}/tali-nemoclaw-deepagents-sandbox"
-            export NEMOCLAW_DEEPAGENTS_IMAGE="${image}:${version}-${{ matrix.architecture }}"
+            echo "Unsupported Agent platform: $NEMOCLAW_AGENT_PLATFORM" >&2
+            exit 2
           fi
           export NEMOCLAW_BUILD_OUTPUT=ci-push
           export NEMOCLAW_UPSTREAM_IMAGE="${image}:build-upstream-${version}-${{ matrix.architecture }}"
-          export NEMOCLAW_FALLBACK_BASE_IMAGE="${image}:build-base-${version}-${{ matrix.architecture }}"
           bash scripts/build-nemoclaw-sandbox.sh
+          TALI_RUNTIME_SMOKE_PLATFORMS="$NEMOCLAW_AGENT_PLATFORM" TALI_RUNTIME_SMOKE_IMAGE="${image}:${version}-${{ matrix.architecture }}" bash scripts/testing/coding-hindsight-offline.sh
 
   publish-sandbox-manifests:
     needs: publish-sandbox-platforms
@@ -295,10 +289,9 @@ jobs:
     strategy:
       matrix:
         image:
-          - tali-nemoclaw-sandbox
           - tali-nemoclaw-hermes-sandbox
-          - tali-nemoclaw-deepagents-sandbox
           - tali-nemoclaw-pi-sandbox
+          - tali-nemoclaw-codex-sandbox
     steps:
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -362,10 +355,9 @@ jobs:
             "${registry}/tali-openshell-runner:${version}"
             "${registry}/tali-expert-agent-runtime:${version}"
             "${registry}/demo-test:${version}"
-            "${registry}/tali-nemoclaw-sandbox:${version}"
             "${registry}/tali-nemoclaw-hermes-sandbox:${version}"
-            "${registry}/tali-nemoclaw-deepagents-sandbox:${version}"
             "${registry}/tali-nemoclaw-pi-sandbox:${version}"
+            "${registry}/tali-nemoclaw-codex-sandbox:${version}"
           )
 
           # Runtime dependencies include images used directly by Pods and
@@ -377,9 +369,9 @@ jobs:
             "ghcr.io/docling-project/docling-serve-cpu:v1.29.0"
             "ghcr.io/vectorize-io/hindsight-api:1.1.0-slim@sha256:b97af4787f35f0f897cc85299e1c800e265ff98e1d70c900c58a7f9903cb5b7d"
             "registry.k8s.io/agent-sandbox/agent-sandbox-controller:${AGENT_SANDBOX_VERSION}"
-            "ghcr.io/nvidia/openshell/gateway:${OPENSHELL_VERSION}"
-            "ghcr.io/nvidia/openshell/supervisor:${OPENSHELL_VERSION}"
-            "ghcr.io/nvidia/nemoclaw/sandbox-base:${NEMOCLAW_VERSION}"
+            "quay.io/ai-openshell/gateway:${OPENSHELL_VERSION}"
+            "quay.io/ai-openshell/supervisor:${OPENSHELL_VERSION}"
+            "quay.io/ai-openshell/sandbox:${OPENSHELL_VERSION}"
             "quay.io/keycloak/keycloak:26.7.0"
           )
 
@@ -407,7 +399,8 @@ jobs:
               --kube-version 1.29.0 \
               --api-versions agents.x-k8s.io/v1beta1/Sandbox \
               --set server.disableTls=true \
-              --set supervisor.sideloadMethod=init-container \
+              --set-string "gateway.image.tag=${OPENSHELL_VERSION}" \
+              --set-string "sandboxRuntime.image.tag=${OPENSHELL_VERSION}" \
               --set-string "supervisor.image.tag=${OPENSHELL_VERSION}"
           } > "${rendered_chart}"
 

@@ -12,7 +12,7 @@ not part of the onboarding API. It deliberately separates three concepts:
   container, or an existing remote Agent.
 - **Agent Instance** — a running workload in the shared `agents` identity
   space. Role, platform, runtime, protocols, and capabilities are independent
-  dimensions. Hermes, OpenClaw, and Deep Agents are normally `SUPERVISOR`;
+  dimensions. Hermes and Pi are normally `SUPERVISOR`;
   a Project-managed callable service is normally `SPECIALIST` and advertises
   an A2A server protocol.
 - **Instance Registry eligibility** — a READY `CALLABLE` or `HYBRID` Instance
@@ -39,7 +39,7 @@ flowchart LR
 Eligibility is represented by independent capability flags instead of a
 single “main/sub” enum.
 
-| Capability | Meaning | OpenClaw / Hermes / Deep Agents | Claude Code | Callable A2A |
+| Capability | Meaning | Hermes / Pi | Claude Code | Callable A2A |
 | --- | --- | --- | --- | --- |
 | `interactive` | A user can work with it directly | Yes | Yes, coming soon | No |
 | `canDelegate` | It may coordinate other Agents | Yes | No | No |
@@ -60,8 +60,8 @@ The Instance Registry discovery service enforces the same rules as the UI:
 The catalog has two layers:
 
 - application-owned platform definitions generated from the shared runtime
-  manifest: Hermes Deep Researcher, OpenClaw Generalist, Deep Agents Code, and
-  Claude Code. The first three are available Supervisors; Claude Code is
+  manifest: Hermes Deep Researcher, Pi, and Claude Code. Hermes and Pi are
+  available; Claude Code is
   **Coming soon**;
 - a versioned, database-backed example catalog seeded into each Project's
   `agent_catalog` table at startup and checked again on Garden reads.
@@ -244,9 +244,8 @@ The detail UI is capability-driven and keeps the same six tabs for every
 runtime: Overview, Configuration, Capabilities, Activity, Logs, and Terminal.
 Unsupported tabs remain visible with a reason. A managed A2A service exposes
 live stdout/stderr but not executable terminal input; Supervisor runtimes keep
-their existing interactive TUI terminal. OpenClaw compatibility therefore
-requires only a runtime/protocol adapter that populates the normalized view,
-not another detail page.
+their interactive terminal. Hermes and Pi populate the same normalized
+Instance view.
 
 Live logs use a separate security and transport path from interactive terminal
 sessions. Control verifies the Pod's Project, Agent, Instance, runtime-kind,

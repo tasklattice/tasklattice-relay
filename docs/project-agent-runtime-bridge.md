@@ -2,8 +2,7 @@
 
 ## MVP decision
 
-Hermes is the default Supervisor. OpenClaw remains the second selectable
-Supervisor and Deep Agents Code remains last. A Project owns exactly one Agent
+Hermes is the Supervisor implementation and Pi supplies a Fabric console. A Project owns exactly one Agent
 Runtime Bridge in its Runtime Namespace. The Bridge is runtime-neutral; Hermes
 is its first adapter.
 
@@ -223,11 +222,3 @@ A2A Message or Task state from `SendMessage`; it does not yet poll a remote
 long-running Task, consume streaming responses, or register push
 notifications. Hermes should leave or block the corresponding Kanban card when
 the returned Task is still non-terminal.
-
-## OpenClaw compatibility
-
-No core Control route contains Hermes concepts. The only Hermes-specific route
-is the thin `/v1/hermes/a2a-agents` presentation endpoint in the Bridge.
-OpenClaw can reuse the neutral `/v1/agents` directory and identical Project-local
-per-Agent A2A URLs through its own plugin/config adapter. Credentials, approval
-decisions, Project isolation, and provider calls remain unchanged.

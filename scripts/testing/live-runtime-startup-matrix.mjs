@@ -10,14 +10,14 @@ if (process.env.TALI_LIVE_E2E !== "1") {
   process.exit(2);
 }
 
-const requested = (process.env.TALI_LIVE_RUNTIME_PLATFORMS ?? "openclaw,deepagents")
+const requested = (process.env.TALI_LIVE_RUNTIME_PLATFORMS ?? "hermes,openclaw,pi,codex,claude")
   .split(",")
   .map((value) => value.trim())
   .filter(Boolean);
-const supported = new Set(["hermes", "openclaw", "deepagents"]);
+const supported = new Set(["hermes", "openclaw", "pi", "codex", "claude"]);
 if (!requested.length || requested.some((platform) => !supported.has(platform))) {
   throw new Error(
-    "TALI_LIVE_RUNTIME_PLATFORMS must contain hermes, openclaw, and/or deepagents.",
+    "TALI_LIVE_RUNTIME_PLATFORMS must contain hermes, openclaw, pi, codex and/or claude.",
   );
 }
 

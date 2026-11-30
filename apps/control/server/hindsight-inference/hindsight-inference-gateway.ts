@@ -191,7 +191,7 @@ function defaultDependencies(): HindsightInferenceGatewayDependencies {
       const { key } = await quotas.createInstanceKey({
         alias: hindsightProjectKeyAlias(projectId, target),
         duration: "1h",
-        models: [target.model],
+        models: [target.aliases?.[target.model] ?? target.model],
         ...(target.aliases ? { aliases: target.aliases } : {}),
         ...(target.routerSettings ? { routerSettings: target.routerSettings } : {}),
         metadata: {

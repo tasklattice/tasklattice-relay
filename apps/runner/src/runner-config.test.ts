@@ -35,6 +35,9 @@ describe("Runner file contract", () => {
     const config = load(JSON.parse(secret!.stringData!["runner.json"]!));
     expect(config.server.token).not.toBe("ignored");
     expect(config.openshell.sandbox.cpu).toBe("1");
+    expect(config.openshell.sandbox.cpuRequest).toBe("250m");
+    expect(config.openshell.sandbox.memory).toBe("4Gi");
+    expect(config.openshell.sandbox.memoryRequest).toBe("128Mi");
     expect(config.openshell.startTimeoutMs).toBe(600000);
     expect(config.openshell.projectTargetRouting).toBe(true);
     expect(config.openshell).not.toHaveProperty("serviceProxy");

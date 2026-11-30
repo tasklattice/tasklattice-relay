@@ -75,10 +75,7 @@ export class EmbeddingModelDependencyService {
 
     const remainingValidatedEmbeddingModels = models.filter((model) =>
       !removed.has(model.id) && validatedEmbedding(model)).length;
-    const [agents, vectorDatabases] = await Promise.all([
-      this.store.list(),
-      this.store.listKnowledgeSourceDefinitions(),
-    ]);
+    const vectorDatabases = await this.store.listKnowledgeSourceDefinitions();
     const dependencies = new Map<string, EmbeddingModelDependency>();
 
     for (const database of vectorDatabases) {
@@ -91,19 +88,6 @@ export class EmbeddingModelDependencyService {
           id: database.id,
           kind: "VECTOR_DATABASE",
           name: database.name,
-        });
-      }
-    }
-    for (const agent of agents) {
-      if (
-        agent.memory?.mode === "hybrid"
-        && removed.has(agent.memory.embeddingModelDeploymentId)
-      ) {
-        addDependency(dependencies, {
-          direct: true,
-          id: agent.id,
-          kind: "INSTANCE",
-          name: agent.name,
         });
       }
     }

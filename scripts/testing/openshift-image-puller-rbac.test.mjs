@@ -109,7 +109,7 @@ test("a separate image source keeps the Worker identity in the installation name
   assert.match(toml, /imageSourceNamespace = "shared-images"/);
   assert.match(toml, /imageRegistryHost = "registry.apps.example"/);
   assert.match(toml, /imagePullReadyTimeoutMs = 120000/);
-  assert.match(toml, /sandboxImages = \[.*tali-nemoclaw-sandbox.*tali-nemoclaw-hermes-sandbox.*tali-nemoclaw-deepagents-sandbox/);
+  assert.match(toml, /sandboxImages = \[.*tali-nemoclaw-hermes-sandbox.*tali-nemoclaw-pi-sandbox/);
 });
 test("invalid source namespaces fail at render time", () => {
   assert.throws(() => render(["openshift.enabled=true", "openshift.imageSourceNamespace=invalid/name"]), /valid namespace/);
@@ -136,6 +136,7 @@ function runtimeConfiguration(resources) {
       gateway: `${gateway.gatewayImageRepository}:${gateway.gatewayImageTag}`,
       supervisor: `${gateway.supervisorImageRepository}:${gateway.supervisorImageTag}`,
       sandbox: gateway.sandboxImage,
+      sandboxRuntime: gateway.sandboxRuntimeImage,
       bridge: worker.project_runtime_bridge.image,
       expert: worker.expert_agent_runtime.image,
       demo: control.demo_agents.image,
@@ -146,8 +147,11 @@ function runtimeConfiguration(resources) {
 
 function assertSharedRuntime(resources, prefix, original) {
   const config = runtimeConfiguration(resources);
-  assert.equal(Object.keys(config.images).length, 10);
+  assert.equal(Object.keys(config.images).length, 12);
+  assert.ok(config.images.openclaw);
   assert.ok(config.images.pi);
+  assert.ok(config.images.codex);
+  assert.ok(config.images.claude);
   for (const [component, image] of Object.entries(config.images)) {
     assert.equal(image, `${prefix}/${original.images[component].split("/").at(-1)}`, component);
   }
@@ -346,8 +350,11 @@ test("OCP import plan follows rendered tags/digests without exporting configurat
   const source = asYaml(render(settings));
   const target = asYaml(render([...settings, "openshift.enabled=true", "openshift.runtimeImages.enabled=true"]));
   const plan = imagePlan(source, target);
-  assert.equal(plan.images.length, 10);
+  assert.equal(plan.images.length, 12);
+  assert(plan.images.some(i => i.roles.includes("openclaw")));
   assert(plan.images.some(i => i.roles.includes("pi")));
+  assert(plan.images.some(i => i.roles.includes("codex")));
+  assert(plan.images.some(i => i.roles.includes("claude")));
   assert(plan.images.some(i => i.roles.includes("demo") && i.stream === "demo-test"));
   assert.deepEqual(plan.images.find(i => i.roles.includes("gateway")).roles, ["gateway", "certgen"]);
   assert.equal(plan.images.find(i => i.roles.includes("hermes")).tag, "v7");

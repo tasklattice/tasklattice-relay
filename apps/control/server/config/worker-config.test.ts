@@ -90,12 +90,12 @@ it.each([
   if (enabled) {
     const prefix = `${registry || "image-registry.openshift-image-registry.svc:5000"}/${source || "control-images"}/`;
     for (const image of [config.project_openshell.gatewayImageRepository, config.project_openshell.supervisorImageRepository,
-      config.project_openshell.sandboxImage, ...(config.project_openshell.sandboxImages ?? []),
+      config.project_openshell.sandboxImage, config.project_openshell.sandboxRuntimeImage, ...(config.project_openshell.sandboxImages ?? []),
       config.project_runtime_bridge.image, config.expert_agent_runtime.image]) {
       expect(image.startsWith(prefix)).toBe(true);
     }
   } else {
-    expect(config.project_openshell.gatewayImageRepository).toBe("ghcr.io/nvidia/openshell/gateway");
-    expect(config.project_openshell.supervisorImageRepository).toBe("ghcr.io/nvidia/openshell/supervisor");
+    expect(config.project_openshell.gatewayImageRepository).toBe("quay.io/ai-openshell/gateway");
+    expect(config.project_openshell.supervisorImageRepository).toBe("quay.io/ai-openshell/supervisor");
   }
 });

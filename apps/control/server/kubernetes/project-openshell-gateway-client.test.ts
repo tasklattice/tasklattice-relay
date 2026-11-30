@@ -20,17 +20,17 @@ const configuration: ProjectOpenShellGatewayConfiguration = {
     requests: { cpu: "100m", memory: "128Mi" },
   },
   gatewayImageRepository: "registry.example/openshell/gateway",
-  gatewayImageTag: "0.0.116",
+  gatewayImageTag: "0.1.10",
   imagePullSecrets: [{ name: "gateway-pull" }],
   imagePullPolicy: "IfNotPresent",
   releaseName: "openshell",
-  sandboxImage: "registry.example/nemoclaw/sandbox-base:v0.0.114",
+  sandboxImage: "registry.example/nemoclaw/hermes:v0.1.0-rc.7",
   sandboxImagePullSecrets: [{ name: "sandbox-pull" }],
   sandboxImagePullPolicy: "IfNotPresent",
   serviceNamePrefix: "openshell-",
   supervisorImageRepository: "registry.example/openshell/supervisor",
   supervisorImagePullPolicy: "Never",
-  supervisorImageTag: "0.0.116",
+  supervisorImageTag: "0.1.10",
   workspaceDefaultStorageSize: "2Gi",
 };
 
@@ -98,6 +98,7 @@ describe("HelmProjectOpenShellGatewayClient", () => {
       .securityContext).toEqual({
       runAsNonRoot: false, runAsUser: 0,
       allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] },
+      seccompProfile: { type: "RuntimeDefault" },
     });
   });
   it("passes a verified Namespace owner to the Helm post-renderer", async () => {
@@ -145,10 +146,14 @@ describe("HelmProjectOpenShellGatewayClient", () => {
     expect(values).toMatchObject({
       fullnameOverride: `openshell-${target.namespace}`,
       workload: { kind: "deployment" },
-      image: {
+      gatewayConfig: { openshell: { version: 2 }, "openshell.gateway": { enable_gateway_service_routing: true },
+        "openshell.drivers.kubernetes": { default_image: configuration.sandboxImage,
+          sandbox_runtime_image: "quay.io/ai-openshell/sandbox:0.1.10", sandbox_uid: 10001, sandbox_gid: 10001 },
+      },
+      gateway: { image: {
         repository: configuration.gatewayImageRepository,
         tag: configuration.gatewayImageTag,
-      },
+      } },
       imagePullSecrets: configuration.imagePullSecrets,
       podAnnotations: {
         "tali.io/project-id": target.projectId,
@@ -161,7 +166,6 @@ describe("HelmProjectOpenShellGatewayClient", () => {
         externalDbSecret: "openshell-postgresql",
         grpcEndpoint:
           `http://openshell-${target.namespace}.${target.namespace}.svc.cluster.local:8080`,
-        sandboxImage: configuration.sandboxImage,
         sandboxImagePullSecrets: configuration.sandboxImagePullSecrets,
         sandboxJwt: { gatewayId: target.namespace },
         sandboxNamespace: target.namespace,

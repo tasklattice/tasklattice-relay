@@ -190,7 +190,7 @@ describe("PlatformSettingsService", () => {
 
   it("rejects quota configuration at the Platform scope", () => {
     const result = updatePlatformSettingsSchema.safeParse({
-      runtimeImages: { openclaw: null, hermes: null, deepagents: null, pi: null },
+      runtimeImages: { hermes: null, pi: null },
       sandbox: { cpu: null, memory: null },
       runtimePolicy: { namespaceDeletionTimeoutSeconds: 120 },
       enabledProviderKinds: providerKinds,
@@ -209,10 +209,11 @@ describe("PlatformSettingsService", () => {
       ok: true,
       mode: "openshell-kubernetes",
       runtimeImages: {
-        openclaw: "registry.example/openclaw:release",
         hermes: "registry.example/hermes:release",
-        deepagents: "registry.example/deepagents:release",
+        openclaw: "registry.example/openclaw:release",
         pi: "registry.example/pi:release",
+        codex: "registry.example/codex:release",
+        claude: "registry.example/claude:release",
       },
       sandbox: {
         provider: "openshell",
@@ -230,12 +231,13 @@ describe("PlatformSettingsService", () => {
       },
     });
     expect(initial).toMatchObject({
-      runtimeImages: { openclaw: null, hermes: null, deepagents: null, pi: null },
+      runtimeImages: { hermes: null, pi: null },
       effectiveRuntimeImages: {
-        openclaw: "registry.example/openclaw:release",
         hermes: "registry.example/hermes:release",
-        deepagents: "registry.example/deepagents:release",
+        openclaw: "registry.example/openclaw:release",
         pi: "registry.example/pi:release",
+        codex: "registry.example/codex:release",
+        claude: "registry.example/claude:release",
       },
       runtimeStatus: { available: true, mode: "openshell-kubernetes" },
       sandbox: { cpu: null, memory: null },
@@ -267,10 +269,11 @@ describe("PlatformSettingsService", () => {
 
     const updated = await service.update({
       runtimeImages: {
-        openclaw: "registry.example/openclaw@sha256:abc123",
-        hermes: null,
-        deepagents: "registry.example/deepagents@sha256:def456",
+        hermes: "registry.example/hermes@sha256:abc123",
+        openclaw: null,
         pi: null,
+        codex: null,
+        claude: null,
       },
       sandbox: { cpu: "1.5", memory: "4Gi" },
       runtimePolicy: { namespaceDeletionTimeoutSeconds: 45 },
@@ -279,10 +282,11 @@ describe("PlatformSettingsService", () => {
       ok: true,
       mode: "openshell-kubernetes",
       runtimeImages: {
-        openclaw: "registry.example/openclaw:release",
         hermes: "registry.example/hermes:release",
-        deepagents: "registry.example/deepagents:release",
+        openclaw: "registry.example/openclaw:release",
         pi: "registry.example/pi:release",
+        codex: "registry.example/codex:release",
+        claude: "registry.example/claude:release",
       },
       sandbox: {
         provider: "openshell",
@@ -296,10 +300,11 @@ describe("PlatformSettingsService", () => {
     });
     expect(updated).toMatchObject({
       effectiveRuntimeImages: {
-        openclaw: "registry.example/openclaw@sha256:abc123",
-        hermes: "registry.example/hermes:release",
-        deepagents: "registry.example/deepagents@sha256:def456",
+        hermes: "registry.example/hermes@sha256:abc123",
+        openclaw: "registry.example/openclaw:release",
         pi: "registry.example/pi:release",
+        codex: "registry.example/codex:release",
+        claude: "registry.example/claude:release",
       },
       enabledProviderKinds: ["openai", "anthropic"],
       runtimePolicy: { namespaceDeletionTimeoutSeconds: 45 },
@@ -308,19 +313,18 @@ describe("PlatformSettingsService", () => {
       revision: 1,
       updatedBy: "platform-admin",
     });
-    await expect(service.runtimeImageOverride("openclaw"))
-      .resolves.toBe("registry.example/openclaw@sha256:abc123");
-    await expect(service.runtimeImageOverride("deepagents"))
-      .resolves.toBe("registry.example/deepagents@sha256:def456");
+    await expect(service.runtimeImageOverride("hermes"))
+      .resolves.toBe("registry.example/hermes@sha256:abc123");
     await expect(db.platformSettingsRecord.findUniqueOrThrow({
       where: { id: "platform" },
       select: { runtimeImages: true },
     })).resolves.toEqual({
       runtimeImages: {
-        openclaw: "registry.example/openclaw@sha256:abc123",
-        hermes: null,
-        deepagents: "registry.example/deepagents@sha256:def456",
+        hermes: "registry.example/hermes@sha256:abc123",
+        openclaw: null,
         pi: null,
+        codex: null,
+        claude: null,
       },
     });
     await expect(service.sandboxProvisioningOverrides())

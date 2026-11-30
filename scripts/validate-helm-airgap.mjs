@@ -12,8 +12,7 @@ const releaseNamespace = "tali-airgap-validation";
 const chartPath = process.env.TALI_CHART_PATH ?? "charts/tali-relay";
 const expectedRegistry = "registry.airgap.example.com/";
 const expectedPullSecret = "airgap-registry";
-const expectedOpenShellVersion = process.env.OPENSHELL_VERSION ?? "0.0.116";
-const expectedNemoClawVersion = process.env.NEMOCLAW_VERSION ?? "v0.0.138";
+const expectedOpenShellVersion = process.env.OPENSHELL_VERSION ?? "0.1.10";
 const forbiddenRegistries = [
   "docker.io/",
   "ghcr.io/",
@@ -211,7 +210,7 @@ for (const [name, value] of [
   ["gatewayImageTag", expectedOpenShellVersion],
   ["supervisorImageRepository", "registry.airgap.example.com/third-party/openshell-supervisor"],
   ["supervisorImageTag", expectedOpenShellVersion],
-  ["sandboxImage", `registry.airgap.example.com/third-party/nemoclaw-sandbox-base:${expectedNemoClawVersion}`],
+  ["sandboxRuntimeImage", `registry.airgap.example.com/third-party/openshell-sandbox:${expectedOpenShellVersion}`],
   ["imagePullSecrets", [{ name: "airgap-registry" }]],
   ["sandboxImagePullSecrets", [{ name: "airgap-registry" }]],
 ]) {
@@ -221,10 +220,11 @@ for (const [name, value] of [
 }
 
 for (const sandboxImage of [
-  "registry.airgap.example.com/tali/tali-nemoclaw-sandbox:",
   "registry.airgap.example.com/tali/tali-nemoclaw-hermes-sandbox:",
-  "registry.airgap.example.com/tali/tali-nemoclaw-deepagents-sandbox:",
   "registry.airgap.example.com/tali/tali-nemoclaw-pi-sandbox:",
+  "registry.airgap.example.com/tali/tali-nemoclaw-codex-sandbox:",
+  "registry.airgap.example.com/tali/tali-nemoclaw-claude-sandbox:",
+  "registry.airgap.example.com/tali/tali-nemoclaw-openclaw-sandbox:",
 ]) {
   if (!rendered.includes(sandboxImage)) {
     violations.push(`Runner config is missing mirrored image ${sandboxImage}`);

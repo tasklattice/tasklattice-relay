@@ -19,7 +19,7 @@ See [Control configuration](control-configuration.md) for the section map.
 
 The Platform database is authoritative for:
 
-- Hermes, OpenClaw, and Deep Agents Sandbox image overrides;
+- Hermes and Pi Sandbox image overrides;
 - new OpenShell Sandbox CPU and memory overrides;
 - Runtime Namespace deletion timeout;
 - Model Provider admission;

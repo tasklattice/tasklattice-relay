@@ -34,6 +34,7 @@ const openShellConfig = z
     supervisorImageTag: z.string().default(""),
     supervisorImagePullPolicy: pullPolicy.default("IfNotPresent"),
     sandboxImage: z.string().default(""),
+    sandboxRuntimeImage: z.string().default("quay.io/ai-openshell/sandbox:0.1.10"),
     sandboxImages: z.array(z.string().min(1)).optional(),
     sandboxImagePullPolicy: pullPolicy.default("IfNotPresent"),
     sandboxImagePullSecrets: pullSecrets.default([]),

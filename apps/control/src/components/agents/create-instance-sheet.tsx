@@ -346,7 +346,7 @@ export function CreateInstanceSheet({
     && embeddingModelReady;
   const bundledMemorySkill = durableMemoryAvailable
     && durableMemoryId !== nativeMemorySelection
-    && ["deepagents", "pi"].includes(draftFormValues.agentPlatform);
+    && draftFormValues.agentPlatform !== "hermes";
   const reviewSkills = selectedSkills.filter((item) => item.id !== hindsightCodingSkillId);
   const durableMemories = useQuery({
     queryKey: scope.key("durable-memories", "agent-create"),
@@ -398,9 +398,9 @@ export function CreateInstanceSheet({
         runtime: "openshell",
         systemPrompt: currentSystemPrompt,
         specializationId,
-        skillIds: value.agentPlatform === "pi" ? [] : selectedIds(reviewSkills),
-        mcpServerIds: value.agentPlatform === "pi" ? [] : selectedIds(selectedMcps),
-        knowledgeSourceIds: value.agentPlatform !== "pi" && embeddingModelReady
+        skillIds: value.agentPlatform !== "hermes" ? [] : selectedIds(reviewSkills),
+        mcpServerIds: value.agentPlatform !== "hermes" ? [] : selectedIds(selectedMcps),
+        knowledgeSourceIds: value.agentPlatform === "hermes" && embeddingModelReady
           ? selectedIds(selectedKnowledgeSources)
           : [],
         ...instanceMemoryInput(value.agentPlatform, durableMemoryAvailable, durableMemoryId),
@@ -1085,7 +1085,7 @@ export function CreateInstanceSheet({
                       persistDraftSnapshot(values);
                     }}
                     onAgentPlatformChange={(value) => {
-                      if (value === "pi") {
+                      if (value !== "hermes") {
                         setSelectedSkills([]);
                         setSelectedMcps([]);
                         setSelectedKnowledgeSources([]);
@@ -1111,10 +1111,10 @@ export function CreateInstanceSheet({
 
             {step === 1 ? (
               <ToolboxStep
-                nativeToolsOnly={draftFormValues.agentPlatform === "pi"}
+                nativeToolsOnly={draftFormValues.agentPlatform !== "hermes"}
                 canManageProject={permissions.canManageProject}
                 specialization={specialization}
-                specializations={draftFormValues.agentPlatform === "pi" ? specializations.filter((item) => item.id === "custom") : specializations}
+                specializations={draftFormValues.agentPlatform !== "hermes" ? specializations.filter((item) => item.id === "custom") : specializations}
                 skills={skills.filter((item) => item.id !== hindsightCodingSkillId)}
                 mcpServers={mcpServers}
                 knowledgeSources={knowledgeSources}
@@ -1694,7 +1694,7 @@ export function CreateInstanceSheet({
 
                       <ReviewGroup
                         title="Agent Definition"
-                        description="The reusable Agent definition, deployed Supervisor name, and Memory continuity."
+                        description="The selected Harness, deployed Supervisor name, and Memory continuity."
                       >
                         <dl className="grid gap-5 sm:grid-cols-3">
                           <ReviewFact
@@ -1702,7 +1702,7 @@ export function CreateInstanceSheet({
                             value={values.name}
                           />
                           <ReviewFact
-                            label="Agent definition"
+                            label="Harness"
                             value={
                               getAgentPlatformPresentation(values.agentPlatform)
                                 .name

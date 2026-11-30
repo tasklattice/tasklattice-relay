@@ -187,29 +187,18 @@ describe("AgentGardenService", () => {
     );
 
     const snapshot = await service.snapshot();
-    const openClaw = snapshot.agents.find(
-      (agent) => agent.integrationType === "openclaw",
-    );
-    const deepAgents = snapshot.agents.find(
-      (agent) => agent.integrationType === "deepagents",
+    expect(snapshot.agents.map(agent => agent.integrationType)).not.toContain("deepagents");
+    const hermes = snapshot.agents.find(
+      (agent) => agent.integrationType === "hermes",
     );
     const claudeCode = snapshot.agents.find(
       (agent) => agent.integrationType === "claude-code",
     );
 
-    expect(openClaw?.usageCapabilities).toEqual({
+    expect(hermes?.usageCapabilities).toEqual({
       interactive: true,
       canDelegate: true,
       acceptsDelegation: false,
-    });
-    expect(deepAgents).toMatchObject({
-      id: "deepagents-code",
-      status: "READY",
-      usageCapabilities: {
-        interactive: true,
-        canDelegate: true,
-        acceptsDelegation: false,
-      },
     });
     expect(claudeCode).toMatchObject({
       source: "BUILT_IN",
@@ -221,7 +210,7 @@ describe("AgentGardenService", () => {
     ).toHaveLength(16);
     expect(
       snapshot.agents.some(
-        (agent) => agent.id === "openclaw-incident-investigator",
+        (agent) => agent.id === "hermes-incident-investigator",
       ),
     ).toBe(false);
     expect(
@@ -247,7 +236,7 @@ describe("AgentGardenService", () => {
   it("instantiates a callable built-in demo in an observable Kubernetes runtime", async () => {
     const projectStore = createTestStore();
     await projectStore.save(
-      coordinator("deepagents-coordinator", "deepagents"),
+      coordinator("hermes-coordinator", "hermes"),
       "local-admin",
     );
     await projectStore.database().projectRuntimeTarget.create({
@@ -337,7 +326,7 @@ describe("AgentGardenService", () => {
         where: {
           projectId_id: {
             projectId: projectStore.projectId,
-            id: "deepagents-coordinator",
+            id: "hermes-coordinator",
           },
         },
         select: { kind: true },

@@ -259,8 +259,8 @@ const enUS = {
   createInstance: {
     agentFoundation: {
       description:
-        "Name the Supervisor, select its reusable Agent definition, and configure Memory continuity.",
-      stepDescription: "Set Supervisor name, Agent definition, and Memory",
+        "Name the Supervisor, select its Harness, and configure Memory continuity.",
+      stepDescription: "Set Supervisor name, Harness, and Memory",
       title: "Supervisor Definition",
     },
     progressLabel: "Create Supervisor progress",

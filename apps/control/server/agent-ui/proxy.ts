@@ -152,9 +152,9 @@ export function openClawRequestFrame(text: string): string {
     throw new Error("Credential operation denied.");
   }
   if (frame.method === "sessions.messages.subscribe" && frame.params?.includeApprovals) {
-    // 2026.9 requires a paired device for approval-event subscriptions.
-    // Relay authenticates as a backend; retain normal message streaming.
-    frame.params.includeApprovals = false;
+    // 2026.9.34 requires a paired device for approval-event subscriptions and
+    // validates includeApprovals as an optional `const: true`, so omit it.
+    delete frame.params.includeApprovals;
     return JSON.stringify(frame);
   }
   return text;

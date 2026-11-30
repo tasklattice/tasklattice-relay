@@ -47,7 +47,7 @@ describe("Agent UI isolation boundary", () => {
     const frame = { type: "req", id: "subscribe-1", method: "sessions.messages.subscribe",
       params: { sessionKey: "agent:main:main", includeApprovals: true } };
     expect(JSON.parse(openClawRequestFrame(JSON.stringify(frame)))).toEqual({
-      ...frame, params: { ...frame.params, includeApprovals: false },
+      ...frame, params: { sessionKey: "agent:main:main" },
     });
     const chat = JSON.stringify({ type: "req", id: "chat-1", method: "chat.send", params: { message: "hello" } });
     expect(openClawRequestFrame(chat)).toBe(chat);

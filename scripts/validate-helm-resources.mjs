@@ -853,8 +853,11 @@ assert.equal(docling.spec.template.spec.automountServiceAccountToken, false);
 
 const gatewayInstallerRules = [
   { apiGroups: [""], resources: ["configmaps", "persistentvolumeclaims", "secrets", "serviceaccounts", "services"], verbs: ["get", "list", "watch", "create", "update", "patch", "delete"] },
-  { apiGroups: [""], resources: ["events", "pods"], verbs: ["get", "list", "watch"] },
+  { apiGroups: [""], resources: ["events"], verbs: ["get", "list", "watch"] },
+  { apiGroups: [""], resources: ["pods"], verbs: ["get", "list", "watch", "create", "patch", "delete"] },
   { apiGroups: [""], resources: ["nodes"], verbs: ["get", "list", "watch"] },
+  { apiGroups: ["node.k8s.io"], resources: ["runtimeclasses"], verbs: ["get"] },
+  { apiGroups: ["scheduling.k8s.io"], resources: ["priorityclasses"], verbs: ["get"] },
   { apiGroups: ["authentication.k8s.io"], resources: ["tokenreviews"], verbs: ["create"] },
   { apiGroups: ["agents.x-k8s.io"], resources: ["sandboxes", "sandboxes/status"], verbs: ["get", "list", "watch", "create", "update", "patch", "delete"] },
   { apiGroups: ["apps"], resources: ["deployments", "replicasets", "statefulsets"], verbs: ["get", "list", "watch", "create", "update", "patch", "delete"] },
@@ -919,6 +922,7 @@ for (const profile of [null, "values-uat.yaml", "values-airgap.yaml", "values-op
   assert(!objects.some((o) => /keycloak/.test(o.metadata?.name ?? "")),
     `${profile ?? "the base values"} must not render Keycloak when the values leave it disabled`);
 }
+
 const controlWorkerRole = requireObject(
   "ClusterRole",
   controlWorkerClusterRoleName,
@@ -1139,6 +1143,19 @@ for (const object of objects) {
     }
   }
 }
+
+assert(!defaults.some((o) => o.kind === "MutatingAdmissionPolicy"),
+  "Default Control Plane must not render a supplementalGroupsPolicy compatibility policy.");
+const omitSgpObjects = parseObjects(renderChart([
+  "--set", "openshell.sandboxCompatibility.omitSupplementalGroupsPolicy=true",
+]));
+const omitSgpPolicy = omitSgpObjects.find((o) => o.kind === "MutatingAdmissionPolicy");
+const omitSgpBinding = omitSgpObjects.find((o) => o.kind === "MutatingAdmissionPolicyBinding");
+assert(omitSgpPolicy && omitSgpBinding,
+  "Enabling openshell.sandboxCompatibility.omitSupplementalGroupsPolicy must render MutatingAdmissionPolicy and binding.");
+assert.equal(omitSgpBinding.spec?.policyName, omitSgpPolicy.metadata?.name);
+assert.equal(omitSgpPolicy.metadata?.annotations?.[syncWaveAnnotation], "10");
+assert.equal(omitSgpBinding.metadata?.annotations?.[syncWaveAnnotation], "10");
 
 if (checkedContainers === 0) {
   throw new Error("The rendered chart did not contain any Pod containers.");

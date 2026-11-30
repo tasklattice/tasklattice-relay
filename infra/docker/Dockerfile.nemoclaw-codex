@@ -1,0 +1,17 @@
+ARG BASE_IMAGE=tali-nemoclaw-codex-upstream:local
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS memory
+WORKDIR /opt/tali/hindsight
+COPY infra/npm/hindsight-coding-agents/package.json infra/npm/hindsight-coding-agents/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM ${BASE_IMAGE}
+LABEL io.tasklattice.agent.platform="codex"
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends bash curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=memory /usr/local/bin/node /usr/local/bin/node
+COPY --from=memory /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
+COPY --from=memory /opt/tali/hindsight /opt/tali/hindsight
+COPY --chmod=0555 scripts/fabric-runtime.py /usr/local/bin/tali-fabric
+RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric
+USER node

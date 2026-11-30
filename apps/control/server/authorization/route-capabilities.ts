@@ -657,13 +657,9 @@ export function conditionalInstanceCreateRequirements(
     : defaultAgentPlatformId;
   if (
     durableMemoryEnabled
-    && (requestedPlatform === "openclaw" || requestedPlatform === "hermes")
+    && requestedPlatform === "hermes"
   ) {
     requirements.push(requirement("CAP_AGENT_MEMORY_CONFIG_UPDATE", "AgentMemory"));
-  }
-  const memory = input.memory;
-  if (memory && typeof memory === "object" && (memory as { mode?: unknown }).mode === "hybrid") {
-    requirements.push(requirement("CAP_AGENT_MEMORY_EMBEDDING_ASSIGN", "AgentMemory"));
   }
   return requirements;
 }

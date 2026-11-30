@@ -68,7 +68,7 @@ async function main() {
           name: `isolation-${Date.now().toString().slice(-6)}`,
           description: "Disposable OpenShell tenant isolation probe",
           runtime: "openshell",
-          agentPlatform: "openclaw",
+          agentPlatform: "hermes",
           accessPolicyIds: [policy.id],
           modelRoutingId: routing.id,
           systemPrompt: "Do not make model calls during this isolation probe.",

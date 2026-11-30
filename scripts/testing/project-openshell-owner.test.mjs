@@ -34,7 +34,8 @@ test("the real OpenShell chart gets project parents while Pod templates retain c
   assert.deepEqual(policies.map(r => r.spec), upstreamPolicies.map(r => r.spec));
   const config = resources.find(r => r.kind === "ConfigMap" && r.data?.["gateway.toml"]).data["gateway.toml"];
   assert.match(config, /\[openshell\.drivers\.kubernetes\.managed_ssh_ingress\]\s+enabled\s*=\s*true/);
-  assert.match(config, /process_binary_aware_network_policy\s*=\s*true/);
+  assert.match(config, /\[openshell\]\s+version\s*=\s*2/);
+  assert.match(config, /\[openshell\.drivers\.kubernetes\.resource_admission\]\s+enabled\s*=\s*true/);
   for (const resource of resources) {
     assert.deepEqual(resource.metadata.ownerReferences, [owner]);
     if (resource.kind.startsWith("ClusterRole")) assert.equal(resource.metadata.namespace, undefined);

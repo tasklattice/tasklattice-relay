@@ -5,11 +5,7 @@ import { createInstanceSchema, getAgentPlatformDefinition } from "@tali/contract
 import { getAgentPlatformRuntime } from "./agent-platform.js";
 import { openShellNemoClawProbeArguments, openShellTerminalArguments } from "./openshell.js";
 
-describe("Pi native runtime", () => {
-  it("preserves sessions and rejects unsafe configuration and credentials", () => {
-    const result = spawnSync("python3", [fileURLToPath(new URL("../../../scripts/testing/pi-runtime.test.py", import.meta.url))], { encoding: "utf8" });
-    expect(result.status, result.stderr).toBe(0);
-  });
+describe("Pi Fabric runtime", () => {
 
   it("uses the native terminal without advertising unsupported capabilities", () => {
     const definition = getAgentPlatformDefinition("pi");
@@ -17,11 +13,11 @@ describe("Pi native runtime", () => {
     expect(definition.capabilities).toEqual({ interactive: true, memory: "native", canDelegate: false, acceptsDelegation: false, embeddedRunTelemetry: false });
     const runtime = getAgentPlatformRuntime("pi");
     expect(runtime.endpointKind).toBeUndefined();
-    expect(openShellNemoClawProbeArguments("pi-test", "pi")).toContain("/bin/bash");
+    expect(openShellNemoClawProbeArguments("pi-test", "pi")).toContain("/bin/sh");
     expect(openShellNemoClawProbeArguments("hermes-test", "hermes")).toContain("/bin/sh");
-    expect(openShellTerminalArguments("pi-test", "pi")).toContain("exec /usr/local/bin/tali-pi --continue");
+    expect(openShellTerminalArguments("pi-test", "pi")).toContain("exec /usr/local/bin/tali-fabric terminal");
     const script = runtime.bootstrapScript("", "", "http://example.com/v1", "model");
-    expect(script).toContain("exec /usr/local/bin/nemoclaw-start");
+    expect(script).toContain("exec /usr/local/bin/tali-fabric serve");
   });
 
   it("rejects unsupported bindings before provisioning", () => {

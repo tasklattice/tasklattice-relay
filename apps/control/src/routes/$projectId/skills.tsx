@@ -72,14 +72,14 @@ const compatibilityLabels = {
   openclaw: "OpenClaw",
   "claude-code": "Claude Code",
   openai: "OpenAI",
-  deepagents: "Deep Agents Code",
   pi: "Pi",
+  codex: "Codex",
 } satisfies Record<SkillCompatibilityTarget, string>;
 
 const emptyDraft: SkillDraft = {
   author: "",
   category: "Developer Tools" as SkillDefinition["category"],
-  compatibleAgents: ["openclaw"] as SkillCompatibilityTarget[],
+  compatibleAgents: ["hermes"] as SkillCompatibilityTarget[],
   description: "",
   endpoint: "",
   name: "",

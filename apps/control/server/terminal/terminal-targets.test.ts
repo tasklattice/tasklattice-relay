@@ -8,7 +8,7 @@ const agent = {
   name: "research-agent",
   description: "",
   runtime: "openshell",
-  agentPlatform: "openclaw",
+  agentPlatform: "hermes",
   modelDeploymentId: "deployment",
   systemPrompt: "You are a research Agent.",
   policyId: "default",
@@ -56,7 +56,7 @@ describe("terminalTargetsForAgent", () => {
       {
         id: "agent",
         containerName: "agent",
-        displayName: "OpenClaw Agent",
+        displayName: "Hermes Agent",
         primary: true,
         available: true,
         shells: [],

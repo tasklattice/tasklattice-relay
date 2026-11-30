@@ -22,7 +22,7 @@ function fallbackBrief(agent: AgentGardenEntry): AgentMarketplaceBrief {
     requirements: [
       "Applicable Project access and approval policies",
       agent.usageCapabilities.acceptsDelegation
-        ? "A READY Hermes or OpenClaw Coordinator"
+        ? "A READY Hermes Coordinator"
         : "A supported interactive runtime",
     ],
   };

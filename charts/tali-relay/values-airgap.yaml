@@ -45,14 +45,16 @@ agentSandbox:
 openshell:
   image:
     repository: registry.airgap.example.com/third-party/openshell-gateway
-    tag: 0.0.116
+    tag: 0.1.10
   imagePullSecrets:
     - name: airgap-registry
+  sandboxRuntime:
+    image: registry.airgap.example.com/third-party/openshell-sandbox:0.1.10
   supervisor:
     image:
       repository: registry.airgap.example.com/third-party/openshell-supervisor
-      tag: 0.0.116
+      tag: 0.1.10
   server:
-    sandboxImage: registry.airgap.example.com/third-party/nemoclaw-sandbox-base:v0.0.138
+    sandboxImage: ""
     sandboxImagePullSecrets:
       - name: airgap-registry

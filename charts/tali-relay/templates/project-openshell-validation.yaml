@@ -4,11 +4,12 @@
 {{- $references := list
   (printf "%s:%s" .Values.openshell.image.repository .Values.openshell.image.tag)
   (printf "%s:%s" .Values.openshell.supervisor.image.repository .Values.openshell.supervisor.image.tag)
-  .Values.openshell.server.sandboxImage
-  (include "tali.image" (dict "root" . "image" .Values.images.openclawSandbox))
+  (.Values.openshell.server.sandboxImage | default (include "tali.image" (dict "root" . "image" .Values.images.hermesSandbox)))
   (include "tali.image" (dict "root" . "image" .Values.images.hermesSandbox))
-  (include "tali.image" (dict "root" . "image" .Values.images.deepagentsSandbox))
   (include "tali.image" (dict "root" . "image" .Values.images.piSandbox))
+  (include "tali.image" (dict "root" . "image" .Values.images.codexSandbox))
+  (include "tali.image" (dict "root" . "image" .Values.images.claudeSandbox))
+  (include "tali.image" (dict "root" . "image" .Values.images.openclawSandbox))
   (include "tali.image" (dict "root" . "image" .Values.images.control))
   (include "tali.image" (dict "root" . "image" .Values.images.expertAgentRuntime))
   (include "tali.image" (dict "root" . "image" .Values.images.exampleMcp)) -}}

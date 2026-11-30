@@ -24,7 +24,7 @@ function git(args) {
 }
 
 // Cache only pristine upstream sources. Patches belong to the disposable build
-// context, so all three Agent platforms can safely share the same release.
+// context, so both Agent platforms can safely share the same release.
 export async function prepareNemoClawSource({
   destination,
   version,
@@ -88,7 +88,7 @@ export async function prepareNemoClawSource({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [destination, version = process.env.NEMOCLAW_VERSION || 'v0.0.138'] = process.argv.slice(2);
+  const [destination, version = process.env.NEMOCLAW_VERSION || 'v0.1.0-rc.7'] = process.argv.slice(2);
   if (!destination) {
     console.error('Usage: node scripts/prepare-nemoclaw-source.mjs <empty-destination> [release-tag-or-commit]');
     process.exitCode = 2;

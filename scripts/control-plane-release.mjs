@@ -13,10 +13,11 @@ export const releaseImages = {
   runner: { image: "tali-openshell-runner", target: "runner" },
   expertAgentRuntime: { image: "tali-expert-agent-runtime", target: "expert-agent-runtime" },
   exampleMcp: { image: "demo-test", target: "demo-test" },
-  openclawSandbox: { image: "tali-nemoclaw-sandbox", agent: "openclaw" },
   hermesSandbox: { image: "tali-nemoclaw-hermes-sandbox", agent: "hermes" },
-  deepagentsSandbox: { image: "tali-nemoclaw-deepagents-sandbox", agent: "deepagents" },
   piSandbox: { image: "tali-nemoclaw-pi-sandbox", agent: "pi" },
+  codexSandbox: { image: "tali-nemoclaw-codex-sandbox", agent: "codex" },
+  claudeSandbox: { image: "tali-nemoclaw-claude-sandbox", agent: "claude" },
+  openclawSandbox: { image: "tali-nemoclaw-openclaw-sandbox", agent: "openclaw" },
 };
 export function pinControlReleaseValues(values, tag, registry) {
   const { version } = parseControlReleaseTag(tag);

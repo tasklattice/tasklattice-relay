@@ -183,8 +183,6 @@ export const testModules = [
       "apps/control/src/components/agents/durable-memory-selection*",
       "apps/control/src/features/memory/**",
       "apps/control/src/routes/-memory-routing.test.ts",
-      "apps/runner/src/openclaw-durable-memory-plugin*",
-      "apps/runner/src/hermes-config-bootstrap*",
       "scripts/*hindsight*.py",
       "infra/npm/hindsight-coding-agents/**",
     ],
@@ -199,13 +197,9 @@ export const testModules = [
       "apps/control/src/routes/-memory-routing.test.ts",
     ],
     pythonTests: [
-      "scripts/testing/hindsight-coding-runtime.test.py",
-      "scripts/testing/dcode-hindsight-mcp.test.py",
     ],
     nodeTests: [],
     runnerTestPatterns: [
-      "apps/runner/src/openclaw-durable-memory-plugin.test.ts",
-      "apps/runner/src/hermes-config-bootstrap.test.ts",
     ],
   },
   {
@@ -218,7 +212,6 @@ export const testModules = [
       "apps/control/src/features/vector-database-form-validation*",
       "apps/control/src/features/vector-database-file-browser/**",
       "apps/control/src/routes/-vector-database-validation.test.ts",
-      "apps/runner/src/hermes-config-bootstrap*",
       "runtime-integrations/hermes-vector-database-plugin/**",
     ],
     controlTestPatterns: [
@@ -233,7 +226,6 @@ export const testModules = [
     ],
     nodeTests: [],
     runnerTestPatterns: [
-      "apps/runner/src/hermes-config-bootstrap.test.ts",
     ],
   },
   {
@@ -365,7 +357,7 @@ export const testModules = [
       "apps/control/server/kubernetes/project-image-pull*",
       "apps/control/server/kubernetes/project-openshell-gateway-client*",
       "apps/control/server/projects/project-runtime-target-service*",
-      "apps/runner/src/openshell.ts",
+      "apps/runner/src/openshell*",
       "apps/runner/src/web-ui-proxy*",
       "apps/runner/src/runtime-target*",
       "charts/tali-relay/**",
@@ -407,12 +399,12 @@ export const testModules = [
       "scripts/testing/openshift-image-puller-rbac.test.mjs",
       "scripts/testing/credential-bootstrap.test.mjs",
     ],
-    runnerTestPatterns: ["apps/runner/src/runtime-target.test.ts", "apps/runner/src/web-ui-proxy.test.ts"],
+    runnerTestPatterns: ["apps/runner/src/openshell-observation.test.ts", "apps/runner/src/runtime-target.test.ts", "apps/runner/src/web-ui-proxy.test.ts"],
   },
   {
     id: "runtime",
     block: "data-plane",
-    label: "Data / Hermes, OpenClaw, DeepAgents and Pi runtimes",
+    label: "Data / Hermes and Pi runtimes",
     sourcePatterns: [
       "apps/runner/src/agent-platform.ts",
       "apps/runner/src/index.ts",
@@ -420,24 +412,26 @@ export const testModules = [
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
       "apps/runner/src/pi-runtime*",
-      "apps/runner/src/hermes-legacy-migration*",
       "infra/docker/Dockerfile.nemoclaw-*",
-      "infra/npm/mcporter-runtime/**",
       "scripts/build-nemoclaw-sandbox.sh",
-      "scripts/patch-nemoclaw-mcporter-runtime.mjs",
-      "scripts/testing/mcporter-runtime-smoke.mjs",
-      "scripts/patch-hermes-*",
+      "scripts/fabric-runtime.py",
+      "scripts/check-openshell-nodes.mjs",
+      "scripts/prepare-nemoclaw-image-sources.mjs",
+      "scripts/prepare-openshell-chart.mjs",
+      "infra/nemoclaw-release.json",
       "scripts/verify-hermes-*",
     ],
     controlTestPatterns: [],
-    pythonTests: [],
-    nodeTests: ["scripts/testing/nemoclaw-source-cache.test.mjs"],
+    pythonTests: ["scripts/testing/fabric-runtime.test.py"],
+    nodeTests: [
+      "scripts/testing/nemoclaw-source-cache.test.mjs",
+      "scripts/testing/openshell-nodes.test.mjs",
+    ],
     runnerTestPatterns: [
       "apps/runner/src/nemoclaw*.test.ts",
       "apps/runner/src/runner-config.test.ts",
       "apps/runner/src/sandbox-state.test.ts",
       "apps/runner/src/pi-runtime.test.ts",
-      "apps/runner/src/hermes-legacy-migration.test.ts",
     ],
   },
   {
@@ -446,14 +440,11 @@ export const testModules = [
     label: "Data / Runtime A2A, Memory, Vector Database, telemetry and Web UI integrations",
     sourcePatterns: [
       "apps/runner/src/hermes-a2a-plugin*",
-      "apps/runner/src/hermes-config-bootstrap*",
-      "apps/runner/src/openclaw-durable-memory-plugin*",
       "apps/example-mcp-server/**",
       "runtime-integrations/**",
       "apps/control/server/runtime-bridge/project-runtime-bridge-auth.ts",
       "apps/control/server/runtime-bridge/project-runtime-bridge-server.ts",
       "apps/control/server/runtime-bridge/project-runtime-bridge-health*",
-      "scripts/bootstrap-hermes-config.py",
     ],
     controlTestPatterns: [
       "apps/control/server/runtime-bridge/project-runtime-bridge-health.test.ts",
@@ -467,8 +458,6 @@ export const testModules = [
     nodeTests: [],
     runnerTestPatterns: [
       "apps/runner/src/hermes-a2a-plugin.test.ts",
-      "apps/runner/src/hermes-config-bootstrap.test.ts",
-      "apps/runner/src/openclaw-durable-memory-plugin.test.ts",
     ],
     workspaceTests: [{
       workspace: "@tali/example-mcp-server",

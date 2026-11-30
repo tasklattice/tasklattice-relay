@@ -119,7 +119,7 @@ describe("CostService", () => {
     const runs = new RunStore(store.projectId, store.database());
     const correlatedRun = await runs.ingest({
       instanceId: "instance-a",
-      source: "openclaw",
+      source: "hermes",
       event: {
         event: "started",
         runId: "run-for-request-2",
@@ -130,7 +130,7 @@ describe("CostService", () => {
     });
     await runs.ingest({
       instanceId: "instance-a",
-      source: "openclaw",
+      source: "hermes",
       event: {
         event: "finished",
         runId: "run-for-request-2",

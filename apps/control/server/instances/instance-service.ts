@@ -268,7 +268,7 @@ export class InstanceService {
     }
     if (input.durableMemoryId && !durableRuntime) {
       throw new Error(
-        "Durable Memory is currently available only for OpenClaw and Hermes Instances.",
+        "Durable Memory is currently available only for Hermes and Pi Instances.",
       );
     }
     if (input.durableMemoryId && input.memory) {
@@ -282,9 +282,9 @@ export class InstanceService {
     const durableMemoryAvailable = durableMemoryEnabled
       && embeddingModelAvailable;
     if (input.skillIds?.includes(hindsightCodingSkillId) && (
-      !["deepagents", "pi"].includes(input.agentPlatform)
+      input.agentPlatform === "hermes"
       || input.memory?.mode === "native" || !durableMemoryAvailable
-    )) throw new Error("The bundled Hindsight Skill requires Memory on a Deep Agents Code or Pi Instance.");
+    )) throw new Error("The bundled Hindsight Skill requires Durable Memory on a coding Harness Instance.");
     const memoryConfiguration = input.memory
       ?? ((!durableRuntime || !durableMemoryAvailable)
         && getAgentPlatformDefinition(input.agentPlatform).capabilities.memory !== "none"
@@ -293,7 +293,6 @@ export class InstanceService {
     await this.resolveMemory(
       input.agentPlatform,
       memoryConfiguration,
-      routing,
     );
     const actorId = ownerUserId ?? "memory-service";
     let resolvedMemory: ResolvedAgentMemory | undefined;
@@ -316,7 +315,7 @@ export class InstanceService {
       id,
       ...input,
       ...(resolvedMemory ? { durableMemoryId: resolvedMemory.memory.id } : {}),
-      ...(["deepagents", "pi"].includes(input.agentPlatform) ? {
+      ...(input.agentPlatform !== "hermes" ? {
         skillIds: resolvedMemory
           ? [...new Set([...(input.skillIds ?? []), hindsightCodingSkillId])]
           : (input.skillIds ?? []).filter(id => id !== hindsightCodingSkillId),
@@ -491,7 +490,6 @@ export class InstanceService {
     const memory = await this.resolveMemory(
       agent.agentPlatform,
       agent.memory,
-      routing,
     );
     const modelKeyRouting = await this.modelKeyRouting(routing);
     const objectPermissions = await this.accessPolicies.permissionsForAgent(
@@ -506,9 +504,7 @@ export class InstanceService {
       });
       const created = await this.quotas.createInstanceKey({
         alias: agent.costKeyAlias,
-        models: memory.keyModel
-          ? [...new Set([...modelKeyRouting.models, memory.keyModel])]
-          : modelKeyRouting.models,
+        models: modelKeyRouting.models,
         ...modelKeyRouting.keyConfiguration,
         metadata: {
           managed_by: "tali",
@@ -882,10 +878,9 @@ export class InstanceService {
       (deployment) => deployment.litellmModelName,
     );
     return {
-      // Keep the Instance permission boundary on the stable Routing identity.
-      // LiteLLM resolves this key-scoped alias to the physical deployment, so
-      // neither the Runner nor the key allow-list needs direct deployment access.
-      models: [routing.publicModelAlias],
+      // LiteLLM authorizes the resolved target of a key-scoped alias. Keep the
+      // runtime on the stable Routing identity, granting only its primary model.
+      models: [primary.litellmModelName],
       runtimeModel: routing.publicModelAlias,
       keyConfiguration: {
         aliases: {
@@ -904,9 +899,7 @@ export class InstanceService {
   private async resolveMemory(
     agentPlatform: CreateInstanceInput["agentPlatform"],
     memory: AgentMemoryConfiguration | undefined,
-    routing: ModelRouting,
   ): Promise<{
-    keyModel?: string;
     runtime?: NonNullable<CreateSandboxInput["memory"]>;
   }> {
     if (!memory) return {};
@@ -915,50 +908,7 @@ export class InstanceService {
     ) {
       throw new Error("This Agent does not support Instance-native Memory.");
     }
-    if (memory.mode === "native") {
-      return {
-        runtime: {
-          mode: "native",
-          citations: memory.citations,
-        },
-      };
-    }
-    if (
-      getAgentPlatformDefinition(agentPlatform).capabilities.memory
-        !== "native-hybrid"
-    ) {
-      throw new Error(
-        "Hybrid Memory is currently available only for OpenClaw Instances.",
-      );
-    }
-    const embedding = await this.store.getModelDeployment(
-      memory.embeddingModelDeploymentId,
-    );
-    if (
-      !embedding ||
-      embedding.status !== "VALIDATED" ||
-      embedding.modelType !== "text-embedding"
-    ) {
-      throw new Error(
-        "Select a validated text embedding model for hybrid Memory.",
-      );
-    }
-    if (embedding.complianceDomain !== routing.complianceDomain) {
-      throw new Error(
-        "Memory embedding and model Routing must use the same compliance boundary.",
-      );
-    }
-    return {
-      keyModel: embedding.litellmModelName,
-      runtime: {
-        mode: "hybrid",
-        embeddingModel: embedding.litellmModelName,
-        includeSessionTranscripts: memory.includeSessionTranscripts,
-        citations: memory.citations,
-        maxResults: memory.maxResults,
-        minScore: memory.minScore,
-      },
-    };
+    return { runtime: { mode: "native", citations: memory.citations } };
   }
 
   private async refresh(agent: Agent): Promise<Agent> {

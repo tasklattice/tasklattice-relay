@@ -1,0 +1,49 @@
+{
+  "version": "v0.1.0-rc.7",
+  "revision": "fa6f2638c4f92fade9e3e1ac0805609c04a23892",
+  "fabricRevision": "76bde16c40747062001bd6ea5f5d13cadab3d706",
+  "openshellVersion": "0.1.10",
+  "openshellRevision": "152c59d3178039e3fbb4a5595f9fff7216a6be92",
+  "hermesHindsight": {
+    "version": "1.2.3",
+    "revision": "d952b6e655fccab4581ee0722b51c5f103873d12",
+    "files": {
+      "README.md": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/README.md",
+        "sha256": "b97924a7cd15cfd40a5771080630c36e99a26158df8a910dea88a2987fed783b"
+      },
+      "__init__.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/__init__.py",
+        "sha256": "1b1436b80e271be8915a743e696fd63e590ab0938ffff5fb581fb1882cf1a10a"
+      },
+      "config_schema.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/config_schema.py",
+        "sha256": "4d53c720aa7c129b5640d7c08ce67482ff21ce81c90d7bde1bc052ad90eeed1d"
+      },
+      "embedded.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/embedded.py",
+        "sha256": "f8abd9a1ae70259524eb2d58c85335f14171f0974141e57313fe2192fda31a48"
+      },
+      "plugin.yaml": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/plugin.yaml",
+        "sha256": "f46da374c184400ed70a12ce61529416134b3575d4bec71364bb4f98bcf5a809"
+      },
+      "pyproject.toml": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/pyproject.toml",
+        "sha256": "ba9ae36f06f9475c3b70d84e8fced795539ca56b7a592fdf8fc9beddc3236602"
+      },
+      "settings.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/settings.py",
+        "sha256": "cc922b593c99e9740bc49a1ec4e54824976307a1ce684f030f1f0d185a7dbded"
+      },
+      "setup.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/setup.py",
+        "sha256": "a592e2e5e31b598e30facb96311356075eb7469880b525f6444b720eb1441501"
+      },
+      "templates.py": {
+        "url": "https://raw.githubusercontent.com/vectorize-io/hindsight/d952b6e655fccab4581ee0722b51c5f103873d12/hindsight-integrations/hermes/templates.py",
+        "sha256": "eac05ef641b5c8fa9610b9b959f32db8f340e1423d5363ebc88b601cb84b600e"
+      }
+    }
+  }
+}

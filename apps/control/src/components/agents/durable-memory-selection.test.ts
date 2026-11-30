@@ -1,5 +1,6 @@
 import type { MemoryResourceView } from "@tali/contracts";
 import { describe, expect, it } from "vitest";
+import { createInstanceSchema, getAgentPlatformDefinition } from "@tali/contracts";
 import {
   bindableDurableMemories,
   supportsDurableMemoryPlatform,
@@ -26,7 +27,19 @@ function memory(
 }
 
 describe("Durable Memory selection for Agent creation", () => {
-  it.each(["hermes", "openclaw", "deepagents", "pi"] as const)(
+  it("submits Codex through the existing Instance contract with honest tool capabilities", () => {
+    const draft = {
+      name: "codex-project", runtime: "openshell", agentPlatform: "codex",
+      accessPolicyIds: ["11111111-1111-4111-8111-111111111111"],
+      modelRoutingId: "coding-routing", systemPrompt: "Implement the requested project changes.",
+      memory: { mode: "native", citations: "auto" },
+    };
+    expect(createInstanceSchema.parse(draft).agentPlatform).toBe("codex");
+    expect(getAgentPlatformDefinition("codex").interactionSurface).toBe("terminal");
+    expect(createInstanceSchema.safeParse({ ...draft, mcpServerIds: ["external-mcp"] }).success).toBe(false);
+    expect(createInstanceSchema.safeParse({ ...draft, knowledgeSourceIds: ["project-vector-db"] }).success).toBe(false);
+  });
+  it.each(["hermes", "pi", "codex"] as const)(
     "creates %s with Native Memory independently of embedding readiness",
     (platform) => {
       for (const available of [false, true]) {
@@ -41,28 +54,25 @@ describe("Durable Memory selection for Agent creation", () => {
   it("keeps explicitly selected Durable Memory separate from Native Memory", () => {
     expect(instanceMemoryInput("hermes", true, "memory-a"))
       .toEqual({ durableMemoryId: "memory-a" });
-    expect(instanceMemoryInput("openclaw", true, "")).toEqual({});
-    expect(instanceMemoryInput("deepagents", true, "")).toEqual({});
+    expect(instanceMemoryInput("hermes", true, "")).toEqual({});
     expect(instanceMemoryInput("pi", true, "memory-a")).toEqual({ durableMemoryId: "memory-a" });
   });
-  it("supports all four native Memory integrations", () => {
-    expect(supportsDurableMemoryPlatform("openclaw")).toBe(true);
+  it("supports all three native Memory integrations", () => {
     expect(supportsDurableMemoryPlatform("hermes")).toBe(true);
-    expect(supportsDurableMemoryPlatform("deepagents")).toBe(true);
+    expect(supportsDurableMemoryPlatform("codex")).toBe(true);
     expect(supportsDurableMemoryPlatform("pi")).toBe(true);
   });
 
   it("uses Native text Memory as the fallback only for supported runtimes", () => {
-    expect(supportsNativeMemoryPlatform("openclaw")).toBe(true);
     expect(supportsNativeMemoryPlatform("hermes")).toBe(true);
-    expect(supportsNativeMemoryPlatform("deepagents")).toBe(true);
+    expect(supportsNativeMemoryPlatform("codex")).toBe(true);
   });
 
   it("offers only ready or unbound Memories without an active binding", () => {
     const activeBinding = {
       id: "binding-1",
       instanceId: "agent-1",
-      runtimeType: "openclaw" as const,
+      runtimeType: "hermes" as const,
       status: "active" as const,
       attachedAt: "2026-08-28T00:00:00.000Z",
       detachedAt: null,

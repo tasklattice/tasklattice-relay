@@ -155,7 +155,7 @@ export class AgentGardenStore {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       select: { payload: true },
     });
-    return rows.map((row) => agentGardenEntrySchema.parse(row.payload));
+    return rows.map(row => agentGardenEntrySchema.parse(row.payload));
   }
 
   async deleteAgent(id: string): Promise<boolean> {

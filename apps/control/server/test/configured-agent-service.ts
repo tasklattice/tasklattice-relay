@@ -269,7 +269,7 @@ export async function createConfiguredInstance(
       runtime: "openshell",
       accessPolicyIds: [setup.policy.id],
       modelRoutingId: "routing-a",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
       policyId: "managed-runtime",
       systemPrompt: "Research the request and report the resulting evidence.",
       knowledgeSourceIds: ["engineering-handbook"],

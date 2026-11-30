@@ -99,6 +99,7 @@ export interface ProjectOpenShellGatewayConfiguration {
   imagePullPolicy: string;
   releaseName: string;
   sandboxImage: string;
+  sandboxRuntimeImage?: string;
   sandboxImages?: string[] | undefined;
   sandboxImagePullSecrets: Array<{ name: string }>;
   sandboxImagePullPolicy: string;
@@ -129,6 +130,16 @@ export function projectOpenShellGatewayValues(
   const serviceName = dnsLabel(`${configuration.serviceNamePrefix}${input.namespace}`, "Project OpenShell Gateway service name");
   return {
     fullnameOverride: serviceName,
+    global: { image: { registry: "" } },
+    gatewayConfig: {
+      "openshell": { version: 2 },
+      "openshell.gateway": { enable_gateway_service_routing: true },
+      "openshell.drivers.kubernetes": {
+        default_image: configuration.sandboxImage,
+        sandbox_runtime_image: configuration.sandboxRuntimeImage ?? "quay.io/ai-openshell/sandbox:0.1.10",
+        sandbox_uid: 10001, sandbox_gid: 10001, allow_driver_config: true,
+      },
+    },
     ...(pull ? {
       serviceAccount: { create: true, name: projectPullServiceAccounts(serviceName).gateway },
       sandboxServiceAccount: { create: true, name: projectPullServiceAccounts(serviceName).sandbox },
@@ -141,11 +152,11 @@ export function projectOpenShellGatewayValues(
       } : {}),
     },
     workload: { kind: "deployment" },
-    image: {
+    gateway: { image: {
       pullPolicy: configuration.imagePullPolicy,
       repository: configuration.gatewayImageRepository,
       tag: configuration.gatewayImageTag,
-    },
+    } },
     imagePullSecrets: pull?.gatewaySecrets ?? configuration.imagePullSecrets,
     podSecurityContext: configuration.gatewayPodSecurityContext ?? {},
     securityContext: configuration.gatewaySecurityContext ?? {},
@@ -161,8 +172,6 @@ export function projectOpenShellGatewayValues(
       externalDbSecret: database.secretName,
       grpcEndpoint:
         `http://${serviceName}.${input.namespace}.svc.cluster.local:8080`,
-      sandboxImage: configuration.sandboxImage,
-      sandboxImagePullPolicy: configuration.sandboxImagePullPolicy,
       sandboxImagePullSecrets:
         pull?.sandboxSecrets ?? configuration.sandboxImagePullSecrets,
       sandboxJwt: { gatewayId: input.namespace },
@@ -182,7 +191,6 @@ export function projectOpenShellGatewayValues(
         repository: configuration.supervisorImageRepository,
         tag: configuration.supervisorImageTag,
       },
-      sideloadMethod: "init-container",
     },
   };
 }
@@ -297,10 +305,7 @@ export class HelmProjectOpenShellGatewayClient
 
     let releaseStatus = "";
     try {
-      releaseStatus = String(
-        (JSON.parse(status.stdout) as { info?: { status?: unknown } })
-          .info?.status ?? "",
-      );
+      releaseStatus = String((JSON.parse(status.stdout) as { info?: { status?: unknown } }).info?.status ?? "");
     } catch {
       throw new Error("Helm returned invalid JSON while inspecting the Project OpenShell Gateway release.");
     }

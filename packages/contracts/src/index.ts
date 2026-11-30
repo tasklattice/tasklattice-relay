@@ -59,7 +59,7 @@ export const provisioningStages = [
 ] as const;
 
 // Stable Control-to-Runner routing contract. The implementation behind this
-// target can be a dedicated 0.0.116 Gateway today or an operator-managed
+// target can be a dedicated 0.1.10 Gateway today or an operator-managed
 // workspace on a newer OpenShell release without changing Agent APIs.
 export const projectRuntimeNamespaceSchema = z.string().regex(
   /^tp-[a-z2-7]{13}$/,
@@ -1113,20 +1113,10 @@ export const createProviderConnectionSchema = z.object({
 
 export const agentMemoryCitations = ["auto", "on", "off"] as const;
 
-export const agentMemoryConfigurationSchema = z.discriminatedUnion("mode", [
-  z.object({
-    mode: z.literal("native"),
-    citations: z.enum(agentMemoryCitations).default("auto"),
-  }).strict(),
-  z.object({
-    mode: z.literal("hybrid"),
-    embeddingModelDeploymentId: z.string().uuid(),
-    includeSessionTranscripts: z.boolean().default(false),
-    citations: z.enum(agentMemoryCitations).default("auto"),
-    maxResults: z.number().int().min(1).max(20).default(6),
-    minScore: z.number().min(0).max(1).default(0.35),
-  }).strict(),
-]);
+export const agentMemoryConfigurationSchema = z.object({
+  mode: z.literal("native"),
+  citations: z.enum(agentMemoryCitations).default("auto"),
+}).strict();
 
 export const defaultNativeAgentMemoryConfiguration =
   agentMemoryConfigurationSchema.parse({ mode: "native" });
@@ -1171,8 +1161,8 @@ export const skillTrustLevels = [
 export const hindsightCodingSkillId = "hindsight-coding-agent";
 
 export const skillCompatibilityTargets = [
-  "deepagents",
   "pi",
+  "codex",
   "hermes",
   "openclaw",
   "claude-code",
@@ -2082,11 +2072,11 @@ export const createInstanceSchema = z.object({
   memory: agentMemoryConfigurationSchema.optional(),
   durableMemoryId: z.string().uuid().optional(),
 }).strict().superRefine((value, context) => {
-  if (value.agentPlatform === "pi") {
+  if (value.agentPlatform !== "hermes") {
     for (const field of ["mcpServerIds", "knowledgeSourceIds"] as const) {
-      if (value[field]?.length) context.addIssue({ code: "custom", path: [field], message: "Pi currently supports native terminal tools only." });
+      if (value[field]?.length) context.addIssue({ code: "custom", path: [field], message: `${getAgentPlatformDefinition(value.agentPlatform).name} currently supports native console tools only.` });
     }
-    if (value.skillIds?.some(id => id !== hindsightCodingSkillId)) context.addIssue({ code: "custom", path: ["skillIds"], message: "Pi currently supports only the bundled Hindsight Skill." });
+    if (value.skillIds?.some(id => id !== hindsightCodingSkillId)) context.addIssue({ code: "custom", path: ["skillIds"], message: `${getAgentPlatformDefinition(value.agentPlatform).name} currently supports only the bundled Hindsight Skill.` });
   }
   if (value.memory && value.durableMemoryId) {
     context.addIssue({
@@ -2106,17 +2096,7 @@ export const createInstanceSchema = z.object({
       message: "This Agent does not support Instance-native Memory.",
     });
   }
-  if (
-    value.memory?.mode === "hybrid"
-    && getAgentPlatformDefinition(value.agentPlatform).capabilities.memory
-      !== "native-hybrid"
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["memory"],
-      message: "Hybrid Memory is currently available only for OpenClaw Instances.",
-    });
-  }
+
 }).meta({ id: "CreateInstanceInput" });
 
 export const updateInstanceAccessPoliciesSchema = z.object({
@@ -3352,13 +3332,13 @@ export interface RuntimeStatus {
   terminal: {
     available: boolean;
     kind: "nemoclaw-tui";
-    transport: "nemoclaw" | "openshell" | "none";
+    transport: "openshell" | "none";
     reason?: string;
   };
 }
 
 export function supportsNemoClawTui(mode: string): boolean {
-  return mode === "nemoclaw" || mode === "openshell-kubernetes";
+  return mode === "openshell-kubernetes";
 }
 
 export interface TerminalSessionResponse {

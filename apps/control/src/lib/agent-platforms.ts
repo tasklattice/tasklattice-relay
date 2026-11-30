@@ -5,10 +5,11 @@ import {
 } from "@tali/contracts";
 
 export const agentPlatformBrandAssets: Record<AgentPlatformId, string> = {
-  openclaw: "/assets/brands/openclaw-lobehub.webp",
   hermes: "/assets/brands/hermesagent-lobehub.webp",
-  deepagents: "/assets/agent-providers/langgraph.png",
+  openclaw: "/assets/brands/openclaw-lobehub.webp",
   pi: "/assets/brands/pi-logo-on-dark.svg",
+  codex: "/assets/brands/codex-lobehub.webp",
+  claude: "/assets/brands/claudecode-lobehub.webp",
 };
 
 export const agentRuntimePresentation = {

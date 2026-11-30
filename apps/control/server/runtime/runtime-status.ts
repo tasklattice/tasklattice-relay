@@ -11,9 +11,7 @@ export function runtimeStatusFromHealth(
   const transport =
     health.mode === "openshell-kubernetes"
       ? "openshell"
-      : health.mode === "nemoclaw"
-        ? "nemoclaw"
-        : "none";
+      : "none";
   return {
     mode: health.mode,
     terminal: {

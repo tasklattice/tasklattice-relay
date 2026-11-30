@@ -9,12 +9,12 @@ describe("Run telemetry token", () => {
     const token = signRunTelemetryToken({
       projectId: "individual",
       instanceId: "ti-abcdefghijklm",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
     });
     expect(verifyRunTelemetryToken(token)).toMatchObject({
       projectId: "individual",
       instanceId: "ti-abcdefghijklm",
-      agentPlatform: "openclaw",
+      agentPlatform: "hermes",
     });
   });
 

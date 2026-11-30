@@ -104,7 +104,9 @@ oc -n "$CONTROL_NS" get sa -o json | jq '[.items[] |
 
 初始化专用 Role：指定 Secret 名称的 `get`，组件输出 Secret 的 `patch`，以及 Namespace 内 `create secrets`（Kubernetes RBAC 不能按名称限制 create）。凭据源不在 patch 清单中。ClusterRole 仅允许读取安装 Namespace，以验证 owner UID；无全局 Secret list/get，无 Secret delete、bind、escalate 权限。
 
-脚本由 ConfigMap 投影卷挂载，入口判断必须先解析 `argv[1]` 的真实路径再与 `import.meta.url` 比较。否则 Node 解析符号链接后，Job 可能退出成功却没有执行初始化。容器回归使用与 Kubernetes 相同的 `..data` 符号链接结构覆盖此问题。
+脚本 `/app/scripts/credential-bootstrap/bootstrap-secrets.mjs` 随 Control 镜像发布，ConfigMap 仅通过 `subPath` 挂载 `spec.json`。若启动时报 `MODULE_NOT_FOUND`，检查 Job 实际使用的镜像是否包含脚本，以及非 root 用户是否能遍历父目录。旧的本地 `:dev` 镜像会被 `IfNotPresent` 复用；在 Relay 仓库运行 `npm run images:build:dev:control` 后，重跑原部署命令。无需删除凭据 Secret。`helm:deploy:dev` 会在执行 Helm 前检查镜像中的入口。
+
+入口判断先解析 `argv[1]` 的真实路径再与 `import.meta.url` 比较，也兼容符号链接入口。发布镜像的容器回归只挂载配置，使用镜像自带的脚本和依赖，避免挂载源码掩盖打包或权限问题。
 
 使用专用 bootstrap SA，不与业务 Pod 共用。Chart 创建的 SA 默认不自动挂载 token，只有 bootstrap Pod 显式启用。Job 使用非 root、只读根文件系统、RuntimeDefault seccomp 和 drop ALL；不指定 UID/GID，不依赖后续业务资源的 anyuid SCC 绑定，适用于普通 Kubernetes 和 OCP 分配的 UID。
 

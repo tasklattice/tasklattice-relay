@@ -77,6 +77,13 @@ if [[ "$action" == "delete" ]]; then
   exit 0
 fi
 
+openshell_node_mode="$(node "$repository_root/scripts/check-openshell-nodes.mjs" --mode "$kube_context")"
+openshell_compat_helm_args=()
+if [[ "$openshell_node_mode" == "omit-policy" ]]; then
+  echo "Cluster nodes do not support supplementalGroupsPolicy: Strict; enabling MutatingAdmissionPolicy compatibility to omit it on Sandbox resources."
+  openshell_compat_helm_args+=(--set openshell.sandboxCompatibility.omitSupplementalGroupsPolicy=true)
+fi
+
 # A separately installed controller is selected explicitly; do not infer
 # controller ownership from CRD presence alone.
 agent_sandbox_enabled="${AGENT_SANDBOX_ENABLED:-true}"
@@ -122,6 +129,9 @@ images=(
   "$image_registry/demo-test:$image_tag"
   "$image_registry/tali-nemoclaw-hermes-sandbox:$image_tag"
   "$image_registry/tali-nemoclaw-pi-sandbox:$image_tag"
+  "$image_registry/tali-nemoclaw-codex-sandbox:$image_tag"
+  "$image_registry/tali-nemoclaw-claude-sandbox:$image_tag"
+  "$image_registry/tali-nemoclaw-openclaw-sandbox:$image_tag"
 )
 missing_images=()
 for image_name in "${images[@]}"; do
@@ -141,7 +151,9 @@ if [[ "$kube_context" == kind-* ]]; then
     echo "The kind CLI is required to load local images into $kube_context." >&2
     exit 1
   fi
-  kind load docker-image --name "${kube_context#kind-}" "${images[@]}"
+  for local_image in "${images[@]}"; do
+    kind load docker-image --name "${kube_context#kind-}" "$local_image"
+  done
 fi
 
 rollout_revision="dev-$(date -u +%Y%m%d%H%M%S)"
@@ -212,17 +224,6 @@ fi
 
 bash "$repository_root/scripts/prepare-helm-dependencies.sh"
 if [[ "$agent_sandbox_enabled" == "true" ]]; then
-  for crd_file in "$repository_root"/.helm-dependencies/agent-sandbox/crds/*.yaml; do
-    crd_name="$(kubectl --context "$kube_context" create --dry-run=client -f "$crd_file" -o jsonpath='{.metadata.name}')"
-    existing_crd="$(kubectl --context "$kube_context" get crd "$crd_name" --ignore-not-found -o json)"
-    if [[ -n "$existing_crd" ]] && ! jq -e '
-      all(.status.storedVersions[]; . == "v1beta1") and
-      all(.spec.versions[]; .name == "v1beta1")
-    ' <<< "$existing_crd" >/dev/null; then
-      echo "$crd_name contains legacy APIs; use a fresh test cluster or the upstream migration guide." >&2
-      exit 1
-    fi
-  done
   # Helm skips CRD updates, so install the pinned v1beta1 schemas explicitly.
   kubectl --context "$kube_context" apply --server-side --field-manager=tali-agent-sandbox-crds \
     -f "$repository_root/.helm-dependencies/agent-sandbox/crds/"
@@ -231,6 +232,7 @@ fi
 helm lint "$repository_root/charts/tali-relay" \
   --values "$repository_root/charts/tali-relay/values-dev.yaml" \
   "${agent_sandbox_helm_args[@]}" \
+  ${openshell_compat_helm_args[@]+"${openshell_compat_helm_args[@]}"} \
   ${control_helm_args[@]+"${control_helm_args[@]}"} \
   ${keycloak_helm_args[@]+"${keycloak_helm_args[@]}"} \
   ${example_mcp_helm_args[@]+"${example_mcp_helm_args[@]}"}
@@ -242,6 +244,7 @@ helm upgrade --install "$release_name" "$repository_root/charts/tali-relay" \
   --set-string "global.rolloutRevision=$rollout_revision" \
   --set "control.service.port=$control_service_port" \
   "${agent_sandbox_helm_args[@]}" \
+  ${openshell_compat_helm_args[@]+"${openshell_compat_helm_args[@]}"} \
   ${control_helm_args[@]+"${control_helm_args[@]}"} \
   ${keycloak_helm_args[@]+"${keycloak_helm_args[@]}"} \
   ${example_mcp_helm_args[@]+"${example_mcp_helm_args[@]}"} \

@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Relay's process boundary for the pinned public fabric-agent-ctl protocol."""
+from __future__ import annotations
+
+import base64
+import json
+import http.client
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+
+CTL = '/opt/fabric/bin/fabric-agent-ctl'
+ROOT = Path('/sandbox')
+STATE = ROOT / '.tali'
+HANDLE = STATE / 'runtime.json'
+ARTIFACTS = ROOT / 'artifacts'
+PLATFORMS = ('hermes', 'pi', 'codex', 'claude', 'openclaw')
+REFERENCE = re.compile(r'openshell:resolve:env:(?:v[0-9]{1,20}|s[a-f0-9]{64})_(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|TALI_PROJECT_RUNTIME_BRIDGE_TOKEN)')
+
+
+def private_directory(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    metadata = path.lstat()
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid():
+        raise ValueError('Unsafe Fabric state directory')
+    path.chmod(0o700)
+
+
+def write_private_text(path, text):
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.{secrets.token_hex(6)}')
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_private(path, value):
+    write_private_text(path, json.dumps(value) + '\n')
+
+
+def codex_tui_config(options):
+    route = endpoint(options['endpoint'])
+    lines = [
+        'model_provider = "tali"',
+        f"model = {json.dumps(options['model'])}",
+        'approval_policy = "never"',
+        'sandbox_mode = "danger-full-access"',
+        'check_for_update_on_startup = false',
+        'model_instructions_file = "/sandbox/tali/AGENTS.md"',
+        '',
+        '[analytics]',
+        'enabled = false',
+        '',
+        '[feedback]',
+        'enabled = false',
+        '',
+        '[features]',
+        'apps = false',
+        'plugins = false',
+        'plugin_sharing = false',
+        '',
+        '[model_providers.tali]',
+        'name = "tali"',
+        f'base_url = {json.dumps(route)}',
+        'env_key = "OPENAI_API_KEY"',
+        'wire_api = "responses"',
+        '',
+        '[projects."/sandbox/workspace"]',
+        'trust_level = "trusted"',
+    ]
+    if options.get('durableMemoryEnabled'):
+        lines += [
+            '',
+            '[mcp_servers.hindsight]',
+            'command = "/usr/local/bin/node"',
+            'args = ["/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js"]',
+            '',
+            '[mcp_servers.hindsight.env]',
+            'HINDSIGHT_CONFIG = "/sandbox/.hindsight/coding-agent.json"',
+            'HINDSIGHT_MCP_HARNESS = "codex"',
+        ]
+    return '\n'.join(lines) + '\n'
+
+
+def codex_binary():
+    matches = sorted(Path('/opt/fabric/lib').glob('python*/site-packages/codex_cli_bin/bin/codex'))
+    if matches:
+        return str(matches[0])
+    raise RuntimeError('Bundled Codex CLI binary not found')
+
+
+def claude_binary():
+    matches = sorted(Path('/opt/fabric/lib').glob('python*/site-packages/claude_agent_sdk/_bundled/claude'))
+    if matches:
+        return str(matches[0])
+    raise RuntimeError('Bundled Claude Code CLI binary not found')
+
+
+def claude_tui_state(options, api_key_reference):
+    route = endpoint(options['endpoint']).removesuffix('/v1')
+    claude_json = {
+        'hasCompletedOnboarding': True,
+        'bypassPermissionsModeAccepted': True,
+        'theme': 'dark',
+        'customApiKeyResponses': {'approved': [api_key_reference[-20:]]},
+        'projects': {'/sandbox/workspace': {'hasTrustDialogAccepted': True}},
+    }
+    settings_json = {'skipDangerousModePermissionPrompt': True}
+    launch = {
+        'model': options['model'],
+        'baseUrl': route,
+        'durableMemoryEnabled': bool(options.get('durableMemoryEnabled')),
+    }
+    mcp_json = None
+    if options.get('durableMemoryEnabled'):
+        mcp_json = {
+            'mcpServers': {
+                'hindsight': {
+                    'command': '/usr/local/bin/node',
+                    'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
+                    'env': {
+                        'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json',
+                        'HINDSIGHT_MCP_HARNESS': 'claude',
+                    },
+                },
+            },
+        }
+    return claude_json, settings_json, launch, mcp_json
+
+
+def endpoint(value, bridge=False):
+    if not isinstance(value, str) or re.search(r'[\s\\\x00-\x1f\x7f]', value):
+        raise ValueError('Invalid runtime endpoint')
+    url = urlsplit(value)
+    if (url.scheme not in ('http', 'https') or not url.hostname or url.username
+            or url.password or url.query or url.fragment):
+        raise ValueError('Invalid runtime endpoint')
+    _ = url.port
+    if bridge and (url.scheme != 'http' or not url.hostname.endswith('.svc.cluster.local')
+                   or url.path not in ('', '/')):
+        raise ValueError('The Runtime Bridge must be an internal Service root')
+    return value.rstrip('/')
+
+
+def configuration(options, instructions, environment):
+    platform = options['platform']
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported Agent platform')
+    model = options['model']
+    if not isinstance(model, str) or not 1 <= len(model) <= 200 or re.search(r'[\x00-\x1f\x7f]', model):
+        raise ValueError('Invalid model')
+    if options.get('memory') and options['memory'].get('mode') != 'native':
+        raise ValueError('Invalid Native Memory configuration')
+    route = endpoint(options['endpoint'])
+    key_env = 'ANTHROPIC_API_KEY' if platform == 'claude' else 'OPENAI_API_KEY'
+    key = environment.get(key_env, '')
+    if not REFERENCE.fullmatch(key) or not key.endswith(f'_{key_env}'):
+        raise ValueError('Inference requires an endpoint-bound OpenShell reference')
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    durable = options.get('durableMemoryEnabled', False)
+    if bridge:
+        bridge = endpoint(bridge, True)
+        if not isinstance(instance, str) or not re.fullmatch(r'[a-zA-Z0-9_-]+', instance):
+            raise ValueError('Invalid Instance identity')
+        token = environment.get('TALI_PROJECT_RUNTIME_BRIDGE_TOKEN', '')
+        if not REFERENCE.fullmatch(token) or not token.endswith('_TALI_PROJECT_RUNTIME_BRIDGE_TOKEN'):
+            raise ValueError('Runtime Bridge requires an endpoint-bound reference')
+    elif durable:
+        raise ValueError('Durable Memory requires an Instance-scoped Runtime Bridge')
+    port = int(options['dashboardPort'])
+    if not 1024 <= port <= 65425:
+        raise ValueError('Invalid interface port')
+    model_config = {'provider': 'openai', 'model': model, 'base_url': route, 'api_key_env': 'OPENAI_API_KEY'}
+    settings = {}
+    config = {
+        'schema_version': 'fabric.agent/v1alpha1', 'metadata': {'name': 'main'},
+        'harness': {'adapter_id': f'nvidia.fabric.{platform}', 'settings': settings},
+        'environment': {'provider': 'local', 'workspace': '/sandbox/workspace'},
+        'runtime': {'artifacts': str(ARTIFACTS), 'timeout_seconds': 300},
+        'instructions': {'system': {'content': instructions, 'mode': 'replace'}},
+        'models': {'default': model_config},
+    }
+    if platform in ('hermes', 'openclaw'):
+        config['runtime']['keep_state'] = True
+    if platform == 'hermes':
+        upstream = 18791 if port == 18790 else 18790
+        settings.update(sdk={'enabled': False}, interfaces={'dashboard': {'port': upstream}, 'terminal': {'port': upstream}, 'api': {'port': 8642}},
+                        auxiliary={'background_review': {'enabled': False}})
+        entries = {'tali-run-telemetry': {'enabled': True}}
+        paths = ['/usr/local/lib/tali/hermes-run-telemetry']
+        if bridge:
+            for plugin in ('hermes-a2a-plugin', 'hermes-vector-database-plugin'):
+                paths.append(f'/usr/local/lib/tali/{plugin}')
+            entries.update({'tali-a2a': {'enabled': True}, 'tali-vector-database': {'enabled': True}})
+        if durable:
+            paths.append('/usr/local/lib/tali/hermes-hindsight')
+            # Exclusive providers activate through memory.provider, not plugins.enabled.
+        settings['plugins'] = {'external': {'paths': paths, 'entries': entries}}
+    elif platform == 'pi':
+        # Fabric's Pi SDK does not consult ambient Pi files or native sessions.
+        route_url = urlsplit(route)
+        if route_url.scheme == 'http':
+            settings['insecure_http_model_hosts'] = [route_url.hostname]
+        model_config.update(api='openai-completions', context_window=64000, max_tokens=8192,
+                            input=['text'], cost={'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0})
+    elif platform == 'codex':
+        # A custom provider keeps the opaque credential bound to Relay's endpoint.
+        model_config['provider'] = 'tali'
+        # OpenShell owns the filesystem/network isolation boundary. Nested Codex
+        # isolation would require kernel privileges the Sandbox deliberately lacks.
+        settings.update(sandbox='danger-full-access', approval_mode='deny_all',
+                        config_overrides={'check_for_update_on_startup': False})
+    elif platform == 'claude':
+        route_url = urlsplit(route)
+        if route_url.scheme == 'http':
+            settings['insecure_http_model_hosts'] = [route_url.hostname]
+        model_config.update(provider='tali', api_key_env='ANTHROPIC_API_KEY')
+        settings.update(permission_mode='bypassPermissions')
+    elif platform == 'openclaw':
+        model_config.update(api='openai-completions')
+        public_origins = [endpoint(options['dashboardOrigin'])] if options.get('dashboardOrigin') else []
+        settings.update(interfaces={
+            'dashboard': {'enabled': True, 'port': port, 'public_origins': public_origins},
+            'terminal': {'enabled': True},
+        })
+        if durable:
+            settings['tools'] = {'toolSearch': False}
+    if durable and platform != 'hermes':
+        config['mcp'] = {'servers': {'hindsight': {
+            'transport': 'stdio', 'url': '/usr/local/bin/node',
+            'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
+            'env': {'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json', 'HINDSIGHT_MCP_HARNESS': platform},
+        }}}
+    return config
+
+
+def ctl(arguments, payload=None, timeout=330):
+    completed = subprocess.run([CTL, *arguments], input=json.dumps(payload) if payload is not None else None,
+                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    try:
+        response = json.loads(completed.stdout)
+    except ValueError as error:
+        raise RuntimeError('Fabric returned an invalid envelope') from error
+    if completed.returncode or response.get('status') != 'succeeded':
+        detail = response.get('error') or {}
+        # Fabric's structured codes are safe diagnostics; native stderr can contain credentials.
+        raise RuntimeError(f"Fabric {arguments[0]} failed: {detail.get('code', 'unknown')}")
+    return response.get('result')
+
+
+def runtime_handle():
+    metadata = HANDLE.lstat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077:
+        raise ValueError('Unsafe Fabric runtime handle')
+    result = json.loads(HANDLE.read_text())
+    if result.get('platform') not in PLATFORMS or not re.fullmatch(r'[a-zA-Z0-9_.-]+', result['runtime_id']):
+        raise ValueError('Invalid Fabric runtime handle')
+    return result
+
+
+def hermes_invoke(prompt):
+    # Fabric owns lifecycle; Hermes's native API owns turns and native Memory.
+    # Its embedded SDK deliberately sets skip_memory=True.
+    token = (ARTIFACTS / '.fabric/state/nvidia.fabric.hermes/main/interfaces/api.token').read_text().strip()
+    connection = http.client.HTTPConnection('127.0.0.1', 8642, timeout=300)
+    try:
+        connection.request('POST', '/v1/chat/completions', json.dumps({
+            'messages': [{'role': 'user', 'content': prompt}], 'stream': False,
+        }), {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        data = response.read()
+        if response.status != 200:
+            raise RuntimeError(f'Hermes API returned HTTP {response.status}')
+        result = json.loads(data)
+        return result['choices'][0]['message']['content']
+    finally:
+        connection.close()
+
+
+def command(action):
+    handle = runtime_handle()
+    identity = ['--agent', 'main', '--runtime-id', handle['runtime_id']]
+    if action == 'check':
+        result = ctl(['check', *identity, '--ready'], timeout=15)
+        if result.get('outcome') != 'passed':
+            raise RuntimeError('Fabric runtime is not ready')
+    elif action == 'terminal' and handle['platform'] == 'hermes':
+        home = ARTIFACTS / '.fabric/state' / f"nvidia.fabric.{handle['platform']}" / 'main'
+        os.execv('/opt/fabric/bin/python', ['/opt/fabric/bin/python', '-m', 'nemo_fabric_adapters.hermes.terminal',
+                                          '--connection', str(home / 'interfaces/tui.json')])
+    elif action == 'terminal' and handle['platform'] == 'openclaw':
+        home = ARTIFACTS / '.fabric/state/nvidia.fabric.openclaw/main'
+        os.execv('/opt/fabric/bin/python', ['/opt/fabric/bin/python', '-m', 'nemo_fabric_adapters.openclaw.terminal',
+                                          '--connection', str(home / 'interfaces/gateway.json')])
+    elif action == 'terminal' and handle['platform'] == 'codex':
+        codex_home = ARTIFACTS / '.fabric/codex/tui-home'
+        os.environ['CODEX_HOME'] = str(codex_home)
+        os.chdir(str(ROOT / 'workspace'))
+        binary = codex_binary()
+        if sys.stdin.isatty():
+            os.execv(binary, [binary, '-C', str(ROOT / 'workspace')])
+        os.execv(binary, [binary, 'exec', '--skip-git-repo-check', '-C', str(ROOT / 'workspace'), '-'])
+    elif action == 'terminal' and handle['platform'] == 'claude':
+        claude_home = ARTIFACTS / '.fabric/claude/tui-home'
+        launch = json.loads((claude_home / 'launch.json').read_text())
+        instructions = (ROOT / 'tali/AGENTS.md').read_text()
+        os.environ.update(
+            CLAUDE_CONFIG_DIR=str(claude_home),
+            ANTHROPIC_BASE_URL=launch['baseUrl'],
+            ANTHROPIC_AUTH_TOKEN='',
+            DISABLE_AUTOUPDATER='1',
+            DISABLE_TELEMETRY='1',
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+        )
+        os.chdir(str(ROOT / 'workspace'))
+        binary = claude_binary()
+        args = [binary, '--model', launch['model'], '--dangerously-skip-permissions',
+                '--append-system-prompt', instructions]
+        if launch.get('durableMemoryEnabled'):
+            args.extend(['--mcp-config', str(claude_home / 'mcp.json')])
+        if sys.stdin.isatty():
+            os.execv(binary, args)
+        os.execv(binary, [binary, '-p', '--no-session-persistence', *args[1:]])
+    elif action in ('invoke', 'terminal'):
+        while True:
+            try:
+                prompt = input(f"{handle['platform'].title()} > ") if action == 'terminal' else ' '.join(sys.argv[2:]) or sys.stdin.read()
+            except EOFError:
+                return
+            if not prompt.strip():
+                if action == 'terminal': continue
+                raise ValueError('A prompt is required')
+            if handle['platform'] == 'hermes':
+                print(hermes_invoke(prompt), flush=True)
+                return
+            result = ctl(['invoke', *identity, '--input', '-'], prompt)
+            if result.get('status') != 'succeeded':
+                raise RuntimeError('Fabric invocation failed')
+            output = result.get('output')
+            print(output.get('response', json.dumps(output)) if isinstance(output, dict) else output, flush=True)
+            if action == 'invoke': return
+    else:
+        raise ValueError('Unsupported Fabric action')
+
+
+def serve(options):
+    private_directory(STATE)
+    private_directory(ARTIFACTS)
+    private_directory(ROOT / 'workspace')
+    private_directory(ROOT / 'tmp')
+    os.environ.update(TMPDIR=str(ROOT / 'tmp'), ADAPTER_PYTHON='/opt/fabric/bin/python',
+                      FABRIC_HOST_SOCKET=str(STATE / 'fabric.sock'), HERMES_CONFIG_BACKEND='tali')
+    telemetry = Path('/tmp/tali-run-telemetry.env')
+    if telemetry.exists():
+        key, value = telemetry.read_text().strip().split('=', 1)
+        if key != 'TALI_RUN_TELEMETRY_ENDPOINT_B64': raise ValueError('Invalid telemetry environment')
+        os.environ['TALI_RUN_TELEMETRY_ENDPOINT'] = endpoint(base64.b64decode(value, validate=True).decode())
+        telemetry.unlink()
+    instructions = (ROOT / 'tali/AGENTS.md').read_text()
+    config = configuration(options, instructions, os.environ)
+    bridge = options.get('bridgeUrl')
+    overlay = {}
+    if bridge:
+        token = os.environ['TALI_PROJECT_RUNTIME_BRIDGE_TOKEN']
+        instance = options['instanceId']
+        overlay.update(a2a_registry={'url': f'{bridge}/v1/hermes/a2a-agents?coordinatorInstanceId={instance}',
+                                    'timeout': 10, 'auth': {'type': 'bearer', 'token': token}},
+                       vector_database_registry={'url': f'{bridge}/v1/hermes/vector-databases?coordinatorInstanceId={instance}',
+                                                 'timeout': 10, 'auth': {'type': 'bearer', 'token': token}})
+        if options.get('durableMemoryEnabled'):
+            os.environ.update(TALI_DURABLE_MEMORY_ENDPOINT=f'{bridge}/v1/memory/coordinators/{instance}',
+                              TALI_DURABLE_MEMORY_TOKEN=token, HINDSIGHT_MODE='local_external',
+                              HINDSIGHT_API_URL=f'{bridge}/v1/hindsight/coordinators/{instance}',
+                              HINDSIGHT_API_KEY=token, HINDSIGHT_BANK_ID=instance)
+            overlay['memory'] = {'provider': 'hindsight', 'memory_enabled': True}
+    write_private(STATE / 'hermes-overlay.json', overlay)
+    if options['platform'] == 'codex':
+        codex_home = ARTIFACTS / '.fabric/codex/tui-home'
+        private_directory(codex_home)
+        write_private_text(codex_home / 'config.toml', codex_tui_config(options))
+    elif options['platform'] == 'claude':
+        claude_home = ARTIFACTS / '.fabric/claude/tui-home'
+        private_directory(claude_home)
+        claude_json, settings_json, launch, mcp_json = claude_tui_state(options, os.environ['ANTHROPIC_API_KEY'])
+        write_private(claude_home / '.claude.json', claude_json)
+        write_private(claude_home / 'settings.json', settings_json)
+        write_private(claude_home / 'launch.json', launch)
+        if mcp_json is not None:
+            write_private(claude_home / 'mcp.json', mcp_json)
+    if options['platform'] != 'hermes' and options.get('durableMemoryEnabled'):
+        private_directory(ROOT / '.hindsight')
+        write_private(ROOT / '.hindsight/coding-agent.json', {
+            'autoUpdate': False, 'serverMode': 'self-hosted', 'manageBankConfig': False,
+            'apiUrl': os.environ['HINDSIGHT_API_URL'], 'apiToken': os.environ['HINDSIGHT_API_KEY'],
+            'bankId': options['instanceId'], 'dynamicBankId': False,
+        })
+    children = []
+    stopping = False
+    def stop(_signal, _frame):
+        nonlocal stopping
+        stopping = True
+        for child in reversed(children):
+            if child.poll() is None: child.terminate()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        children.append(subprocess.Popen([CTL, 'serve']))
+        deadline = time.monotonic() + 30
+        while not Path(os.environ['FABRIC_HOST_SOCKET']).exists():
+            if stopping or children[0].poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError('Fabric host did not start')
+            time.sleep(0.1)
+        result = ctl(['start', '--agent', 'main', '--config', '-'], config)
+        write_private(HANDLE, {'platform': options['platform'], 'runtime_id': result['runtime_id']})
+        if options['platform'] == 'hermes':
+            secret = Path('/tmp/tali-hermes-webui-secret')
+            fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'w') as stream: stream.write(secrets.token_urlsafe(48))
+            port = int(options['dashboardPort']); upstream = 18791 if port == 18790 else 18790
+            args = ['/opt/fabric/bin/python', '-I', '/usr/local/lib/tali/hermes-webui-auth-proxy.py',
+                    '--listen-port', str(port), '--upstream-port', str(upstream), '--secret-file', str(secret),
+                    '--parent-pid', str(os.getpid())]
+            if options['dashboardOrigin'].startswith('https:'): args.append('--secure-cookie')
+            children.append(subprocess.Popen(args))
+        print('Fabric runtime ready', flush=True)
+        while not stopping:
+            if any(child.poll() is not None for child in children):
+                raise RuntimeError('A managed runtime process exited')
+            time.sleep(1)
+    finally:
+        HANDLE.unlink(missing_ok=True)
+        stop(None, None)
+        for child in reversed(children):
+            try: child.wait(timeout=30)
+            except subprocess.TimeoutExpired: child.kill(); child.wait()
+
+
+if __name__ == '__main__':
+    try:
+        if sys.argv[1] == 'serve':
+            serve(json.loads(base64.b64decode(sys.argv[2], validate=True)))
+        else:
+            os.environ['FABRIC_HOST_SOCKET'] = str(STATE / 'fabric.sock')
+            command(sys.argv[1])
+    except (ValueError, KeyError, IndexError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(f'TaskLattice Fabric runtime failed: {error}')

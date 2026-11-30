@@ -135,7 +135,7 @@ export function AgentFoundationStep({
         </div>
 
         <div className="space-y-2 border-t pt-5">
-          <Label htmlFor="instance-agent" required>Agent definition</Label>
+          <Label htmlFor="instance-agent" required>Harness</Label>
           <AgentSelect
             id="instance-agent"
             required
@@ -357,9 +357,9 @@ export function ToolboxStep({
       {nativeToolsOnly ? (
         <Card>
           <CardHeader>
-            <CardTitle>Native Pi tools</CardTitle>
+            <CardTitle>Native coding tools</CardTitle>
             <CardDescription>
-              Read and edit files, run commands, and resume conversations in the Instance workspace.
+              Read and edit files and run commands in the Instance workspace.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -530,11 +530,11 @@ function MemoryCapabilityRow({
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
                 {!supportsNative ? "Pi keeps its native sessions in this Instance workspace." : usesDurable
                   ? "Economy uses the Project's managed low-cost Memory defaults. A new Memory is prepared automatically unless you select an existing one."
-                  : "Native keeps files and sessions inside this Instance and does not enable Hindsight."}
+                  : agentPlatform === "hermes" ? "Native keeps Hermes memory inside this Instance and does not enable Hindsight." : "Native keeps text memory in workspace files. It does not restore console conversations after a restart."}
               </p>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
                 {!supportsNative ? "Resume a conversation from the terminal. Project Memory is not enabled for this Agent." : usesDurable
-                  ? "Durable Memory remains available after Instance deletion and can be attached to another supported Instance. Deep Agents Code and Pi automatically load the bundled Hindsight plugin and Skill."
+                  ? "Durable Memory remains available after Instance deletion and can be attached to another supported Instance. Coding Agents load the bundled Hindsight MCP tools and Skill."
                   : "Native Memory is deleted with the Instance and cannot be attached to a replacement Agent."}
               </p>
               {usesDurable ? (

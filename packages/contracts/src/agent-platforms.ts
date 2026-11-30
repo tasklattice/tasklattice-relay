@@ -1,4 +1,4 @@
-export const agentPlatformIds = ["hermes", "openclaw", "deepagents", "pi"] as const;
+export const agentPlatformIds = ["hermes", "openclaw", "pi", "codex", "claude"] as const;
 
 export type AgentPlatformId = (typeof agentPlatformIds)[number];
 
@@ -7,7 +7,7 @@ export interface AgentPlatformCapabilities {
   canDelegate: boolean;
   embeddedRunTelemetry: boolean;
   interactive: boolean;
-  memory: "native" | "native-hybrid" | "none";
+  memory: "native" | "none";
 }
 
 export interface AgentPlatformDefinition {
@@ -60,60 +60,33 @@ export const agentPlatforms = [
   {
     id: "openclaw",
     name: "OpenClaw",
-    description: "Gateway-based Agent with a plugin ecosystem and browser UI.",
+    description: "Gateway-based Agent with native Control Web UI and TUI through NeMo Fabric.",
     terminalLabel: "OpenClaw TUI",
     endpointLabel: "OpenClaw Web UI",
     interactionSurface: "web-ui",
     isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-openclaw-sandbox:dev",
     capabilities: {
       interactive: true,
-      canDelegate: true,
-      acceptsDelegation: false,
-      embeddedRunTelemetry: true,
-      memory: "native-hybrid",
-    },
-    catalog: {
-      id: "openclaw-generalist",
-      name: "OpenClaw Generalist",
-      description:
-        "A general-purpose interactive Agent for browser tasks, terminal work, and multi-step automation.",
-      category: "General",
-      tags: ["Automation", "Browser", "Coding"],
-      specializationId: "general-purpose",
-    },
-  },
-  {
-    id: "deepagents",
-    name: "Deep Agents Code",
-    description: "Terminal coding Agent built on the LangChain Deep Agents SDK.",
-    terminalLabel: "Deep Agents TUI",
-    endpointLabel: "No Web UI",
-    interactionSurface: "terminal",
-    isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-deepagents-sandbox:dev",
-    capabilities: {
-      interactive: true,
-      canDelegate: true,
+      canDelegate: false,
       acceptsDelegation: false,
       embeddedRunTelemetry: false,
       memory: "native",
     },
     catalog: {
-      id: "deepagents-code",
-      name: "Deep Agents Code",
-      description:
-        "A repository-native coding Supervisor powered by the LangChain Deep Agents SDK.",
-      category: "Developer Tools",
-      tags: ["Coding", "Repository", "Terminal"],
-      specializationId: "devops-engineer",
+      id: "openclaw-assistant",
+      name: "OpenClaw Assistant",
+      description: "A browser-native OpenClaw Agent with Control Web UI, TUI, and persistent workspace.",
+      category: "Assistants",
+      tags: ["Web UI", "Terminal", "Memory"],
+      specializationId: null,
     },
   },
   {
     id: "pi",
     name: "Pi",
-    description: "Extensible terminal coding Agent with native session recovery.",
-    terminalLabel: "Pi TUI",
+    description: "Terminal coding Agent running through the NeMo Fabric Pi SDK.",
+    terminalLabel: "Pi console",
     endpointLabel: "No Web UI",
     interactionSurface: "terminal",
     isDefault: false,
@@ -128,7 +101,57 @@ export const agentPlatforms = [
     catalog: {
       id: "pi-coding-agent",
       name: "Pi Coding Agent",
-      description: "A terminal coding Agent with persistent sessions and native file tools.",
+      description: "A terminal coding Agent with persistent workspace files.",
+      category: "Developer Tools",
+      tags: ["Coding", "Repository", "Terminal"],
+      specializationId: null,
+    },
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    description: "Coding Agent with a shared Fabric console and persistent workspace files.",
+    terminalLabel: "Codex console",
+    endpointLabel: "No Web UI",
+    interactionSurface: "terminal",
+    isDefault: false,
+    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:dev",
+    capabilities: {
+      interactive: true,
+      canDelegate: false,
+      acceptsDelegation: false,
+      embeddedRunTelemetry: false,
+      memory: "native",
+    },
+    catalog: {
+      id: "codex-coding-agent",
+      name: "Codex Coding Agent",
+      description: "A coding Agent with a persistent workspace and model routing managed by Relay.",
+      category: "Developer Tools",
+      tags: ["Coding", "Repository", "Terminal"],
+      specializationId: null,
+    },
+  },
+  {
+    id: "claude",
+    name: "Claude Code",
+    description: "Coding Agent powered by Claude Code through the NeMo Fabric Claude adapter.",
+    terminalLabel: "Claude Code TUI",
+    endpointLabel: "No Web UI",
+    interactionSurface: "terminal",
+    isDefault: false,
+    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-claude-sandbox:dev",
+    capabilities: {
+      interactive: true,
+      canDelegate: false,
+      acceptsDelegation: false,
+      embeddedRunTelemetry: false,
+      memory: "native",
+    },
+    catalog: {
+      id: "claude-coding-agent",
+      name: "Claude Code Agent",
+      description: "A Claude Code Agent with a persistent workspace and model routing managed by Relay.",
       category: "Developer Tools",
       tags: ["Coding", "Repository", "Terminal"],
       specializationId: null,
