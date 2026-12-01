@@ -109,7 +109,7 @@ test("a separate image source keeps the Worker identity in the installation name
   assert.match(toml, /imageSourceNamespace = "shared-images"/);
   assert.match(toml, /imageRegistryHost = "registry.apps.example"/);
   assert.match(toml, /imagePullReadyTimeoutMs = 120000/);
-  assert.match(toml, /sandboxImages = \[.*tali-agent-hermes.*tali-agent-pi/);
+  assert.match(toml, /sandboxImages = \[.*tali-agent-hermes.*tali-agent-codex/);
 });
 test("invalid source namespaces fail at render time", () => {
   assert.throws(() => render(["openshift.enabled=true", "openshift.imageSourceNamespace=invalid/name"]), /valid namespace/);
@@ -147,9 +147,8 @@ function runtimeConfiguration(resources) {
 
 function assertSharedRuntime(resources, prefix, original) {
   const config = runtimeConfiguration(resources);
-  assert.equal(Object.keys(config.images).length, 12);
+  assert.equal(Object.keys(config.images).length, 11);
   assert.ok(config.images.openclaw);
-  assert.ok(config.images.pi);
   assert.ok(config.images.codex);
   assert.ok(config.images.claude);
   for (const [component, image] of Object.entries(config.images)) {
@@ -350,9 +349,8 @@ test("OCP import plan follows rendered tags/digests without exporting configurat
   const source = asYaml(render(settings));
   const target = asYaml(render([...settings, "openshift.enabled=true", "openshift.runtimeImages.enabled=true"]));
   const plan = imagePlan(source, target);
-  assert.equal(plan.images.length, 12);
+  assert.equal(plan.images.length, 11);
   assert(plan.images.some(i => i.roles.includes("openclaw")));
-  assert(plan.images.some(i => i.roles.includes("pi")));
   assert(plan.images.some(i => i.roles.includes("codex")));
   assert(plan.images.some(i => i.roles.includes("claude")));
   assert(plan.images.some(i => i.roles.includes("demo") && i.stream === "demo-test"));

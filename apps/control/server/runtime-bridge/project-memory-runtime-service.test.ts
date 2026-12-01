@@ -18,7 +18,7 @@ const databases: PrismaClient[] = [];
 const OUTBOX_SECRET = "runtime-memory-outbox-secret-with-32-characters";
 
 async function fixture(
-  runtimeType: "hermes" | "pi" = "hermes",
+  runtimeType: "hermes" | "codex" = "hermes",
   embeddingReady = true,
 ) {
   const database = createTestPrisma();
@@ -90,8 +90,8 @@ afterEach(async () => {
 describe("ProjectMemoryRuntimeService", () => {
   it.each([
     ["hermes", "hermes"],
-    ["pi", "hermes"],
-    ["hermes", "pi"],
+    ["codex", "hermes"],
+    ["hermes", "codex"],
   ] as const)(
     "continues one provider Bank from %s to %s after Instance replacement",
     async (firstRuntime, replacementRuntime) => {

@@ -94,11 +94,11 @@ export function createTestPrisma(): PrismaClient {
   memory.public.none(partialIndexes.join("\n"));
   memory.public.none(workCostMigration);
   memory.public.none(fabricRuntimeMigration.split("-- Runtime source constraints")[1]!.replace("COMMIT;", ""));
-  memory.public.none(codexHarnessMigration.split("-- Runtime source constraints")[1]!);
-  memory.public.none(claudeHarnessMigration.split("-- Runtime source constraints")[1]!);
-  memory.public.none(openclawHarnessMigration.split("-- Runtime source constraints")[1]!);
   // pg-mem supports ADD VALUE but not its PostgreSQL idempotency clause.
   memory.public.none(codingMemoryMigration.replaceAll(" IF NOT EXISTS", ""));
+  memory.public.none(codexHarnessMigration);
+  memory.public.none(claudeHarnessMigration);
+  memory.public.none(openclawHarnessMigration);
   memory.public.none("UPDATE tasklattice.projects SET name = 'admin' WHERE id = 'individual';");
   for (const [sortOrder, skill] of developmentResourceCatalog.skills.entries()) {
     const payload = JSON.stringify(skill).replaceAll("'", "''");

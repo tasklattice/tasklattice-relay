@@ -39,7 +39,7 @@ describe("Durable Memory selection for Agent creation", () => {
     expect(createInstanceSchema.safeParse({ ...draft, mcpServerIds: ["external-mcp"] }).success).toBe(false);
     expect(createInstanceSchema.safeParse({ ...draft, knowledgeSourceIds: ["project-vector-db"] }).success).toBe(false);
   });
-  it.each(["hermes", "pi", "codex"] as const)(
+  it.each(["hermes", "codex", "claude"] as const)(
     "creates %s with Native Memory independently of embedding readiness",
     (platform) => {
       for (const available of [false, true]) {
@@ -55,12 +55,11 @@ describe("Durable Memory selection for Agent creation", () => {
     expect(instanceMemoryInput("hermes", true, "memory-a"))
       .toEqual({ durableMemoryId: "memory-a" });
     expect(instanceMemoryInput("hermes", true, "")).toEqual({});
-    expect(instanceMemoryInput("pi", true, "memory-a")).toEqual({ durableMemoryId: "memory-a" });
+    expect(instanceMemoryInput("codex", true, "memory-a")).toEqual({ durableMemoryId: "memory-a" });
   });
-  it("supports all three native Memory integrations", () => {
+  it("supports native Memory integrations", () => {
     expect(supportsDurableMemoryPlatform("hermes")).toBe(true);
     expect(supportsDurableMemoryPlatform("codex")).toBe(true);
-    expect(supportsDurableMemoryPlatform("pi")).toBe(true);
   });
 
   it("uses Native text Memory as the fallback only for supported runtimes", () => {

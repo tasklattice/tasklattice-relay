@@ -118,7 +118,7 @@ describe("ProjectVectorDatabaseRuntimeService", () => {
     })).rejects.toThrow("not found or is unavailable");
 
     const nonHermes = service({
-      agent: { ...coordinator, agentPlatform: "pi" },
+      agent: { ...coordinator, agentPlatform: "codex" },
     });
     await expect(nonHermes.runtime.list(coordinator.id)).rejects.toThrow(
       "available to Hermes Instances only",
@@ -144,7 +144,7 @@ describe("ProjectVectorDatabaseRuntimeService", () => {
   it("still validates the coordinator without an embedding model", async () => {
     const { runtime } = service({
       embeddingReady: false,
-      agent: { ...coordinator, agentPlatform: "pi" },
+      agent: { ...coordinator, agentPlatform: "codex" },
     });
     await expect(runtime.list(coordinator.id)).rejects.toThrow(
       "available to Hermes Instances only",

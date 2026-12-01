@@ -190,7 +190,7 @@ describe("PlatformSettingsService", () => {
 
   it("rejects quota configuration at the Platform scope", () => {
     const result = updatePlatformSettingsSchema.safeParse({
-      runtimeImages: { hermes: null, pi: null },
+      runtimeImages: { hermes: null, codex: null },
       sandbox: { cpu: null, memory: null },
       runtimePolicy: { namespaceDeletionTimeoutSeconds: 120 },
       enabledProviderKinds: providerKinds,
@@ -211,7 +211,6 @@ describe("PlatformSettingsService", () => {
       runtimeImages: {
         hermes: "registry.example/hermes:release",
         openclaw: "registry.example/openclaw:release",
-        pi: "registry.example/pi:release",
         codex: "registry.example/codex:release",
         claude: "registry.example/claude:release",
       },
@@ -231,11 +230,10 @@ describe("PlatformSettingsService", () => {
       },
     });
     expect(initial).toMatchObject({
-      runtimeImages: { hermes: null, pi: null },
+      runtimeImages: { hermes: null, codex: null },
       effectiveRuntimeImages: {
         hermes: "registry.example/hermes:release",
         openclaw: "registry.example/openclaw:release",
-        pi: "registry.example/pi:release",
         codex: "registry.example/codex:release",
         claude: "registry.example/claude:release",
       },
@@ -271,7 +269,6 @@ describe("PlatformSettingsService", () => {
       runtimeImages: {
         hermes: "registry.example/hermes@sha256:abc123",
         openclaw: null,
-        pi: null,
         codex: null,
         claude: null,
       },
@@ -284,7 +281,6 @@ describe("PlatformSettingsService", () => {
       runtimeImages: {
         hermes: "registry.example/hermes:release",
         openclaw: "registry.example/openclaw:release",
-        pi: "registry.example/pi:release",
         codex: "registry.example/codex:release",
         claude: "registry.example/claude:release",
       },
@@ -302,7 +298,6 @@ describe("PlatformSettingsService", () => {
       effectiveRuntimeImages: {
         hermes: "registry.example/hermes@sha256:abc123",
         openclaw: "registry.example/openclaw:release",
-        pi: "registry.example/pi:release",
         codex: "registry.example/codex:release",
         claude: "registry.example/claude:release",
       },
@@ -322,7 +317,6 @@ describe("PlatformSettingsService", () => {
       runtimeImages: {
         hermes: "registry.example/hermes@sha256:abc123",
         openclaw: null,
-        pi: null,
         codex: null,
         claude: null,
       },

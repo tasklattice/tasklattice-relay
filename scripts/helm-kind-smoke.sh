@@ -50,7 +50,6 @@ helm_values=(
   --set-string "images.exampleMcp.tag=$image_tag" \
   --set-string "images.exampleMcp.pullPolicy=$first_party_image_pull_policy" \
   --set-string "images.hermesSandbox.tag=$image_tag" \
-  --set-string "images.piSandbox.tag=$image_tag" \
   --set-string "images.codexSandbox.tag=$image_tag" \
   --set-string "images.claudeSandbox.tag=$image_tag" \
   --set-string "images.openclawSandbox.tag=$image_tag" \

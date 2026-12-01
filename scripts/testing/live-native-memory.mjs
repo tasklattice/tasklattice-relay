@@ -97,8 +97,8 @@ try {
   k("wait", "pod/native-model", "pod/native-runner", "--for=condition=Ready", "--timeout=120s");
   const policy = parse(readFileSync("apps/control/server/runtime-policies/runtime-policy-catalog.yaml", "utf8")).basePolicy;
   const endpoint = `http://native-model.${namespace}.svc.cluster.local:8080`;
-  for (const platform of (process.env.TALI_NATIVE_PLATFORMS ?? "hermes pi codex").split(/\s+/)) {
-    assert(["hermes", "pi", "codex"].includes(platform));
+  for (const platform of (process.env.TALI_NATIVE_PLATFORMS ?? "hermes codex").split(/\s+/)) {
+    assert(["hermes", "codex"].includes(platform));
     const name = `native-${platform}`;
     console.log(`[native-memory] Creating ${platform} with no embedding model or external memory`);
     request("/v1/sandboxes", "POST", {

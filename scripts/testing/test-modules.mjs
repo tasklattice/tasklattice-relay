@@ -406,14 +406,14 @@ export const testModules = [
   {
     id: "runtime",
     block: "data-plane",
-    label: "Data / Hermes and Pi runtimes",
+    label: "Data / Fabric Agent runtimes",
     sourcePatterns: [
       "apps/runner/src/agent-platform.ts",
       "apps/runner/src/index.ts",
+      "apps/runner/src/local-runner.ts",
       "apps/runner/src/runner-config*",
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
-      "apps/runner/src/pi-runtime*",
       "infra/docker/agents/Dockerfile.*",
       "scripts/build-nemoclaw-sandbox.sh",
       "scripts/fabric-runtime.py",
@@ -433,7 +433,6 @@ export const testModules = [
       "apps/runner/src/nemoclaw*.test.ts",
       "apps/runner/src/runner-config.test.ts",
       "apps/runner/src/sandbox-state.test.ts",
-      "apps/runner/src/pi-runtime.test.ts",
     ],
   },
   {

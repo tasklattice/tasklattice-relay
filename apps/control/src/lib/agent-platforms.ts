@@ -7,7 +7,6 @@ import {
 export const agentPlatformBrandAssets: Record<AgentPlatformId, string> = {
   hermes: "/assets/brands/hermesagent-lobehub.webp",
   openclaw: "/assets/brands/openclaw-lobehub.webp",
-  pi: "/assets/brands/pi-logo-on-dark.svg",
   codex: "/assets/brands/codex-lobehub.webp",
   claude: "/assets/brands/claudecode-lobehub.webp",
 };

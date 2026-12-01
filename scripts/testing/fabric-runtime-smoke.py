@@ -20,7 +20,7 @@ a2a_step = 0
 bridge_calls = []
 tool_requested = False
 memory_tool_calls = []
-assert platform in ('hermes', 'openclaw', 'pi', 'codex', 'claude')
+assert platform in ('hermes', 'openclaw', 'codex', 'claude')
 requests = []
 
 def select_coding_memory_tool(tools):
@@ -164,7 +164,7 @@ class Model(BaseHTTPRequestHandler):
             a2a_step += 1
             delta = {'role': 'assistant', 'content': None, 'tool_calls': [{'index': 0, 'id': f'a2a-fixture-{a2a_step}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(arguments)}}]}
             finish_reason = 'tool_calls'
-        if durable and platform in ('pi', 'openclaw') and not tool_requested and body.get('tools'):
+        if durable and platform == 'openclaw' and not tool_requested and body.get('tools'):
             tools = [t['function']['name'] for t in body.get('tools', []) if t.get('type') == 'function']
             selected = next((name for name in tools if name.endswith('hindsight_reflect')), None)
             if selected:
@@ -172,8 +172,6 @@ class Model(BaseHTTPRequestHandler):
                 delta = {'role': 'assistant', 'content': None, 'tool_calls': [{'index': 0, 'id': 'fixture-tool', 'type': 'function',
                     'function': {'name': selected, 'arguments': json.dumps({'query': 'Recall project context'})}}]}
                 finish_reason = 'tool_calls'
-            elif platform == 'pi':
-                raise AssertionError(f'Hindsight MCP tools were not exposed: {tools}')
         self.send_response(200)
         if body.get('stream'):
             self.send_header('Content-Type', 'text/event-stream'); self.end_headers()

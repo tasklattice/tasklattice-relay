@@ -41,7 +41,6 @@ describe("NemoClaw Agent Configs image build", () => {
   it.each([
     ["hermes", "hermes"],
     ["openclaw", "openclaw"],
-    ["pi", "pi"],
     ["codex", "codex"],
     ["claude", "generic"],
   ])("builds %s's installed catalog, labeled runtime and Relay wrapper", async (platform, stage) => {

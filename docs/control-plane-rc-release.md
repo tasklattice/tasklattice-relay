@@ -17,12 +17,10 @@ git push origin v0.2.8-rc.2
 
 RC1 builds all seven first-party images for amd64 and arm64:
 
-- tali-control (Control, Worker, runtime bridge)
-- tali-openshell-runner
+- tali-control (Control, Worker, runtime bridge, embedded OpenShell runner)
 - tali-expert-agent-runtime
 - demo-test
 - tali-agent-hermes
-- tali-agent-pi
 - tali-agent-codex
 - tali-agent-claude
 - tali-agent-openclaw

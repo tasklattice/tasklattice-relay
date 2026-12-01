@@ -116,7 +116,7 @@ function bindingView(binding: MemoryBinding): MemoryBindingView {
   return {
     id: binding.id,
     instanceId: binding.instanceId,
-    runtimeType: binding.runtimeType,
+    runtimeType: binding.runtimeType as MemoryRuntimeType,
     status: binding.status,
     attachedAt: binding.attachedAt?.toISOString() ?? null,
     detachedAt: binding.detachedAt?.toISOString() ?? null,

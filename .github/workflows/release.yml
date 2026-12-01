@@ -222,12 +222,6 @@ jobs:
           - agent: hermes
             architecture: arm64
             runner: ubuntu-24.04-arm
-          - agent: pi
-            architecture: amd64
-            runner: ubuntu-24.04
-          - agent: pi
-            architecture: arm64
-            runner: ubuntu-24.04-arm
           - agent: codex
             architecture: amd64
             runner: ubuntu-24.04
@@ -266,9 +260,6 @@ jobs:
           if [[ "${NEMOCLAW_AGENT_PLATFORM}" == "hermes" ]]; then
             image="${registry}/tali-agent-hermes"
             export NEMOCLAW_HERMES_IMAGE="${image}:${version}-${{ matrix.architecture }}"
-          elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "pi" ]]; then
-            image="${registry}/tali-agent-pi"
-            export NEMOCLAW_PI_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "codex" ]]; then
             image="${registry}/tali-agent-codex"
             export NEMOCLAW_CODEX_IMAGE="${image}:${version}-${{ matrix.architecture }}"
@@ -297,7 +288,6 @@ jobs:
       matrix:
         image:
           - tali-agent-hermes
-          - tali-agent-pi
           - tali-agent-codex
           - tali-agent-claude
           - tali-agent-openclaw
@@ -364,7 +354,6 @@ jobs:
             "${registry}/tali-expert-agent-runtime:${version}"
             "${registry}/demo-test:${version}"
             "${registry}/tali-agent-hermes:${version}"
-            "${registry}/tali-agent-pi:${version}"
             "${registry}/tali-agent-codex:${version}"
             "${registry}/tali-agent-claude:${version}"
             "${registry}/tali-agent-openclaw:${version}"

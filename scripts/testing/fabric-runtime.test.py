@@ -48,17 +48,8 @@ class FabricConfigurationTests(unittest.TestCase):
             self.assertNotIn('hindsight', json.dumps(config))
             self.assertNotIn('tali-durable-memory', json.dumps(config))
 
-    def test_pi_has_explicit_gateway_metadata_and_no_false_session_persistence_claim(self):
-        config = runtime.configuration({**self.options, 'platform': 'pi'}, 'Instructions', self.environment)
-        model = config['models']['default']
-        self.assertEqual(model['api'], 'openai-completions')
-        self.assertGreater(model['context_window'], model['max_tokens'])
-        self.assertEqual(set(model['cost']), {'input', 'output', 'cacheRead', 'cacheWrite'})
-        self.assertNotIn('keep_state', config['runtime'])
-        self.assertNotIn('extensions', config['harness']['settings'])
-
     def test_rejects_retired_platforms_and_unbound_credentials(self):
-        for changes in ({'platform': 'deepagents'}, {'platform': 'dcode'}, {'endpoint': 'https://key:secret@host/v1'},
+        for changes in ({'platform': 'pi'}, {'platform': 'deepagents'}, {'platform': 'dcode'}, {'endpoint': 'https://key:secret@host/v1'},
                         {'bridgeUrl': 'http://outside.example.com'}, {'instanceId': '../other'}, {'dashboardPort': '22'}):
             with self.assertRaises(ValueError):
                 runtime.configuration({**self.options, **changes}, 'Instructions', self.environment)

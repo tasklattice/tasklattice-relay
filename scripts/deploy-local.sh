@@ -127,7 +127,6 @@ images=(
   "$(node scripts/prepare-litellm-local.mjs --print)"
   "$image_registry/demo-test:$image_tag"
   "$image_registry/tali-agent-hermes:$image_tag"
-  "$image_registry/tali-agent-pi:$image_tag"
   "$image_registry/tali-agent-codex:$image_tag"
   "$image_registry/tali-agent-claude:$image_tag"
   "$image_registry/tali-agent-openclaw:$image_tag"

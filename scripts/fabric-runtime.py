@@ -21,7 +21,7 @@ ROOT = Path('/sandbox')
 STATE = ROOT / '.tali'
 HANDLE = STATE / 'runtime.json'
 ARTIFACTS = ROOT / 'artifacts'
-PLATFORMS = ('hermes', 'pi', 'codex', 'claude', 'openclaw')
+PLATFORMS = ('hermes', 'codex', 'claude', 'openclaw')
 REFERENCE = re.compile(r'openshell:resolve:env:(?:v[0-9]{1,20}|s[a-f0-9]{64})_(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|TALI_PROJECT_RUNTIME_BRIDGE_TOKEN)')
 
 
@@ -207,13 +207,6 @@ def configuration(options, instructions, environment):
             paths.append('/usr/local/lib/tali/hermes-hindsight')
             # Exclusive providers activate through memory.provider, not plugins.enabled.
         settings['plugins'] = {'external': {'paths': paths, 'entries': entries}}
-    elif platform == 'pi':
-        # Fabric's Pi SDK does not consult ambient Pi files or native sessions.
-        route_url = urlsplit(route)
-        if route_url.scheme == 'http':
-            settings['insecure_http_model_hosts'] = [route_url.hostname]
-        model_config.update(api='openai-completions', context_window=64000, max_tokens=8192,
-                            input=['text'], cost={'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0})
     elif platform == 'codex':
         # A custom provider keeps the opaque credential bound to Relay's endpoint.
         model_config['provider'] = 'tali'

@@ -220,7 +220,7 @@ test("gives every production source an explicit module owner", () => {
   ]
     .map((path) => relative(root, path).replaceAll("\\", "/"))
     .filter((path) => /\.(?:mjs|py|ts|tsx)$/.test(path))
-    .filter((path) => !/(?:^|\/)(?:\.output|node_modules)(?:\/|$)/.test(path))
+    .filter((path) => !/(?:^|\/)(?:\.output|dist|node_modules)(?:\/|$)/.test(path))
     .filter((path) => !/\.test\.(?:mjs|ts|tsx)$/.test(path))
     .filter((path) => !/(?:^|\/)test_.*\.py$/.test(path))
     .filter((path) => !isGlobalTestInfrastructurePath(path));

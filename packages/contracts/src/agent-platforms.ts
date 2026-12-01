@@ -1,4 +1,4 @@
-export const agentPlatformIds = ["hermes", "openclaw", "pi", "codex", "claude"] as const;
+export const agentPlatformIds = ["hermes", "openclaw", "codex", "claude"] as const;
 
 export type AgentPlatformId = (typeof agentPlatformIds)[number];
 
@@ -79,31 +79,6 @@ export const agentPlatforms = [
       description: "A browser-native OpenClaw Agent with Control Web UI, TUI, and persistent workspace.",
       category: "Assistants",
       tags: ["Web UI", "Terminal", "Memory"],
-      specializationId: null,
-    },
-  },
-  {
-    id: "pi",
-    name: "Pi",
-    description: "Terminal coding Agent running through the NeMo Fabric Pi SDK.",
-    terminalLabel: "Pi console",
-    endpointLabel: "No Web UI",
-    interactionSurface: "terminal",
-    isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-agent-pi:dev",
-    capabilities: {
-      interactive: true,
-      canDelegate: false,
-      acceptsDelegation: false,
-      embeddedRunTelemetry: false,
-      memory: "native",
-    },
-    catalog: {
-      id: "pi-coding-agent",
-      name: "Pi Coding Agent",
-      description: "A terminal coding Agent with persistent workspace files.",
-      category: "Developer Tools",
-      tags: ["Coding", "Repository", "Terminal"],
       specializationId: null,
     },
   },

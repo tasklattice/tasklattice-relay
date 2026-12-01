@@ -13,7 +13,6 @@ export const releaseImages = {
   expertAgentRuntime: { image: "tali-expert-agent-runtime", target: "expert-agent-runtime" },
   exampleMcp: { image: "demo-test", target: "demo-test" },
   hermesSandbox: { image: "tali-agent-hermes", agent: "hermes" },
-  piSandbox: { image: "tali-agent-pi", agent: "pi" },
   codexSandbox: { image: "tali-agent-codex", agent: "codex" },
   claudeSandbox: { image: "tali-agent-claude", agent: "claude" },
   openclawSandbox: { image: "tali-agent-openclaw", agent: "openclaw" },

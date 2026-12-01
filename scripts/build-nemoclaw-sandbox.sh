@@ -15,12 +15,6 @@ case "$AGENT_PLATFORM" in
     readonly FABRIC_EXTRA=hermes-agent
     readonly FABRIC_STAGE=hermes
     ;;
-  pi)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_PI_IMAGE:-ghcr.io/tasklattice/tali-agent-pi:dev}"
-    readonly FABRIC_ADAPTER=""
-    readonly FABRIC_EXTRA=""
-    readonly FABRIC_STAGE=pi
-    ;;
   codex)
     readonly NEMOCLAW_IMAGE="${NEMOCLAW_CODEX_IMAGE:-ghcr.io/tasklattice/tali-agent-codex:dev}"
     readonly FABRIC_ADAPTER=codex

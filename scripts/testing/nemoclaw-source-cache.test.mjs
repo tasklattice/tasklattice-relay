@@ -29,9 +29,9 @@ test('a cached release works offline and platform patches do not contaminate it'
   const entry = await prepare('hermes');
   await writeFile(join(root, 'hermes', 'Dockerfile'), 'patched\n');
   await rename(repository, `${repository}-offline`);
-  assert.equal(await prepare('pi'), entry);
-  assert.equal(await readFile(join(root, 'pi', 'Dockerfile'), 'utf8'), 'FROM scratch\n');
-  assert.equal(await readlink(join(root, 'pi', 'dockerfile-link')), 'Dockerfile');
+  assert.equal(await prepare('codex'), entry);
+  assert.equal(await readFile(join(root, 'codex', 'Dockerfile'), 'utf8'), 'FROM scratch\n');
+  assert.equal(await readlink(join(root, 'codex', 'dockerfile-link')), 'Dockerfile');
 });
 
 test('failed downloads are not published and a later retry succeeds', async (t) => {
@@ -46,10 +46,10 @@ test('failed downloads are not published and a later retry succeeds', async (t) 
 
 test('concurrent builders publish one complete cache entry', async (t) => {
   const { root, cacheRoot, prepare } = await fixture(t);
-  const entries = await Promise.all([prepare('hermes'), prepare('pi')]);
+  const entries = await Promise.all([prepare('hermes'), prepare('codex')]);
   assert.equal(entries[0], entries[1]);
   assert.equal((await readdir(cacheRoot)).length, 1);
-  for (const platform of ['hermes', 'pi']) {
+  for (const platform of ['hermes', 'codex']) {
     assert.equal(await readFile(join(root, platform, 'Dockerfile'), 'utf8'), 'FROM scratch\n');
   }
 });

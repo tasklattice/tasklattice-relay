@@ -17,8 +17,6 @@ images:
     pullPolicy: IfNotPresent
   hermesSandbox:
     tag: dev
-  piSandbox:
-    tag: dev
   codexSandbox:
     tag: dev
   claudeSandbox:

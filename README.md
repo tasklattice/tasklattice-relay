@@ -5,8 +5,8 @@ Agents. It manages model Providers and routing, Instance-bound access and
 runtime policies, Agent resources, durable memory, and observability around
 OpenShell sandboxes. OpenShell is the fixed sandbox security boundary; Agents
 run inside sandboxes through unified **Fabric adapters**, with **Hermes** as the
-default Supervisor implementation alongside **OpenClaw**, **Claude Code**,
-**Codex**, and **Pi**.
+default Supervisor implementation alongside **OpenClaw**, **Claude Code**, and
+**Codex**.
 
 TaskLattice is the open-source project name; Relay is this module. User-facing
 copy uses **TaskLattice Relay**, while code, package scopes, environment
@@ -59,7 +59,7 @@ Browser (TanStack Start + shadcn/ui + xterm.js)
 |    - os-supervisor-<uuid> Pod  (OpenShell policy, egress audit, & tunnels)  |
 |    - Sandbox Pod (`tali-agent-*`) + Workspace PVC (`/sandbox`)              |
 |        `-> fabric-runtime.py -> fabric-agent-ctl -> Fabric Adapter          |
-|            (Hermes / OpenClaw / Claude Code / Codex / Pi)                   |
+|            (Hermes / OpenClaw / Claude Code / Codex)                        |
 +-----------------------------------------------------------------------------+
 ```
 
@@ -89,10 +89,10 @@ Each Agent Instance runs across three decoupled layers:
   per-Instance virtual keys, spend attribution, and cost views.
 - Direct, many-to-many Instance bindings to reusable Access Policies, with
   independently selected OpenShell Runtime Policies and live egress audit logs.
-- Five first-party Fabric Agent runtimes: **Hermes** and **OpenClaw** with
-  browser Web UI and terminal access, plus **Claude Code**, **Codex**, and
-  **Pi** with multi-tab xterm.js TUI consoles, headless invocation, and
-  persistent workspace files.
+- Four first-party Fabric Agent runtimes: **Hermes** and **OpenClaw** with
+  browser Web UI and terminal access, plus **Claude Code** and **Codex** with
+  multi-tab xterm.js TUI consoles, headless invocation, and persistent
+  workspace files.
 - Project Durable Memory powered by Hindsight alongside Instance-native memory.
 - Agent Garden registration and Agent-to-Agent (A2A) connections, plus Skills,
   MCP Servers, and built-in or externally managed Vector Databases.
@@ -104,7 +104,7 @@ Each Agent Instance runs across three decoupled layers:
 The default installation target is the
 [latest published GitHub Release](https://github.com/tasklattice/tasklattice-relay/releases/latest).
 Set `VERSION` to that Release version without its leading `v`. The Chart and
-all eight first-party images then use that versioned tag; TaskLattice Relay does
+all seven first-party images then use that versioned tag; TaskLattice Relay does
 not deploy the floating `latest` image tag.
 
 Download the self-contained Chart attached to the Release:
@@ -177,7 +177,7 @@ also check `deployment/agent-sandbox-controller`.
 
 ## Images and versions
 
-TaskLattice Relay publishes eight first-party images. A packaged Release Chart sets
+TaskLattice Relay publishes seven first-party images. A packaged Release Chart sets
 its `appVersion` to the Release version, and every empty first-party image tag
 resolves to that exact value.
 
@@ -190,7 +190,6 @@ resolves to that exact value.
 | OpenClaw agent            | `ghcr.io/tasklattice/tali-agent-openclaw:<release>`             | OpenClaw Fabric sandbox (Web UI + TUI)             |
 | Claude Code agent         | `ghcr.io/tasklattice/tali-agent-claude:<release>`               | Claude Code Fabric console sandbox                 |
 | Codex agent               | `ghcr.io/tasklattice/tali-agent-codex:<release>`                | Codex Fabric console sandbox                       |
-| Pi agent                  | `ghcr.io/tasklattice/tali-agent-pi:<release>`                   | Pi Fabric console sandbox                          |
 | LiteLLM                   | `ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1`              | Model gateway, virtual keys, and spend attribution; published by [tasklattice-litellm-guard](https://github.com/tasklattice/tasklattice-litellm-guard) at a pinned tag |
 | PostgreSQL + pgvector     | `pgvector/pgvector:0.8.6-pg17`                                  | Control data, LiteLLM data, memory, and knowledge vectors |
 | Docling Serve             | `ghcr.io/docling-project/docling-serve-cpu:v1.29.0`             | Layout-aware parsing, table extraction, and OCR    |

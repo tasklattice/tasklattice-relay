@@ -28,7 +28,7 @@ function inventory(yaml) {
     supervisor: `${g.supervisorImageRepository}:${g.supervisorImageTag}`,
     sandbox: g.sandboxImage,
     sandboxRuntime: g.sandboxRuntimeImage,
-    hermes: platforms.hermes, openclaw: platforms.openclaw, pi: platforms.pi, codex: platforms.codex, claude: platforms.claude,
+    hermes: platforms.hermes, openclaw: platforms.openclaw, codex: platforms.codex, claude: platforms.claude,
     bridge: worker.project_runtime_bridge.image, expert: worker.expert_agent_runtime.image,
     demo: parseToml(control.fields['control.toml']).demo_agents.image,
   } };

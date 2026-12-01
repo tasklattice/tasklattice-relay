@@ -63,9 +63,6 @@ images:
   hermesSandbox:
     repository: tali-agent-hermes
     tag: ""
-  piSandbox:
-    repository: tali-agent-pi
-    tag: ""
   codexSandbox:
     repository: tali-agent-codex
     tag: ""

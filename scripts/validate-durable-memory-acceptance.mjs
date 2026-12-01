@@ -85,11 +85,10 @@ run(
   join(root, "apps/control"),
 );
 run(
-  "Hermes and Pi runtime integration",
+  "Hermes and Codex runtime integration",
   join(root, "node_modules/.bin/vitest"),
   [
     "run",
-    "src/pi-runtime.test.ts",
     "src/nemoclaw.test.ts",
   ],
   join(root, "apps/runner"),

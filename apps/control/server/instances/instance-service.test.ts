@@ -332,7 +332,7 @@ describe("Instance Access Policy lifecycle", () => {
     }, "local-admin")).rejects.toThrow("not enabled for this Project");
   });
 
-  it.each(["hermes", "pi"] as const)(
+  it.each(["hermes", "codex"] as const)(
     "falls back to Native text Memory for %s when the Project has no embedding model",
     async (agentPlatform) => {
       const setup = await configuredService({
@@ -356,7 +356,7 @@ describe("Instance Access Policy lifecycle", () => {
     },
   );
 
-  it.each(["hermes", "pi"] as const)(
+  it.each(["hermes", "codex"] as const)(
     "honors explicit Native Memory for %s even when embedding models are available",
     async (agentPlatform) => {
       const setup = await configuredService();
@@ -374,7 +374,7 @@ describe("Instance Access Policy lifecycle", () => {
     },
   );
 
-  it.each(["pi"] as const)("binds %s to durable Hindsight and its bundled Skill", async agentPlatform => {
+  it.each(["codex"] as const)("binds %s to durable Hindsight and its bundled Skill", async agentPlatform => {
     const setup = await configuredService();
     const agent = await createConfiguredInstance(setup, { agentPlatform, knowledgeSourceIds: [], skillIds: [], mcpServerIds: [] });
     expect(agent.durableMemoryId).toBeTruthy();

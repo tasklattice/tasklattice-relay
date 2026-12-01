@@ -1,7 +1,7 @@
 import { getAgentPlatformDefinition, type AgentPlatformId, type MemoryResourceView } from "@tali/contracts";
 
 export function supportsDurableMemoryPlatform(agentPlatform: AgentPlatformId): boolean {
-  return ["hermes", "openclaw", "pi", "codex", "claude"].includes(agentPlatform);
+  return ["hermes", "openclaw", "codex", "claude"].includes(agentPlatform);
 }
 
 export const nativeMemorySelection = "native";

@@ -6,11 +6,9 @@ TaskLattice Relay publishes **seven first-party images**:
 
 | Image | Build entry point | Purpose | Published architectures |
 | --- | --- | --- | --- |
-| `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, and PostgreSQL control data | amd64, arm64 |
-| `tali-openshell-runner` | `infra/docker/Dockerfile`, target `runner` | Invokes OpenShell to create, observe, connect to, and destroy Sandboxes | amd64, arm64 |
+| `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime | amd64, arm64 |
 | `demo-test` | `infra/docker/Dockerfile`, target `demo-test` | Multi-mode MCP and managed A2A example runtime | amd64, arm64 |
 | `tali-agent-hermes` | The same script (`hermes`) + `infra/docker/agents/Dockerfile.hermes` | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
-| `tali-agent-pi` | The same script (`pi`) + `infra/docker/agents/Dockerfile.pi` | Pi Fabric console | amd64, arm64 |
 | `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.codex` | Codex Fabric console | amd64, arm64 |
 | `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.claude` | Claude Code Fabric console | amd64, arm64 |
 | `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.openclaw` | OpenClaw Fabric Web UI & TUI | amd64, arm64 |

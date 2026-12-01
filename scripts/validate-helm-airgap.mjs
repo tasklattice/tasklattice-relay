@@ -221,7 +221,6 @@ for (const [name, value] of [
 
 for (const sandboxImage of [
   "registry.airgap.example.com/tali/tali-agent-hermes:",
-  "registry.airgap.example.com/tali/tali-agent-pi:",
   "registry.airgap.example.com/tali/tali-agent-codex:",
   "registry.airgap.example.com/tali/tali-agent-claude:",
   "registry.airgap.example.com/tali/tali-agent-openclaw:",

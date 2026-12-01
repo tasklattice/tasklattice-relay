@@ -64,7 +64,7 @@ export function terminalResize(cols, rows) {
 
 export function inferenceTuiReady(output, agentPlatform) {
   if (agentPlatform === "hermes") return hermesTuiReady(output);
-  return agentPlatform === "pi" && /Pi > /i.test(stripAnsi(output));
+  return false;
 }
 
 export async function eventually(operation, {

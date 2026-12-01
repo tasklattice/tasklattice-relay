@@ -64,12 +64,12 @@ jobs:
           TALI_VALIDATION_PASSWORD: ${{ secrets.TALI_VALIDATION_PASSWORD }}
           TALI_VALIDATION_USERNAME: ${{ secrets.TALI_VALIDATION_USERNAME }}
         run: npm run test:e2e:openshell-isolation
-      - name: Verify Pi inference and model attribution
+      - name: Verify Codex inference and model attribution
         env:
           TALI_BASE_URL: ${{ inputs.base_url }}
           TALI_LIVE_E2E: "1"
           TALI_LIVE_E2E_PROJECT_ID: ${{ inputs.project_id }}
-          TALI_LIVE_RUNTIME_PLATFORMS: "pi"
+          TALI_LIVE_RUNTIME_PLATFORMS: "codex"
           TALI_VALIDATION_KEEP_AGENT: ${{ inputs.keep_resources && '1' || '0' }}
           TALI_VALIDATION_PASSWORD: ${{ secrets.TALI_VALIDATION_PASSWORD }}
           TALI_VALIDATION_PROJECT_ID: ${{ inputs.project_id }}

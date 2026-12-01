@@ -34,7 +34,6 @@ const schema = z.object({
       images: z.object({
         hermes: z.string().min(1).optional(),
         openclaw: z.string().min(1).optional(),
-        pi: z.string().min(1).optional(),
         codex: z.string().min(1).optional(),
         claude: z.string().min(1).optional(),
       }).strict().prefault({}),

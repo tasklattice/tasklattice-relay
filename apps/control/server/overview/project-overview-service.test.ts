@@ -80,7 +80,7 @@ async function recordRun(
     runId: string;
     at: string;
     status: "SUCCEEDED" | "FAILED" | "TIMED_OUT";
-    platform?: "pi" | "hermes";
+    platform?: "codex" | "hermes";
     instanceId?: string;
   },
 ) {
@@ -126,7 +126,7 @@ describe("ProjectOverviewService", () => {
         runId: `current-${index}`,
         at: `2026-08-${10 + Math.floor(index / 2)}T0${index}:00:00.000Z`,
         status,
-        platform: index < 4 ? "hermes" : "pi",
+        platform: index < 4 ? "hermes" : "codex",
       });
     }
     await recordRun(store, {
@@ -214,7 +214,7 @@ describe("ProjectOverviewService", () => {
     expect(overview.budget.forecastUsd).toBeCloseTo(46.67, 1);
     expect(overview.workload).toEqual([
       { runtimeType: "hermes", runs: 4, percentage: 4 / 6 },
-      { runtimeType: "pi", runs: 2, percentage: 2 / 6 },
+      { runtimeType: "codex", runs: 2, percentage: 2 / 6 },
     ]);
     expect(overview.attention.map((item) => item.code)).toEqual(expect.arrayContaining([
       "BUDGET_THRESHOLD",
