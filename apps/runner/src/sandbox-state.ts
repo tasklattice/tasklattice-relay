@@ -9,6 +9,13 @@ export function observedOpenShellPhase(
   if (!observed) return previous?.phase === "FAILED" ? "FAILED" : "NOT_FOUND";
   const phase = observed.toLowerCase();
   if (phase === "ready") return "READY";
-  if (phase === "error" || phase === "failed") return "FAILED";
+  if (
+    phase === "error" ||
+    phase === "failed" ||
+    phase === "stopped" ||
+    phase === "suspended"
+  ) {
+    return "FAILED";
+  }
   return "PROVISIONING";
 }

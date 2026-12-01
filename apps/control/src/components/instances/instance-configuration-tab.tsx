@@ -20,7 +20,11 @@ import {
 import { api } from "@/lib/api";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
-import { DefinitionList, DetailCardHeader } from "./instance-detail-shared";
+import {
+  CopyableValue,
+  DefinitionList,
+  DetailCardHeader,
+} from "./instance-detail-shared";
 import { InstanceInstructionsDialog } from "./instance-instructions-dialog";
 
 export function InstanceConfigurationTab({
@@ -111,9 +115,31 @@ export function InstanceConfigurationTab({
   return (
     <div
       role="tabpanel"
-      aria-label="Configuration"
+      aria-label="Identity & Access"
       className="grid items-start gap-4 pt-5 lg:grid-cols-2"
     >
+      <Card>
+        <DetailCardHeader
+          title="Instructions"
+          {...(agent.specializationId === "custom"
+            ? {}
+            : { description: `Managed by ${managedBy}` })}
+        />
+        <CardContent className="flex min-h-40 flex-col items-start justify-between gap-4">
+          <pre className="line-clamp-5 w-full whitespace-pre-wrap break-words border bg-muted/25 px-3.5 py-3 font-mono text-xs leading-5 text-foreground/90">
+            {agent.systemPrompt || "Instruction content is unavailable."}
+          </pre>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!agent.systemPrompt}
+            onClick={() => setInstructionsOpen(true)}
+          >
+            <Eye />
+            View full instructions
+          </Button>
+        </CardContent>
+      </Card>
       <Card>
         <DetailCardHeader title="Identity" />
         <CardContent>
@@ -121,7 +147,7 @@ export function InstanceConfigurationTab({
             items={[
               {
                 label: "Instance ID",
-                value: <span className="font-mono">{agent.id}</span>,
+                value: <CopyableValue value={agent.id} />,
               },
               ...(agent.description
                 ? [{ label: "Description", value: agent.description }]
@@ -151,28 +177,6 @@ export function InstanceConfigurationTab({
               { label: "Work profile", value: managedBy },
             ]}
           />
-        </CardContent>
-      </Card>
-      <Card>
-        <DetailCardHeader
-          title="Instructions"
-          {...(agent.specializationId === "custom"
-            ? {}
-            : { description: `Managed by ${managedBy}` })}
-        />
-        <CardContent className="flex min-h-36 flex-col items-start justify-between gap-4">
-          <p className="line-clamp-3 text-xs leading-6 text-muted-foreground">
-            {agent.systemPrompt || "Instruction content is unavailable."}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!agent.systemPrompt}
-            onClick={() => setInstructionsOpen(true)}
-          >
-            <Eye />
-            View instructions
-          </Button>
         </CardContent>
       </Card>
       <Card className="lg:col-span-2">
@@ -241,11 +245,31 @@ export function InstanceConfigurationTab({
         </CardContent>
       </Card>
       <Card className="lg:col-span-2">
-        <DetailCardHeader title="Managed inference" />
+        <DetailCardHeader title="Credentials & Managed Inference" />
         <CardContent>
           <DefinitionList
             columns={2}
             items={[
+              {
+                label: "Key fingerprint",
+                value: <CopyableValue value={agent.modelRoutingKeyFingerprint} />,
+              },
+              ...(agent.costKeyAlias
+                ? [
+                    {
+                      label: "Cost key alias",
+                      value: <CopyableValue value={agent.costKeyAlias} />,
+                    },
+                  ]
+                : []),
+              ...(agent.serviceAccountId
+                ? [
+                    {
+                      label: "Service account",
+                      value: <CopyableValue value={agent.serviceAccountId} />,
+                    },
+                  ]
+                : []),
               { label: "Inference mode", value: "Platform managed" },
               {
                 label: "Inference status",
@@ -274,10 +298,6 @@ export function InstanceConfigurationTab({
                   agent.modelRoutingCapabilities?.failover === "ENABLED"
                     ? "Enabled"
                     : "Not enabled",
-              },
-              {
-                label: "Key fingerprint",
-                value: agent.modelRoutingKeyFingerprint ?? "Unavailable",
               },
             ]}
           />

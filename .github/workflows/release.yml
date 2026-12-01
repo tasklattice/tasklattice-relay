@@ -245,6 +245,18 @@ jobs:
           - agent: codex
             architecture: arm64
             runner: ubuntu-24.04-arm
+          - agent: claude
+            architecture: amd64
+            runner: ubuntu-24.04
+          - agent: claude
+            architecture: arm64
+            runner: ubuntu-24.04-arm
+          - agent: openclaw
+            architecture: amd64
+            runner: ubuntu-24.04
+          - agent: openclaw
+            architecture: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
@@ -263,14 +275,20 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           if [[ "${NEMOCLAW_AGENT_PLATFORM}" == "hermes" ]]; then
-            image="${registry}/tali-nemoclaw-hermes-sandbox"
+            image="${registry}/tali-agent-hermes"
             export NEMOCLAW_HERMES_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "pi" ]]; then
-            image="${registry}/tali-nemoclaw-pi-sandbox"
+            image="${registry}/tali-agent-pi"
             export NEMOCLAW_PI_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "codex" ]]; then
-            image="${registry}/tali-nemoclaw-codex-sandbox"
+            image="${registry}/tali-agent-codex"
             export NEMOCLAW_CODEX_IMAGE="${image}:${version}-${{ matrix.architecture }}"
+          elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "claude" ]]; then
+            image="${registry}/tali-agent-claude"
+            export NEMOCLAW_CLAUDE_IMAGE="${image}:${version}-${{ matrix.architecture }}"
+          elif [[ "${NEMOCLAW_AGENT_PLATFORM}" == "openclaw" ]]; then
+            image="${registry}/tali-agent-openclaw"
+            export NEMOCLAW_OPENCLAW_IMAGE="${image}:${version}-${{ matrix.architecture }}"
           else
             echo "Unsupported Agent platform: $NEMOCLAW_AGENT_PLATFORM" >&2
             exit 2
@@ -289,9 +307,11 @@ jobs:
     strategy:
       matrix:
         image:
-          - tali-nemoclaw-hermes-sandbox
-          - tali-nemoclaw-pi-sandbox
-          - tali-nemoclaw-codex-sandbox
+          - tali-agent-hermes
+          - tali-agent-pi
+          - tali-agent-codex
+          - tali-agent-claude
+          - tali-agent-openclaw
     steps:
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -355,9 +375,11 @@ jobs:
             "${registry}/tali-openshell-runner:${version}"
             "${registry}/tali-expert-agent-runtime:${version}"
             "${registry}/demo-test:${version}"
-            "${registry}/tali-nemoclaw-hermes-sandbox:${version}"
-            "${registry}/tali-nemoclaw-pi-sandbox:${version}"
-            "${registry}/tali-nemoclaw-codex-sandbox:${version}"
+            "${registry}/tali-agent-hermes:${version}"
+            "${registry}/tali-agent-pi:${version}"
+            "${registry}/tali-agent-codex:${version}"
+            "${registry}/tali-agent-claude:${version}"
+            "${registry}/tali-agent-openclaw:${version}"
           )
 
           # Runtime dependencies include images used directly by Pods and

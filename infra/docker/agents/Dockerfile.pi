@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=tali-nemoclaw-pi-upstream:local
+ARG BASE_IMAGE=tali-agent-pi-upstream:local
 FROM ${BASE_IMAGE}
 LABEL io.tasklattice.agent.platform="pi"
 USER root

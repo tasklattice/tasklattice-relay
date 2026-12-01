@@ -54,7 +54,7 @@ const client = new HelmProjectOpenShellGatewayClient({
   supervisorImageRepository: "quay.io/ai-openshell/supervisor", supervisorImageTag: "0.1.10",
   supervisorImagePullPolicy: "IfNotPresent",
   imagePullSecrets: [], imagePullPolicy: "IfNotPresent", sandboxImagePullSecrets: [],
-  sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev", sandboxImagePullPolicy: "IfNotPresent",
+  sandboxImage: "ghcr.io/tasklattice/tali-agent-hermes:dev", sandboxImagePullPolicy: "IfNotPresent",
   serviceNamePrefix: "openshell-", workspaceDefaultStorageSize: "1Gi",
 }, run, async () => owner, (owner, name) => reconcileGatewayResources(objects, owner, name),
 new PostgresProjectOpenShellDatabase(() => databaseUrl, () => core));
@@ -92,7 +92,7 @@ try {
   }
   await k("exec", "ownership-client", "--", "openshell", "--gateway-endpoint",
     `http://${gateway}:8080`, "--workspace", "default", "workspace", "create", "--name", namespace);
-  await cli("sandbox", "create", "--name", "ownership-check", "--from", "ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev",
+  await cli("sandbox", "create", "--name", "ownership-check", "--from", "ghcr.io/tasklattice/tali-agent-hermes:dev",
     "--label", `tali.io/instance-id=${projectId}`, "--cpu", "500m", "--memory", "1Gi",
     "--no-tty", "--no-auto-providers", "--", "sh", "-c", "echo ownership-ready > /sandbox/marker");
   const sandboxName = `${namespace}--ownership-check`;

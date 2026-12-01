@@ -127,11 +127,11 @@ images=(
   "$image_registry/tali-expert-agent-runtime:$image_tag"
   "$(node scripts/prepare-litellm-local.mjs --print)"
   "$image_registry/demo-test:$image_tag"
-  "$image_registry/tali-nemoclaw-hermes-sandbox:$image_tag"
-  "$image_registry/tali-nemoclaw-pi-sandbox:$image_tag"
-  "$image_registry/tali-nemoclaw-codex-sandbox:$image_tag"
-  "$image_registry/tali-nemoclaw-claude-sandbox:$image_tag"
-  "$image_registry/tali-nemoclaw-openclaw-sandbox:$image_tag"
+  "$image_registry/tali-agent-hermes:$image_tag"
+  "$image_registry/tali-agent-pi:$image_tag"
+  "$image_registry/tali-agent-codex:$image_tag"
+  "$image_registry/tali-agent-claude:$image_tag"
+  "$image_registry/tali-agent-openclaw:$image_tag"
 )
 missing_images=()
 for image_name in "${images[@]}"; do

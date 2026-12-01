@@ -63,7 +63,7 @@ for attempt in {1..15}; do
   sleep 2
 done
 cli sandbox create --name "$sandbox_name" \
-  --from ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev --cpu 500m --memory 1Gi \
+  --from ghcr.io/tasklattice/tali-agent-hermes:dev --cpu 500m --memory 1Gi \
   --detach --no-tty --no-auto-providers -- sh -c 'echo agent-sandbox-v1.0.2 > /sandbox/compat-marker; exec sleep 1800'
 k wait sandbox/"$resource_name" --for=condition=Ready --timeout=120s
 k get sandbox "$resource_name" -o json | jq -e '

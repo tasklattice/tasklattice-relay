@@ -234,7 +234,12 @@ def configuration(options, instructions, environment):
             'dashboard': {'enabled': True, 'port': port, 'public_origins': public_origins},
             'terminal': {'enabled': True},
         })
-        if durable:
+        if bridge:
+            settings['plugins'] = {'external': {
+                'paths': ['/usr/local/lib/tali/openclaw-a2a-plugin'],
+                'entries': {'tali-a2a': {'enabled': True, 'config': {'bridgeUrl': bridge, 'instanceId': instance}}},
+            }}
+        if durable or bridge:
             settings['tools'] = {'toolSearch': False}
     if durable and platform != 'hermes':
         config['mcp'] = {'servers': {'hindsight': {
@@ -415,9 +420,13 @@ def serve(options):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        socket_path = Path(os.environ['FABRIC_HOST_SOCKET'])
+        # Clear any stale Unix socket left on the persistent /sandbox volume
+        # after an abrupt Pod termination so we wait for the new host process.
+        socket_path.unlink(missing_ok=True)
         children.append(subprocess.Popen([CTL, 'serve']))
         deadline = time.monotonic() + 30
-        while not Path(os.environ['FABRIC_HOST_SOCKET']).exists():
+        while not socket_path.exists():
             if stopping or children[0].poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError('Fabric host did not start')
             time.sleep(0.1)
@@ -444,6 +453,7 @@ def serve(options):
         for child in reversed(children):
             try: child.wait(timeout=30)
             except subprocess.TimeoutExpired: child.kill(); child.wait()
+        Path(os.environ['FABRIC_HOST_SOCKET']).unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

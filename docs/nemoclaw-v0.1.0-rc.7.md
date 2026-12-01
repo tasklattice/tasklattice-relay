@@ -44,6 +44,13 @@ that SDK and sends headless turns through the authenticated native API, sharing
 the configured providers with browser and terminal turns. Bound Project A2A and
 Vector Database registries enter through Hermes's public config backend.
 
+OpenClaw loads the bundled `tali-a2a` native tool plugin for outbound Project
+delegation. `a2a_list`, `a2a_discover`, `a2a_call` and `a2a_get_task` use the
+Instance-scoped Runtime Bridge and refresh callable peers before each request.
+Only the Bridge receives the endpoint-bound credential reference; tools cannot
+choose arbitrary destinations. Dispatch logs contain ids and status without
+task text or credentials. Inbound OpenClaw A2A remains disabled.
+
 Pi uses in-memory SDK conversation sessions. Workspace files are stored on the Sandbox PVC; native Pi session recovery is not provided by this
 adapter. Durable Memory uses explicit MCP capture and retrieval. Hybrid Memory
 is removed from the API and UI.

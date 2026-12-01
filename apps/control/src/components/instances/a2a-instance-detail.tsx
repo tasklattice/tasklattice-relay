@@ -178,7 +178,7 @@ function A2aOverview({ detail }: { detail: ServiceAgentInstanceDetail }) {
               icon={FileJson}
               label="Agent Card"
               value={protocol?.agentCardStatus ?? "Not advertised"}
-              tab="configuration"
+              tab="identity"
               hash="protocol"
             />
             {detail.kind === "PROJECT_AGENT" ? (
@@ -187,7 +187,7 @@ function A2aOverview({ detail }: { detail: ServiceAgentInstanceDetail }) {
                 icon={PencilLine}
                 label="Deployed version"
                 value={`v${detail.instance.versionNumber}`}
-                tab="configuration"
+                tab="identity"
                 hash="identity"
               />
             ) : null}
@@ -215,9 +215,9 @@ function A2aOverview({ detail }: { detail: ServiceAgentInstanceDetail }) {
               <Link
                 to="/$projectId/instances/$instanceId"
                 params={{ projectId, instanceId: detail.id }}
-                search={{ tab: "configuration" }}
+                search={{ tab: "identity" }}
               >
-                View configuration <ArrowRight />
+                View identity & access <ArrowRight />
               </Link>
             </Button>
           </CardContent>
@@ -501,7 +501,7 @@ export function A2aInstanceDetail({
   const storedLogs = useQuery({
     queryKey: scope.key("agent-logs", detail.id),
     queryFn: () => api.getInstanceLogs(detail.id),
-    enabled: canViewLogs && activeTab === "activity",
+    enabled: canViewLogs && (activeTab === "runs" || activeTab === "runtime"),
     retry: 1,
     staleTime: 5_000,
   });
@@ -580,19 +580,19 @@ export function A2aInstanceDetail({
       <InstanceTabs
         active={activeTab}
         instanceId={detail.id}
-        logs={logs}
+        runtime={logs}
         terminal={terminal}
       />
       {activeTab === "overview" ? (
         <A2aOverview detail={observedDetail} />
       ) : null}
-      {activeTab === "configuration" ? (
-        <A2aConfiguration detail={observedDetail} />
-      ) : null}
-      {activeTab === "capabilities" ? (
+      {activeTab === "tools" ? (
         <A2aCapabilities detail={observedDetail} />
       ) : null}
-      {activeTab === "activity" ? (
+      {activeTab === "identity" ? (
+        <A2aConfiguration detail={observedDetail} />
+      ) : null}
+      {activeTab === "runs" ? (
         <AgentInstanceActivityTab
           detail={observedDetail}
           loading={canViewLogs && storedLogs.isPending}
@@ -602,7 +602,7 @@ export function A2aInstanceDetail({
           onRetry={() => void storedLogs.refetch()}
         />
       ) : null}
-      {activeTab === "logs" ? (
+      {activeTab === "runtime" ? (
         <A2aLogs detail={observedDetail} canViewLogs={canViewLogs} />
       ) : null}
       {activeTab === "terminal" ? (

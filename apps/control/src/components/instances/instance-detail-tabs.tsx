@@ -1,5 +1,5 @@
+import { Fragment, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
 import type {
   InstanceAccessState,
   InstanceDetailTab,
@@ -15,22 +15,22 @@ import { useCurrentProjectId } from "@/hooks/use-project";
 
 const labels: Record<InstanceDetailTab, string> = {
   overview: "Overview",
-  configuration: "Configuration",
-  capabilities: "Capabilities",
-  activity: "Activity",
-  logs: "Logs",
+  tools: "Tools & Knowledge",
+  identity: "Identity & Access",
+  runs: "Runs & Traces",
+  runtime: "Runtime",
   terminal: "Terminal",
 };
 
 export function InstanceTabs({
   active,
   instanceId,
-  logs,
+  runtime,
   terminal,
 }: {
   active: InstanceDetailTab;
   instanceId: string;
-  logs?: { enabled: boolean; disabledReason?: string };
+  runtime?: { enabled: boolean; disabledReason?: string };
   terminal: InstanceAccessState["terminal"];
 }) {
   const projectId = useCurrentProjectId();
@@ -62,59 +62,71 @@ export function InstanceTabs({
             const access =
               tab === "terminal"
                 ? terminal
-                : tab === "logs"
-                  ? logs
+                : tab === "runtime"
+                  ? runtime
                   : undefined;
             const disabled = access ? !access.enabled : false;
+            const divider =
+              tab === "terminal" ? (
+                <span
+                  aria-hidden="true"
+                  className="mx-1.5 my-auto h-4 w-px shrink-0 bg-border"
+                />
+              ) : null;
             if (disabled)
               return (
-                <Tooltip key={tab}>
-                  <TooltipTrigger asChild>
-                    <span
-                      ref={
-                        tab === active
-                          ? (element) => {
-                              activeTabRef.current = element;
-                            }
-                          : undefined
-                      }
-                      className="inline-flex"
-                    >
-                      <TabsTrigger
-                        value={tab}
-                        disabled
-                        aria-label={`${labels[tab]} unavailable. ${access?.disabledReason ?? `${labels[tab]} access is unavailable.`}`}
-                        className="pointer-events-none min-h-11 snap-start"
+                <Fragment key={tab}>
+                  {divider}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        ref={
+                          tab === active
+                            ? (element) => {
+                                activeTabRef.current = element;
+                              }
+                            : undefined
+                        }
+                        className="inline-flex"
                       >
-                        {labels[tab]}
-                      </TabsTrigger>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{access?.disabledReason}</TooltipContent>
-                </Tooltip>
+                        <TabsTrigger
+                          value={tab}
+                          disabled
+                          aria-label={`${labels[tab]} unavailable. ${access?.disabledReason ?? `${labels[tab]} access is unavailable.`}`}
+                          className="pointer-events-none min-h-11 snap-start"
+                        >
+                          {labels[tab]}
+                        </TabsTrigger>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{access?.disabledReason}</TooltipContent>
+                  </Tooltip>
+                </Fragment>
               );
             return (
-              <TabsTrigger
-                key={tab}
-                value={tab}
-                asChild
-                className="min-h-11 snap-start"
-              >
-                <Link
-                  ref={
-                    tab === active
-                      ? (element) => {
-                          activeTabRef.current = element;
-                        }
-                      : undefined
-                  }
-                  to="/$projectId/instances/$instanceId"
-                  params={{ projectId, instanceId }}
-                  search={{ tab }}
+              <Fragment key={tab}>
+                {divider}
+                <TabsTrigger
+                  value={tab}
+                  asChild
+                  className="min-h-11 snap-start"
                 >
-                  {labels[tab]}
-                </Link>
-              </TabsTrigger>
+                  <Link
+                    ref={
+                      tab === active
+                        ? (element) => {
+                            activeTabRef.current = element;
+                          }
+                        : undefined
+                    }
+                    to="/$projectId/instances/$instanceId"
+                    params={{ projectId, instanceId }}
+                    search={{ tab }}
+                  >
+                    {labels[tab]}
+                  </Link>
+                </TabsTrigger>
+              </Fragment>
             );
           })}
         </TabsList>

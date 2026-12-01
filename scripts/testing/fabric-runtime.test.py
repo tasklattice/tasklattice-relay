@@ -106,6 +106,17 @@ class FabricConfigurationTests(unittest.TestCase):
         self.assertTrue(config['harness']['settings']['interfaces']['terminal']['enabled'])
         self.assertEqual(config['mcp']['servers']['hindsight']['env']['HINDSIGHT_MCP_HARNESS'], 'openclaw')
 
+    def test_openclaw_loads_project_a2a_without_exposing_credentials_or_an_inbound_channel(self):
+        config = runtime.configuration({**self.options, 'platform': 'openclaw', 'durableMemoryEnabled': False}, 'Instructions', self.environment)
+        settings = config['harness']['settings']
+        plugin = settings['plugins']['external']
+        self.assertEqual(plugin['paths'], ['/usr/local/lib/tali/openclaw-a2a-plugin'])
+        self.assertEqual(plugin['entries']['tali-a2a']['config'], {'bridgeUrl': self.options['bridgeUrl'], 'instanceId': 'instance-a'})
+        self.assertNotIn('channel_config', settings)
+        self.assertNotIn('openshell:resolve:', json.dumps(config))
+        local = runtime.configuration({**self.options, 'platform': 'openclaw', 'durableMemoryEnabled': False, 'bridgeUrl': None}, 'Instructions', self.environment)
+        self.assertNotIn('plugins', local['harness']['settings'])
+
     def test_claude_uses_anthropic_messages_and_tui_state_without_literal_credentials(self):
         config = runtime.configuration({**self.options, 'platform': 'claude'}, 'Instructions', self.environment)
         self.assertEqual(config['models']['default']['provider'], 'tali')

@@ -220,11 +220,11 @@ for (const [name, value] of [
 }
 
 for (const sandboxImage of [
-  "registry.airgap.example.com/tali/tali-nemoclaw-hermes-sandbox:",
-  "registry.airgap.example.com/tali/tali-nemoclaw-pi-sandbox:",
-  "registry.airgap.example.com/tali/tali-nemoclaw-codex-sandbox:",
-  "registry.airgap.example.com/tali/tali-nemoclaw-claude-sandbox:",
-  "registry.airgap.example.com/tali/tali-nemoclaw-openclaw-sandbox:",
+  "registry.airgap.example.com/tali/tali-agent-hermes:",
+  "registry.airgap.example.com/tali/tali-agent-pi:",
+  "registry.airgap.example.com/tali/tali-agent-codex:",
+  "registry.airgap.example.com/tali/tali-agent-claude:",
+  "registry.airgap.example.com/tali/tali-agent-openclaw:",
 ]) {
   if (!rendered.includes(sandboxImage)) {
     violations.push(`Runner config is missing mirrored image ${sandboxImage}`);

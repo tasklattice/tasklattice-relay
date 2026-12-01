@@ -14,5 +14,7 @@ describe("OpenShell runtime recovery", () => {
 
   it("reports a new failure after the runtime was ready", () => {
     expect(observedOpenShellPhase("Error", { phase: "READY" })).toBe("FAILED");
+    expect(observedOpenShellPhase("Stopped", { phase: "READY" })).toBe("FAILED");
+    expect(observedOpenShellPhase("Suspended", { phase: "READY" })).toBe("FAILED");
   });
 });

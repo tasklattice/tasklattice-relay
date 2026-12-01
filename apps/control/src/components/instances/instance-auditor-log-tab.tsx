@@ -412,9 +412,11 @@ function AuditorLogViewer({
 
 export function InstanceAuditorLogTab({
   agent,
+  embedded = false,
   includeSandboxAudit = true,
 }: {
   agent: Agent;
+  embedded?: boolean;
   includeSandboxAudit?: boolean;
 }) {
   const moduleRef = useRef<HTMLDivElement>(null);
@@ -472,44 +474,50 @@ export function InstanceAuditorLogTab({
     URL.revokeObjectURL(url);
   };
 
+  const content = (
+    <Card
+      ref={moduleRef}
+      variant="data"
+      className={cn(
+        "overflow-hidden",
+        fullScreen && "h-dvh w-dvw bg-background",
+      )}
+    >
+      <AuditorLogToolbar
+        fullScreen={fullScreen}
+        level={level}
+        live={live}
+        search={search}
+        stream={stream}
+        timeRange={timeRange}
+        wrapLines={wrapLines}
+        onDownload={download}
+        onFullScreen={() => void toggleFullScreen()}
+        onLevelChange={setLevel}
+        onLiveChange={setLive}
+        onSearchChange={setSearch}
+        onStreamChange={setStream}
+        onTimeRangeChange={setTimeRange}
+        onWrapLinesChange={setWrapLines}
+      />
+      <AuditorLogViewer
+        autoScroll={autoScroll}
+        entries={visibleLogs}
+        fullScreen={fullScreen}
+        isLoading={logs.isLoading}
+        onAutoScrollChange={setAutoScroll}
+        onRetry={() => void logs.refetch()}
+        wrapLines={wrapLines}
+        {...(logs.error ? { error: logs.error } : {})}
+      />
+    </Card>
+  );
+
+  if (embedded) return content;
+
   return (
     <div role="tabpanel" aria-label="Logs" className="space-y-4 pt-5">
-      <Card
-        ref={moduleRef}
-        variant="data"
-        className={cn(
-          "overflow-hidden",
-          fullScreen && "h-dvh w-dvw bg-background",
-        )}
-      >
-        <AuditorLogToolbar
-          fullScreen={fullScreen}
-          level={level}
-          live={live}
-          search={search}
-          stream={stream}
-          timeRange={timeRange}
-          wrapLines={wrapLines}
-          onDownload={download}
-          onFullScreen={() => void toggleFullScreen()}
-          onLevelChange={setLevel}
-          onLiveChange={setLive}
-          onSearchChange={setSearch}
-          onStreamChange={setStream}
-          onTimeRangeChange={setTimeRange}
-          onWrapLinesChange={setWrapLines}
-        />
-        <AuditorLogViewer
-          autoScroll={autoScroll}
-          entries={visibleLogs}
-          fullScreen={fullScreen}
-          isLoading={logs.isLoading}
-          onAutoScrollChange={setAutoScroll}
-          onRetry={() => void logs.refetch()}
-          wrapLines={wrapLines}
-          {...(logs.error ? { error: logs.error } : {})}
-        />
-      </Card>
+      {content}
     </div>
   );
 }

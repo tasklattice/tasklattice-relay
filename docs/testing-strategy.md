@@ -102,7 +102,7 @@ Relay orchestration and security contracts around the runtime. Actual Hermes
 chat/tool selection belongs to the live L4 test below.
 
 The manual L4 entry is `npm run test:e2e:live`. It refuses to run unless
-`TALI_LIVE_E2E=1`, and performs one disposable, evidence-bearing journey:
+`TALI_LIVE_E2E=1`, and performs one evidence-bearing journey:
 
 1. Select a READY Routing, ACTIVE Access Policy, registered PostgreSQL Vector
    Database and callable A2A peer.
@@ -117,7 +117,29 @@ The manual L4 entry is `npm run test:e2e:live`. It refuses to run unless
 6. Poll the configured Memory provider until the first turn is retained, then
    open a fresh Hermes Chat session and prove the marker is recalled.
 7. Prove the one-time Dashboard URL cannot be replayed and unauthenticated
-   interaction access is rejected, then remove disposable resources.
+   interaction access is rejected. Resources remain for inspection by default;
+   set `TALI_LIVE_E2E_KEEP_RESOURCES=0` to explicitly remove them.
+
+`npm run test:e2e:coding-memory` creates and retains one Codex and one Claude
+Code Instance with separate Project Durable Memories. A real Instance writes a
+random reference through Hindsight; the test checks the resulting backend fact,
+then asks a fresh native CLI session to Recall it without putting the answer in
+the query. Instances, Memories and JSON case evidence are retained on both
+success and failure. Reusing the evidence path resumes the same case.
+
+```sh
+TALI_LIVE_E2E=1 \
+TALI_BASE_URL=http://localhost:38080 \
+TALI_LIVE_E2E_PROJECT_ID=<project-id> \
+TALI_LIVE_E2E_ROUTING_ID=<ready-routing-id> \
+TALI_MEMORY_CASE_PATH=output/coding-memory-recall.json \
+npm run test:e2e:coding-memory
+```
+
+Local core-flow and runtime-matrix checks also retain Instances by default.
+`TALI_VALIDATION_KEEP_AGENT=0` explicitly enables their cleanup. The manually
+dispatched workflow continues to follow its `keep_resources` input. Isolated
+fixture deletion checks remain available; no test case is removed.
 
 `npm run test:e2e:runtime-inference-matrix` verifies Pi on the deployed
 OpenShell data plane; the Hermes golden path covers its native UI and API. Each platform must become READY,

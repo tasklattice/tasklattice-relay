@@ -1540,7 +1540,14 @@ export async function provisionOpenShellSandbox(
         "Use vector_database_list to discover the current Project databases and vector_database_search for questions about uploaded documents or Project-specific knowledge.",
         "Ground answers in the returned chunks and cite filename, page, and section when available. Never claim that a document says something when the search results do not support it.",
       ].join("\n")
-    : "";
+    : input.agentPlatform === "openclaw"
+      ? [
+          "", "## Project A2A delegation",
+          "Use a2a_list to discover callable Project agents and a2a_discover to read their capabilities.",
+          "Delegate self-contained tasks with a2a_call using only ids returned by a2a_list.",
+          "If a remote task is still working, use a2a_get_task with its returned task id. Report returned evidence; never claim success before the task completes.",
+        ].join("\n")
+      : "";
   try {
     await writeFile(
       instructionsFile,
@@ -1648,6 +1655,21 @@ export async function observeOpenShellSandbox(
     throw new Error("OpenShell returned an invalid sandbox status.");
   }
   return sandbox;
+}
+
+export async function startOpenShellSandbox(
+  name: string,
+  target?: OpenShellTarget,
+): Promise<void> {
+  const result = await runCommand(
+    openShellBinary(),
+    openShellArguments(["sandbox", "start", name], target),
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.trim() || result.stdout.trim() || "OpenShell sandbox start failed.",
+    );
+  }
 }
 
 export async function deleteOpenShellSandbox(

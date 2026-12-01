@@ -21,9 +21,11 @@ RC1 builds all seven first-party images for amd64 and arm64:
 - tali-openshell-runner
 - tali-expert-agent-runtime
 - demo-test
-- tali-nemoclaw-hermes-sandbox
-- tali-nemoclaw-pi-sandbox
-- tali-nemoclaw-codex-sandbox
+- tali-agent-hermes
+- tali-agent-pi
+- tali-agent-codex
+- tali-agent-claude
+- tali-agent-openclaw
 
 The LiteLLM gateway is not part of the RC: the chart keeps its pinned
 `tali-litellm:1.106.4-guard.1` from tasklattice-litellm-guard.

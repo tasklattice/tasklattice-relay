@@ -6,7 +6,7 @@ import {
 
 const baseUrl = process.env.TALI_BASE_URL ?? "http://127.0.0.1:18080";
 const expectNemoClawRuntime = process.env.TALI_EXPECT_NEMOCLAW_RUNTIME === "1";
-const keepValidationAgent = process.env.TALI_VALIDATION_KEEP_AGENT === "1";
+const keepValidationAgent = process.env.TALI_VALIDATION_KEEP_AGENT !== "0";
 const validateInference = process.env.TALI_VALIDATION_INFERENCE === "1";
 const validationUsername =
   process.env.TALI_VALIDATION_USERNAME ?? "admin";

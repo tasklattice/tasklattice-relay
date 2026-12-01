@@ -1,13 +1,19 @@
 import type { Instance as Agent, InstanceStatus, TerminalTarget } from "@tali/contracts";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
-export const instanceDetailTabs = ["overview", "configuration", "capabilities", "activity", "logs", "terminal"] as const;
+export const instanceDetailTabs = [
+  "overview",
+  "tools",
+  "identity",
+  "runs",
+  "runtime",
+  "terminal",
+] as const;
 export type InstanceDetailTab = (typeof instanceDetailTabs)[number];
-export const instanceDetailTabSearchValues = [...instanceDetailTabs, "auditor-log"] as const;
 
 export function normalizeInstanceDetailTab(value: unknown): InstanceDetailTab {
-  if (value === "auditor-log") return "logs";
-  return typeof value === "string" && instanceDetailTabs.includes(value as InstanceDetailTab)
+  return typeof value === "string" &&
+    instanceDetailTabs.includes(value as InstanceDetailTab)
     ? (value as InstanceDetailTab)
     : "overview";
 }

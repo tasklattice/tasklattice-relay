@@ -1766,7 +1766,6 @@ export const agentSpecializationDefinitionSchema = z.object({
 
 export const agentGardenBuiltInTypeIds = [
   ...agentPlatformIds,
-  "claude-code",
 ] as const;
 
 export const agentGardenIntegrationTypeIds = [

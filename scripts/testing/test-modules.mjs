@@ -182,6 +182,7 @@ export const testModules = [
       "apps/control/server/runtime-bridge/project-hindsight-runtime*",
       "apps/control/src/components/agents/durable-memory-selection*",
       "apps/control/src/features/memory/**",
+      "scripts/testing/live-coding-memory.mjs",
       "apps/control/src/routes/-memory-routing.test.ts",
       "scripts/*hindsight*.py",
       "infra/npm/hindsight-coding-agents/**",
@@ -242,6 +243,7 @@ export const testModules = [
       "apps/example-mcp-server/src/a2a*",
       "apps/runner/src/hermes-a2a-plugin*",
       "runtime-integrations/hermes-a2a-plugin/**",
+      "runtime-integrations/openclaw-a2a-plugin/**",
     ],
     controlTestPatterns: [
       "apps/control/server/agent-garden/**",
@@ -252,7 +254,7 @@ export const testModules = [
     pythonTests: [
       "runtime-integrations/hermes-a2a-plugin/tests/test_client.py",
     ],
-    nodeTests: [],
+    nodeTests: ["runtime-integrations/openclaw-a2a-plugin/index.test.mjs"],
     runnerTestPatterns: [
       "apps/runner/src/hermes-a2a-plugin.test.ts",
     ],
@@ -412,7 +414,7 @@ export const testModules = [
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
       "apps/runner/src/pi-runtime*",
-      "infra/docker/Dockerfile.nemoclaw-*",
+      "infra/docker/agents/Dockerfile.*",
       "scripts/build-nemoclaw-sandbox.sh",
       "scripts/fabric-runtime.py",
       "scripts/check-openshell-nodes.mjs",
@@ -455,7 +457,7 @@ export const testModules = [
       "runtime-integrations/hermes-vector-database-plugin/tests/test_client.py",
       "runtime-integrations/test_hermes_webui_auth_proxy.py",
     ],
-    nodeTests: [],
+    nodeTests: ["runtime-integrations/openclaw-a2a-plugin/index.test.mjs"],
     runnerTestPatterns: [
       "apps/runner/src/hermes-a2a-plugin.test.ts",
     ],

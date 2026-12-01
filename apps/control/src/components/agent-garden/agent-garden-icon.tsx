@@ -40,7 +40,6 @@ const catalogIcons: Record<string, LucideIcon> = {
 
 const brandAssets: Partial<Record<AgentGardenIntegrationType, string>> = {
   ...agentPlatformBrandAssets,
-  "claude-code": "/assets/providers/anthropic.webp",
   a2a: "/assets/agent-providers/a2a-agent.png",
 };
 

@@ -68,7 +68,7 @@ jobs:
             echo "This RC is already released. Create a new RC tag instead." >&2
             exit 1
           fi
-          for repository in tali-control tali-openshell-runner tali-expert-agent-runtime demo-test tali-nemoclaw-hermes-sandbox tali-nemoclaw-pi-sandbox tali-nemoclaw-codex-sandbox charts/tali-relay; do
+          for repository in tali-control tali-openshell-runner tali-expert-agent-runtime demo-test tali-agent-hermes tali-agent-pi tali-agent-codex tali-agent-claude tali-agent-openclaw charts/tali-relay; do
             reference="$REGISTRY/$repository:$VERSION"
             if docker buildx imagetools inspect "$reference" >/dev/null 2>&1; then
               echo "Refusing to overwrite published artifact: $reference" >&2
@@ -199,6 +199,8 @@ jobs:
           export NEMOCLAW_HERMES_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_PI_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_CODEX_IMAGE="$IMAGE-$ARCH"
+          export NEMOCLAW_CLAUDE_IMAGE="$IMAGE-$ARCH"
+          export NEMOCLAW_OPENCLAW_IMAGE="$IMAGE-$ARCH"
           export NEMOCLAW_BUILD_OUTPUT=ci-push
           export NEMOCLAW_UPSTREAM_IMAGE="${IMAGE%:*}:build-upstream-${IMAGE##*:}-$ARCH"
           bash scripts/build-nemoclaw-sandbox.sh

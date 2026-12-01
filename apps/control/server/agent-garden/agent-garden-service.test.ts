@@ -191,8 +191,8 @@ describe("AgentGardenService", () => {
     const hermes = snapshot.agents.find(
       (agent) => agent.integrationType === "hermes",
     );
-    const claudeCode = snapshot.agents.find(
-      (agent) => agent.integrationType === "claude-code",
+    const claude = snapshot.agents.find(
+      (agent) => agent.integrationType === "claude",
     );
 
     expect(hermes?.usageCapabilities).toEqual({
@@ -200,11 +200,15 @@ describe("AgentGardenService", () => {
       canDelegate: true,
       acceptsDelegation: false,
     });
-    expect(claudeCode).toMatchObject({
+    expect(claude).toMatchObject({
+      id: "claude-coding-agent",
       source: "BUILT_IN",
-      status: "COMING_SOON",
+      status: "READY",
       usageCapabilities: { acceptsDelegation: false },
     });
+    expect(
+      snapshot.agents.some((agent) => agent.id === "claude-code"),
+    ).toBe(false);
     expect(
       snapshot.agents.filter((agent) => agent.integrationType === "a2a"),
     ).toHaveLength(16);

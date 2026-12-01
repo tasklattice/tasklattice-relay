@@ -89,7 +89,7 @@ async function main() {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 30_000) {
     throw new Error("TALI_LIVE_E2E_TIMEOUT_MS must be at least 30000.");
   }
-  const keepResources = process.env.TALI_LIVE_E2E_KEEP_RESOURCES === "1";
+  const keepResources = process.env.TALI_LIVE_E2E_KEEP_RESOURCES !== "0";
   const nonce = crypto.randomUUID().slice(0, 8);
   const vectorMarker = `ORBIT-${nonce.toUpperCase()}`;
   const memoryMarker = `PREFERENCE-${nonce.toUpperCase()}`;

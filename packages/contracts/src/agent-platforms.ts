@@ -39,7 +39,7 @@ export const agentPlatforms = [
     endpointLabel: "Hermes dashboard",
     interactionSurface: "web-ui",
     isDefault: true,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-agent-hermes:dev",
     capabilities: {
       interactive: true,
       canDelegate: true,
@@ -65,10 +65,10 @@ export const agentPlatforms = [
     endpointLabel: "OpenClaw Web UI",
     interactionSurface: "web-ui",
     isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-openclaw-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-agent-openclaw:dev",
     capabilities: {
       interactive: true,
-      canDelegate: false,
+      canDelegate: true,
       acceptsDelegation: false,
       embeddedRunTelemetry: false,
       memory: "native",
@@ -90,7 +90,7 @@ export const agentPlatforms = [
     endpointLabel: "No Web UI",
     interactionSurface: "terminal",
     isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-agent-pi:dev",
     capabilities: {
       interactive: true,
       canDelegate: false,
@@ -115,7 +115,7 @@ export const agentPlatforms = [
     endpointLabel: "No Web UI",
     interactionSurface: "terminal",
     isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-agent-codex:dev",
     capabilities: {
       interactive: true,
       canDelegate: false,
@@ -140,7 +140,7 @@ export const agentPlatforms = [
     endpointLabel: "No Web UI",
     interactionSurface: "terminal",
     isDefault: false,
-    sandboxImage: "ghcr.io/tasklattice/tali-nemoclaw-claude-sandbox:dev",
+    sandboxImage: "ghcr.io/tasklattice/tali-agent-claude:dev",
     capabilities: {
       interactive: true,
       canDelegate: false,

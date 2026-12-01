@@ -980,7 +980,7 @@ export class InstanceService {
     const projectRuntimeBridgeToken =
       target
       && (
-        input.agentPlatform === "hermes"
+        getAgentPlatformDefinition(input.agentPlatform).capabilities.canDelegate
         || Boolean(durableMemoryId)
       )
       && getWorkerConfig().project_runtime_bridge.enabled

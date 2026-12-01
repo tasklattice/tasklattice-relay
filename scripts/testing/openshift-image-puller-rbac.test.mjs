@@ -109,7 +109,7 @@ test("a separate image source keeps the Worker identity in the installation name
   assert.match(toml, /imageSourceNamespace = "shared-images"/);
   assert.match(toml, /imageRegistryHost = "registry.apps.example"/);
   assert.match(toml, /imagePullReadyTimeoutMs = 120000/);
-  assert.match(toml, /sandboxImages = \[.*tali-nemoclaw-hermes-sandbox.*tali-nemoclaw-pi-sandbox/);
+  assert.match(toml, /sandboxImages = \[.*tali-agent-hermes.*tali-agent-pi/);
 });
 test("invalid source namespaces fail at render time", () => {
   assert.throws(() => render(["openshift.enabled=true", "openshift.imageSourceNamespace=invalid/name"]), /valid namespace/);

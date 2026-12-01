@@ -70,6 +70,7 @@ jobs:
           TALI_LIVE_E2E: "1"
           TALI_LIVE_E2E_PROJECT_ID: ${{ inputs.project_id }}
           TALI_LIVE_RUNTIME_PLATFORMS: "pi"
+          TALI_VALIDATION_KEEP_AGENT: ${{ inputs.keep_resources && '1' || '0' }}
           TALI_VALIDATION_PASSWORD: ${{ secrets.TALI_VALIDATION_PASSWORD }}
           TALI_VALIDATION_PROJECT_ID: ${{ inputs.project_id }}
           TALI_VALIDATION_USERNAME: ${{ secrets.TALI_VALIDATION_USERNAME }}

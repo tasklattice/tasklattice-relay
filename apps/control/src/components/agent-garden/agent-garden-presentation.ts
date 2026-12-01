@@ -20,11 +20,6 @@ export const agentTypePresentations: Record<
     shortLabel: platform.name,
     description: platform.description,
   }])) as Record<AgentPlatformId, AgentTypePresentation>,
-  "claude-code": {
-    label: "Claude Code",
-    shortLabel: "Claude Code",
-    description: "Repository-native interactive coding Agent.",
-  },
   a2a: {
     label: "A2A Standard",
     shortLabel: "A2A",

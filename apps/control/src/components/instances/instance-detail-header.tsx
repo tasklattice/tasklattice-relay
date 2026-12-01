@@ -22,7 +22,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { AgentPlatformPresentation } from "@/lib/agent-platforms";
-import type { InstanceAccessState } from "./instance-detail-model";
+import {
+  formatUptime,
+  type InstanceAccessState,
+} from "./instance-detail-model";
 import { RelativeTime } from "./instance-detail-shared";
 import { InstanceDetailHeader } from "./instance-detail-layout";
 import { useCurrentProjectId } from "@/hooks/use-project";
@@ -49,15 +52,25 @@ export function InstanceHeader({
   agent,
   canDelete,
   onDelete,
+  onOpenTerminalDrawer,
   platform,
+  terminalDrawerOpen = false,
 }: {
   access: InstanceAccessState;
   agent: Agent;
   canDelete: boolean;
   onDelete: () => void;
+  onOpenTerminalDrawer?: () => void;
   platform: AgentPlatformPresentation;
+  terminalDrawerOpen?: boolean;
 }) {
   const projectId = useCurrentProjectId();
+  const memorySummary = agent.durableMemoryId
+    ? "Durable Memory"
+    : agent.memory
+      ? "Native Memory"
+      : null;
+  const uptime = formatUptime(agent);
   return (
     <InstanceDetailHeader
       name={agent.name}
@@ -71,28 +84,55 @@ export function InstanceHeader({
       }
       metadata={
         <>
-          <span>
-            {platform.name} · {platform.runtimeName}
-          </span>
+          <span>{platform.name}</span>
+          {agent.model ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-[11px] text-foreground/85">
+                {agent.model}
+              </span>
+            </>
+          ) : null}
+          {memorySummary ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{memorySummary}</span>
+            </>
+          ) : null}
           <span aria-hidden="true">·</span>
-          <span>
-            Updated <RelativeTime value={agent.updatedAt} />
-          </span>
+          {agent.status === "READY" && uptime !== "—" ? (
+            <span>Up {uptime}</span>
+          ) : (
+            <span>
+              Updated <RelativeTime value={agent.updatedAt} />
+            </span>
+          )}
         </>
       }
       actions={
         <>
           {platform.interactionSurface === "terminal" &&
           access.terminal.enabled ? (
-            <Button asChild className="min-h-11">
-              <Link
-                to="/$projectId/instances/$instanceId"
-                params={{ projectId, instanceId: agent.id }}
-                search={{ tab: "terminal" }}
+            onOpenTerminalDrawer ? (
+              <Button
+                type="button"
+                className="min-h-11"
+                aria-pressed={terminalDrawerOpen}
+                onClick={onOpenTerminalDrawer}
               >
                 Open TUI <SquareTerminal />
-              </Link>
-            </Button>
+              </Button>
+            ) : (
+              <Button asChild className="min-h-11">
+                <Link
+                  to="/$projectId/instances/$instanceId"
+                  params={{ projectId, instanceId: agent.id }}
+                  search={{ tab: "terminal" }}
+                >
+                  Open TUI <SquareTerminal />
+                </Link>
+              </Button>
+            )
           ) : platform.interactionSurface === "terminal" ? (
             <DisabledAction
               reason={access.terminal.disabledReason ?? "Terminal unavailable"}
@@ -102,15 +142,35 @@ export function InstanceHeader({
               </Button>
             </DisabledAction>
           ) : access.webUI.enabled && access.webUI.url ? (
-            <Button asChild className="min-h-11">
-              <a
-                href={access.webUI.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open Agent <ExternalLink />
-              </a>
-            </Button>
+            <>
+              <Button asChild className="min-h-11">
+                <a
+                  href={access.webUI.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open Agent <ExternalLink />
+                </a>
+              </Button>
+              {access.terminal.enabled && onOpenTerminalDrawer ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      aria-pressed={terminalDrawerOpen}
+                      aria-label="Toggle terminal drawer (Ctrl+`)"
+                      onClick={onOpenTerminalDrawer}
+                    >
+                      <SquareTerminal />
+                      Terminal
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Toggle terminal drawer (Ctrl+`)</TooltipContent>
+                </Tooltip>
+              ) : null}
+            </>
           ) : (
             <DisabledAction
               reason={access.webUI.disabledReason ?? "Agent unavailable"}
@@ -131,11 +191,11 @@ export function InstanceHeader({
                 <Link
                   to="/$projectId/instances/$instanceId"
                   params={{ projectId, instanceId: agent.id }}
-                  search={{ tab: "logs" }}
+                  search={{ tab: "runtime" }}
                   hash="provisioning-logs"
                 >
                   <FileText />
-                  View provisioning logs
+                  View runtime logs
                 </Link>
               </DropdownMenuItem>
               {canDelete ? (

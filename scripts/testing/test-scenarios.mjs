@@ -113,6 +113,16 @@ export const testScenarios = [
     evidence: "Conversation retained by configured Memory provider and exact marker recalled in a fresh Chat",
   },
   {
+    id: "coding-memory-recall",
+    module: "memory",
+    layer: "L4 live E2E",
+    execution: "manual",
+    executionId: "coding-memory-recall",
+    cost: "one retain and one fresh-session Recall per coding Harness, plus Memory extraction and embedding",
+    command: "npm run test:e2e:coding-memory",
+    evidence: "Persistent Codex and Claude Code Instances bind separate Durable Memories; actual Hindsight facts and fresh native CLI Recall reproduce a random reference absent from the query",
+  },
+  {
     id: "hermes-observability",
     module: "observability",
     layer: "L4 live E2E",

@@ -147,6 +147,7 @@ describe("HelmProjectOpenShellGatewayClient", () => {
       fullnameOverride: `openshell-${target.namespace}`,
       workload: { kind: "deployment" },
       gatewayConfig: { openshell: { version: 2 }, "openshell.gateway": { enable_gateway_service_routing: true },
+        "openshell.gateway.gateway_jwt": { ttl_secs: null },
         "openshell.drivers.kubernetes": { default_image: configuration.sandboxImage,
           sandbox_runtime_image: "quay.io/ai-openshell/sandbox:0.1.10", sandbox_uid: 10001, sandbox_gid: 10001 },
       },
@@ -183,6 +184,9 @@ describe("HelmProjectOpenShellGatewayClient", () => {
       "--api-versions", "agents.x-k8s.io/v1beta1/Sandbox",
       "--namespace", target.namespace, "--values", "-"], {input:commands[1]!.stdin!,encoding:"utf8"});
     const resources = parseAllDocuments(rendered).map(d => d.toJSON()).filter(Boolean);
+    const gatewayConfigMap = resources.find(r => r.kind === "ConfigMap" && r.metadata.name.endsWith("-config"));
+    expect(gatewayConfigMap.data["gateway.toml"]).toContain("[openshell.gateway.gateway_jwt]");
+    expect(gatewayConfigMap.data["gateway.toml"]).not.toMatch(/\[openshell\.gateway\.gateway_jwt\][\s\S]*?\bttl_secs\b/);
     const certgenSA = resources.find(r => r.kind === "ServiceAccount" && r.metadata.name.endsWith("-certgen"));
     expect(certgenSA.metadata.annotations["helm.sh/hook"]).toBe("pre-install,pre-upgrade");
     expect(resources.find(r => r.kind === "Job").spec.template.spec.imagePullSecrets).toEqual(configuration.imagePullSecrets);

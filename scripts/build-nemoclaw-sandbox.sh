@@ -10,39 +10,39 @@ readonly NEMOCLAW_VERSION="${NEMOCLAW_VERSION:-v0.1.0-rc.7}"
 
 case "$AGENT_PLATFORM" in
   hermes)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_HERMES_IMAGE:-ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev}"
+    readonly NEMOCLAW_IMAGE="${NEMOCLAW_HERMES_IMAGE:-ghcr.io/tasklattice/tali-agent-hermes:dev}"
     readonly FABRIC_ADAPTER=hermes
     readonly FABRIC_EXTRA=hermes-agent
     readonly FABRIC_STAGE=hermes
     ;;
   pi)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_PI_IMAGE:-ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:dev}"
+    readonly NEMOCLAW_IMAGE="${NEMOCLAW_PI_IMAGE:-ghcr.io/tasklattice/tali-agent-pi:dev}"
     readonly FABRIC_ADAPTER=""
     readonly FABRIC_EXTRA=""
     readonly FABRIC_STAGE=pi
     ;;
   codex)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_CODEX_IMAGE:-ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:dev}"
+    readonly NEMOCLAW_IMAGE="${NEMOCLAW_CODEX_IMAGE:-ghcr.io/tasklattice/tali-agent-codex:dev}"
     readonly FABRIC_ADAPTER=codex
     readonly FABRIC_EXTRA=codex
     readonly FABRIC_STAGE=codex
     ;;
   claude)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_CLAUDE_IMAGE:-ghcr.io/tasklattice/tali-nemoclaw-claude-sandbox:dev}"
+    readonly NEMOCLAW_IMAGE="${NEMOCLAW_CLAUDE_IMAGE:-ghcr.io/tasklattice/tali-agent-claude:dev}"
     readonly FABRIC_ADAPTER=claude
     readonly FABRIC_EXTRA=claude
     readonly FABRIC_STAGE=generic
     ;;
   openclaw)
-    readonly NEMOCLAW_IMAGE="${NEMOCLAW_OPENCLAW_IMAGE:-ghcr.io/tasklattice/tali-nemoclaw-openclaw-sandbox:dev}"
+    readonly NEMOCLAW_IMAGE="${NEMOCLAW_OPENCLAW_IMAGE:-ghcr.io/tasklattice/tali-agent-openclaw:dev}"
     readonly FABRIC_ADAPTER=openclaw
     readonly FABRIC_EXTRA=openclaw
     readonly FABRIC_STAGE=openclaw
     ;;
   *) echo "Unsupported NEMOCLAW_AGENT_PLATFORM: $AGENT_PLATFORM" >&2; exit 2 ;;
 esac
-readonly DEFAULT_UPSTREAM_IMAGE="tali-nemoclaw-${AGENT_PLATFORM}-upstream:${NEMOCLAW_VERSION#v}"
-readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/infra/docker/Dockerfile.nemoclaw-${AGENT_PLATFORM}"
+readonly DEFAULT_UPSTREAM_IMAGE="tali-agent-${AGENT_PLATFORM}-upstream:${NEMOCLAW_VERSION#v}"
+readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/infra/docker/agents/Dockerfile.${AGENT_PLATFORM}"
 
 case "$BUILD_OUTPUT" in
   local)

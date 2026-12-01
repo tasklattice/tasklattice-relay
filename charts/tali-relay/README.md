@@ -889,12 +889,12 @@ repositories, the required ImageStream names and version sources are:
 | Gateway and certgen | `gateway` | `openshell.image.tag` |
 | Supervisor | `supervisor` | `openshell.supervisor.image.tag` |
 | Trusted Sandbox runtime | `sandbox` | tag/digest in `openshell.sandboxRuntime.image` |
-| Default Sandbox | `tali-nemoclaw-hermes-sandbox` | defaults to the Hermes image |
-| Hermes | `tali-nemoclaw-hermes-sandbox` | `images.hermesSandbox.tag` |
-| Pi | `tali-nemoclaw-pi-sandbox` | `images.piSandbox.tag` |
-| Codex | `tali-nemoclaw-codex-sandbox` | `images.codexSandbox.tag` |
-| Claude Code | `tali-nemoclaw-claude-sandbox` | `images.claudeSandbox.tag` |
-| OpenClaw | `tali-nemoclaw-openclaw-sandbox` | `images.openclawSandbox.tag` |
+| Default Sandbox | `tali-agent-hermes` | defaults to the Hermes image |
+| Hermes | `tali-agent-hermes` | `images.hermesSandbox.tag` |
+| Pi | `tali-agent-pi` | `images.piSandbox.tag` |
+| Codex | `tali-agent-codex` | `images.codexSandbox.tag` |
+| Claude Code | `tali-agent-claude` | `images.claudeSandbox.tag` |
+| OpenClaw | `tali-agent-openclaw` | `images.openclawSandbox.tag` |
 | Runtime bridge | `tali-control` | `images.control.tag` |
 | Expert runtime | `tali-expert-agent-runtime` | `images.expertAgentRuntime.tag` |
 

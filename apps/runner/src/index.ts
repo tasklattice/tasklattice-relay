@@ -35,6 +35,7 @@ import {
   openShellWorkspace,
   issueOpenShellWebUiEndpoint,
   provisionOpenShellSandbox,
+  startOpenShellSandbox,
   type OpenShellTarget,
 } from "./openshell.js";
 import {
@@ -61,6 +62,9 @@ const isOpenShell = mode === "openshell-kubernetes";
 const states = new Map<string, SandboxState>();
 const activeProvisions = new Set<string>();
 const provisionTasks = new Map<string, Promise<void>>();
+const activeRestarts = new Set<string>();
+const restartAttempts = new Map<string, number>();
+const RESTART_COOLDOWN_MS = 5 * 60_000;
 const shutdownTimeoutMs = Number(
   getRunnerConfig().server.shutdownTimeoutMs ?? "540000",
 );
@@ -458,13 +462,59 @@ app.get("/v1/sandboxes/:name", async (request, response, next) => {
     if (
       (!isOpenShell && local?.phase === "FAILED") ||
       mode === "fixture" ||
-      activeProvisions.has(key)
+      activeProvisions.has(key) ||
+      activeRestarts.has(key)
     )
       return void response.json(
         local ?? { name, agentPlatform, phase: "NOT_FOUND", logs: [] },
       );
     if (isOpenShell) {
       const observed = await observeOpenShellSandbox(name, openShellTarget);
+      const observedPhase = observed?.phase?.toLowerCase();
+      if (
+        observedPhase === "stopped" &&
+        !shuttingDown &&
+        local?.phase !== "DESTROYING" &&
+        Date.now() - (restartAttempts.get(key) ?? 0) >= RESTART_COOLDOWN_MS
+      ) {
+        restartAttempts.set(key, Date.now());
+        activeRestarts.add(key);
+        const restarting: SandboxState = {
+          name,
+          agentPlatform,
+          phase: "PROVISIONING",
+          provisioningStage: "POD",
+          ...(local?.operationId ? { operationId: local.operationId } : {}),
+          logs: [
+            ...(local?.logs ?? []),
+            "OpenShell sandbox stopped; restarting...",
+          ],
+        };
+        states.set(key, restarting);
+        void startOpenShellSandbox(name, openShellTarget).then(
+          () => {
+            activeRestarts.delete(key);
+          },
+          (error) => {
+            activeRestarts.delete(key);
+            const current = states.get(key) ?? restarting;
+            states.set(key, {
+              name,
+              agentPlatform,
+              phase: "FAILED",
+              ...(current.operationId
+                ? { operationId: current.operationId }
+                : {}),
+              logs: [...current.logs, "OpenShell sandbox restart failed."],
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "OpenShell sandbox restart failed.",
+            });
+          },
+        );
+        return void response.json(restarting);
+      }
       const phase = observedOpenShellPhase(observed?.phase, local);
       let httpEndpoint = local?.httpEndpoint;
       const platformRuntime = getAgentPlatformRuntime(agentPlatform);
@@ -494,6 +544,13 @@ app.get("/v1/sandboxes/:name", async (request, response, next) => {
           };
         }
       }
+      const failureMessage =
+        phase === "FAILED"
+          ? local?.error ??
+            (observed?.phase
+              ? `OpenShell sandbox entered ${observed.phase} state.`
+              : undefined)
+          : undefined;
       const next: SandboxState = {
         name,
         agentPlatform,
@@ -507,7 +564,7 @@ app.get("/v1/sandboxes/:name", async (request, response, next) => {
               : {}),
         ...(local?.operationId ? { operationId: local.operationId } : {}),
         logs: local?.logs ?? [],
-        ...(phase === "FAILED" && local?.error ? { error: local.error } : {}),
+        ...(failureMessage ? { error: failureMessage } : {}),
         ...(httpEndpoint ? { httpEndpoint } : {}),
       };
       if (phase === "NOT_FOUND") states.delete(key);
@@ -561,6 +618,8 @@ app.delete("/v1/sandboxes/:name", async (request, response, next) => {
       await deleteOpenShellProvider(name, openShellTarget);
     }
     states.delete(key);
+    activeRestarts.delete(key);
+    restartAttempts.delete(key);
     response.status(202).json({
       name,
       agentPlatform,

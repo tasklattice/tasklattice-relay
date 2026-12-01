@@ -22,6 +22,7 @@
     "test:matrix:summary": "node scripts/testing/render-test-matrix.mjs",
     "test:e2e:live": "node --env-file-if-exists=.env scripts/testing/live-hermes-golden-path.mjs",
     "test:e2e:native-memory": "node scripts/testing/live-native-memory.mjs",
+    "test:e2e:coding-memory": "node --env-file-if-exists=.env scripts/testing/live-coding-memory.mjs",
     "test:project-resource-ownership": "node --test scripts/testing/project-openshell-owner.test.mjs",
     "test:e2e:project-resource-ownership": "node --import tsx scripts/testing/live-project-resource-ownership.mts",
     "test:e2e:expert-agents": "node --env-file-if-exists=.env scripts/testing/live-expert-agent-release0.mjs",
@@ -43,7 +44,7 @@
     "images:build:dev:litellm": "node scripts/prepare-litellm-local.mjs",
     "images:build:dev:demo-test": "docker build --pull -f infra/docker/Dockerfile --target demo-test -t ghcr.io/tasklattice/demo-test:dev .",
     "images:build:dev:example-mcp": "npm run images:build:dev:demo-test",
-    "images:build:dev:sandbox:hermes": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=hermes NEMOCLAW_HERMES_IMAGE=ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev bash scripts/build-nemoclaw-sandbox.sh",
+    "images:build:dev:sandbox:hermes": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=hermes NEMOCLAW_HERMES_IMAGE=ghcr.io/tasklattice/tali-agent-hermes:dev bash scripts/build-nemoclaw-sandbox.sh",
     "helm:deploy:dev": "bash scripts/deploy-local.sh deploy",
     "helm:deploy:dev:keycloak": "bash scripts/deploy-local.sh deploy --keycloak",
     "helm:deploy:dev:example-mcp": "bash scripts/deploy-local.sh deploy --example-mcp",
@@ -85,13 +86,13 @@
     "test:project-initialization:postgres": "node scripts/testing/integration-project-initialization.mjs",
     "test:component-init:containers": "node scripts/testing/component-init-containers.mjs",
     "test:component-config:containers": "node scripts/testing/component-config-containers.mjs",
-    "images:build:dev:sandbox:pi": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=pi NEMOCLAW_PI_IMAGE=ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:dev bash scripts/build-nemoclaw-sandbox.sh",
+    "images:build:dev:sandbox:pi": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=pi NEMOCLAW_PI_IMAGE=ghcr.io/tasklattice/tali-agent-pi:dev bash scripts/build-nemoclaw-sandbox.sh",
     "test:runtime:config": "python3 scripts/testing/fabric-runtime.test.py",
     "test:runtime:dependencies": "npm --prefix infra/npm/hindsight-coding-agents audit --omit=dev --audit-level=high",
     "test:runtime:offline": "bash scripts/testing/coding-hindsight-offline.sh",
-    "images:build:dev:sandbox:codex": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=codex NEMOCLAW_CODEX_IMAGE=ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:dev bash scripts/build-nemoclaw-sandbox.sh",
-    "images:build:dev:sandbox:claude": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=claude NEMOCLAW_CLAUDE_IMAGE=ghcr.io/tasklattice/tali-nemoclaw-claude-sandbox:dev bash scripts/build-nemoclaw-sandbox.sh",
-    "images:build:dev:sandbox:openclaw": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=openclaw NEMOCLAW_OPENCLAW_IMAGE=ghcr.io/tasklattice/tali-nemoclaw-openclaw-sandbox:dev bash scripts/build-nemoclaw-sandbox.sh"
+    "images:build:dev:sandbox:codex": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=codex NEMOCLAW_CODEX_IMAGE=ghcr.io/tasklattice/tali-agent-codex:dev bash scripts/build-nemoclaw-sandbox.sh",
+    "images:build:dev:sandbox:claude": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=claude NEMOCLAW_CLAUDE_IMAGE=ghcr.io/tasklattice/tali-agent-claude:dev bash scripts/build-nemoclaw-sandbox.sh",
+    "images:build:dev:sandbox:openclaw": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=openclaw NEMOCLAW_OPENCLAW_IMAGE=ghcr.io/tasklattice/tali-agent-openclaw:dev bash scripts/build-nemoclaw-sandbox.sh"
   },
   "devDependencies": {
     "yaml": "^2.8.1"

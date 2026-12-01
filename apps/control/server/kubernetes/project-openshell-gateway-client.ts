@@ -134,6 +134,11 @@ export function projectOpenShellGatewayValues(
     gatewayConfig: {
       "openshell": { version: 2 },
       "openshell.gateway": { enable_gateway_service_routing: true },
+      // Omit gateway_jwt.ttl_secs so OpenShell issues non-expiring sandbox
+      // session credentials (while keeping the 15m default for extension
+      // tokens). With a 3600s TTL, supervisor monotonic refresh timers miss
+      // wall-clock expiry whenever a host/VM sleeps for ~10+ minutes.
+      "openshell.gateway.gateway_jwt": { ttl_secs: null },
       "openshell.drivers.kubernetes": {
         default_image: configuration.sandboxImage,
         sandbox_runtime_image: configuration.sandboxRuntimeImage ?? "quay.io/ai-openshell/sandbox:0.1.10",

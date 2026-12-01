@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=tali-nemoclaw-hermes-upstream:local
+ARG BASE_IMAGE=tali-agent-hermes-upstream:local
 FROM ${BASE_IMAGE}
 LABEL io.tasklattice.agent.platform="hermes"
 USER root

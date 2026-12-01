@@ -170,7 +170,7 @@ describe("OpenShell Kubernetes command contract", () => {
       "/tmp/openshell-policy.yaml",
       "/tmp/tali-run-telemetry.env",
     );
-    expect(args).toContain("ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev");
+    expect(args).toContain("ghcr.io/tasklattice/tali-agent-hermes:dev");
     expect(args).toContain("tali.ai/managed=true");
     expect(args).toContain("tali.io/runtime-provider=nemoclaw");
     expect(args).toContain("tali.io/nemoclaw-version=0.1.0-rc.7");

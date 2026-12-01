@@ -2,7 +2,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { injectAgentDocument } from "./document";
 
-function bootDocument(navigator = class {}) {
+function bootDocument(navigator = class {}, platform = "hermes") {
   const prefix = `/_agent-ui/session/${"a".repeat(43)}/`;
   const publicBase = "/project/instance/ui/";
   const href = `http://localhost:38080${publicBase}`;
@@ -16,7 +16,7 @@ function bootDocument(navigator = class {}) {
   const xhr = class { open() {} };
   const history = {} as History;
   const window = { fetch, WebSocket: class {}, EventSource: class {}, addEventListener() {} };
-  const html = injectAgentDocument("<head></head>", prefix, "hermes", publicBase);
+  const html = injectAgentDocument("<head></head>", prefix, platform, publicBase);
   const bootstrap = html.match(/<script>([\s\S]*?)<\/script>/)![1]!;
   runInNewContext(bootstrap, { window, history, location: { href, replace, assign },
     document: { baseURI: new URL(prefix, href).href, addEventListener() {} },
@@ -24,7 +24,8 @@ function bootDocument(navigator = class {}) {
     HTMLLinkElement: link, HTMLScriptElement: script, HTMLImageElement: img,
     setInterval() { return 0; }, clearInterval() {} });
   return { prefix, publicBase, href, fetch, replace, assign, history,
-    navigator: new navigator(), window: window as typeof window & { sessionStorage: Storage } };
+    navigator: new navigator(),
+    window: window as typeof window & { localStorage: Storage; sessionStorage: Storage } };
 }
 
 describe("native Agent document navigation", () => {
@@ -56,5 +57,20 @@ describe("native Agent document navigation", () => {
     const second = bootDocument();
     expect(second.window.sessionStorage.getItem("hermes.pty.token.chat")).toBeNull();
     expect(first.window.sessionStorage.getItem("hermes.pty.token.chat")).toBe("first-tab");
+  });
+
+  it("defaults OpenClaw Control UI system locale to English", () => {
+    const zhNavigator = class {
+      get language() { return "zh-CN"; }
+      get languages() { return ["zh-CN", "zh"]; }
+    };
+    const openclaw = bootDocument(zhNavigator, "openclaw");
+    expect((openclaw.navigator as { language: string }).language).toBe("en-US");
+    expect((openclaw.navigator as { languages: string[] }).languages).toEqual(["en-US", "en"]);
+
+    const hermes = bootDocument(class {
+      get language() { return "zh-CN"; }
+    }, "hermes");
+    expect((hermes.navigator as { language: string }).language).toBe("zh-CN");
   });
 });

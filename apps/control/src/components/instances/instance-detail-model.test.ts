@@ -49,12 +49,13 @@ const agent = {
 } satisfies Agent;
 
 describe("instance detail model", () => {
-  it("normalizes invalid tabs to overview", () => {
-    expect(normalizeInstanceDetailTab("capabilities")).toBe("capabilities");
-    expect(normalizeInstanceDetailTab("auditor-log")).toBe("logs");
-    expect(normalizeInstanceDetailTab("activity")).toBe("activity");
+  it("normalizes valid and invalid tabs cleanly", () => {
+    expect(normalizeInstanceDetailTab("overview")).toBe("overview");
+    expect(normalizeInstanceDetailTab("tools")).toBe("tools");
+    expect(normalizeInstanceDetailTab("identity")).toBe("identity");
+    expect(normalizeInstanceDetailTab("runs")).toBe("runs");
+    expect(normalizeInstanceDetailTab("runtime")).toBe("runtime");
     expect(normalizeInstanceDetailTab("terminal")).toBe("terminal");
-    expect(normalizeInstanceDetailTab("runtime")).toBe("overview");
     expect(normalizeInstanceDetailTab("unknown")).toBe("overview");
   });
 

@@ -64,7 +64,7 @@ export function InstanceSummaryLink({
   icon: Icon,
   instanceId,
   label,
-  tab = "capabilities",
+  tab = "tools",
   value,
 }: {
   hash?: string;

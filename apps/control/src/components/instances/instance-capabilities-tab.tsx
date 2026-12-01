@@ -16,6 +16,7 @@ import { useCurrentProjectId } from "@/hooks/use-project";
 import { DetailCardHeader } from "./instance-detail-shared";
 import { InstanceResourceSection } from "./instance-detail-layout";
 import { AgentCapabilityMatrix } from "./instance-agent-profile";
+import { InstanceCallableAgentsCard } from "./instance-callable-agents-card";
 
 function EmptyCapability({ label }: { label: string }) {
   return (
@@ -69,10 +70,13 @@ export function InstanceCapabilitiesTab({
       },
   );
   return (
-    <div role="tabpanel" aria-label="Capabilities" className="space-y-4 pt-5">
-      <AgentCapabilityMatrix capabilities={capabilities} protocol={protocol} />
+    <div
+      role="tabpanel"
+      aria-label="Tools & Knowledge"
+      className="space-y-5 pt-5"
+    >
       <Card variant="data" className="@container/resources">
-        <DetailCardHeader title="Attached resources" />
+        <DetailCardHeader title="Bound tools & knowledge" />
         <InstanceResourceSection id="skills" title="Skills" icon={Sparkles}>
           {skills.length ? (
             skills.map((skill) => (
@@ -240,6 +244,10 @@ export function InstanceCapabilitiesTab({
           )}
         </InstanceResourceSection>
       </Card>
+      <div id="collaborators" className="scroll-mt-24">
+        <InstanceCallableAgentsCard agent={agent} />
+      </div>
+      <AgentCapabilityMatrix capabilities={capabilities} protocol={protocol} />
     </div>
   );
 }

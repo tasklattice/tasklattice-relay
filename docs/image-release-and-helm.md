@@ -9,9 +9,11 @@ TaskLattice Relay publishes **seven first-party images**:
 | `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, and PostgreSQL control data | amd64, arm64 |
 | `tali-openshell-runner` | `infra/docker/Dockerfile`, target `runner` | Invokes OpenShell to create, observe, connect to, and destroy Sandboxes | amd64, arm64 |
 | `demo-test` | `infra/docker/Dockerfile`, target `demo-test` | Multi-mode MCP and managed A2A example runtime | amd64, arm64 |
-| `tali-nemoclaw-hermes-sandbox` | The same script (`hermes`) + `Dockerfile.nemoclaw-hermes` | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
-| `tali-nemoclaw-pi-sandbox` | The same script (`pi`) + `Dockerfile.nemoclaw-pi` | Pi Fabric console | amd64, arm64 |
-| `tali-nemoclaw-codex-sandbox` | The same script (`codex`) + `Dockerfile.nemoclaw-codex` | Codex Fabric console | amd64, arm64 |
+| `tali-agent-hermes` | The same script (`hermes`) + `infra/docker/agents/Dockerfile.hermes` | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
+| `tali-agent-pi` | The same script (`pi`) + `infra/docker/agents/Dockerfile.pi` | Pi Fabric console | amd64, arm64 |
+| `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.codex` | Codex Fabric console | amd64, arm64 |
+| `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.claude` | Claude Code Fabric console | amd64, arm64 |
+| `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.openclaw` | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
 | `tali-expert-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Managed specialist runtime | amd64, arm64 |
 
 Runtime dependencies include PostgreSQL, LiteLLM, Docling, Hindsight, the Agent
@@ -57,9 +59,9 @@ Every Agent build pipeline follows the same layering convention:
 
 ```text
 selected upstream source tag + selected base image tag
-  -> tali-nemoclaw-<agent>-upstream:<release> (build-time only)
-  -> infra/docker/Dockerfile.nemoclaw-<agent>
-  -> ghcr.io/<owner>/tali-nemoclaw-<agent>-sandbox:<release>
+  -> tali-agent-<agent>-upstream:<release> (build-time only)
+  -> infra/docker/agents/Dockerfile.<agent>
+  -> ghcr.io/<owner>/tali-agent-<agent>:<release>
 ```
 
 The selected source tag must resolve to the reviewed commit. Update the release

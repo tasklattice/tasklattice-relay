@@ -639,10 +639,10 @@ describe("Instance Access Policy lifecycle", () => {
     fetchRequest.mockRestore();
   });
 
-  it("translates Hermes JSON-RPC delegation to an HTTP+JSON A2A Agent", async () => {
+  it.each(["hermes", "openclaw"] as const)("translates %s JSON-RPC delegation to an HTTP+JSON A2A Agent", async (agentPlatform) => {
     const setup = await configuredService();
     const coordinator = await createConfiguredInstance(setup, {
-      agentPlatform: "hermes",
+      agentPlatform,
     });
     const garden = new AgentGardenStore(
       setup.store.projectId,

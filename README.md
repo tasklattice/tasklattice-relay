@@ -147,9 +147,11 @@ resolves to that exact value.
 | Runtime runner           | `ghcr.io/tasklattice/tali-openshell-runner:<release>`          | OpenShell sandbox lifecycle and terminal relay     |
 | LiteLLM                  | `ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1`             | Model gateway, virtual keys, and spend attribution; published by [tasklattice-litellm-guard](https://github.com/tasklattice/tasklattice-litellm-guard) at a pinned tag |
 | Demo test runtime        | `ghcr.io/tasklattice/demo-test:<release>`                       | Multi-mode MCP and managed A2A example runtime      |
-| Hermes sandbox           | `ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:<release>`   | Default Supervisor sandbox                         |
-| Pi sandbox               | `ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:<release>` | Pi Fabric console sandbox |
-| Codex sandbox | `ghcr.io/tasklattice/tali-nemoclaw-codex-sandbox:<release>` | Codex Fabric console sandbox |
+| Hermes sandbox           | `ghcr.io/tasklattice/tali-agent-hermes:<release>`   | Default Supervisor sandbox                         |
+| Pi sandbox               | `ghcr.io/tasklattice/tali-agent-pi:<release>` | Pi Fabric console sandbox |
+| Codex sandbox | `ghcr.io/tasklattice/tali-agent-codex:<release>` | Codex Fabric console sandbox |
+| Claude Code sandbox | `ghcr.io/tasklattice/tali-agent-claude:<release>` | Claude Code Fabric console sandbox |
+| OpenClaw sandbox | `ghcr.io/tasklattice/tali-agent-openclaw:<release>` | OpenClaw Fabric Web UI & TUI sandbox |
 | Expert runtime           | `ghcr.io/tasklattice/tali-expert-agent-runtime:<release>` | Managed specialist runtime |
 | PostgreSQL + pgvector    | `pgvector/pgvector:0.8.6-pg17`                                  | Control data, LiteLLM data, and knowledge vectors  |
 | Docling Serve            | `ghcr.io/docling-project/docling-serve-cpu:v1.29.0`              | Layout-aware parsing, table extraction, and OCR    |

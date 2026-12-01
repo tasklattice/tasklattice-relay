@@ -79,6 +79,11 @@ function nativeBootstrap(prefix: string, platform: string, publicBase: string, e
   };
   Object.assign(window, { __HERMES_BASE_PATH__: publicBase.replace(/\/$/, ""), __OPENCLAW_CONTROL_UI_BASE_PATH__: publicBase.replace(/\/$/, "") });
   if (platform === "openclaw") {
+    // Default OpenClaw's system-locale fallback to English inside Relay's
+    // opaque-origin document while still letting users pick another language
+    // in OpenClaw Settings during the session.
+    Object.defineProperty(Navigator.prototype, "language", { get: () => "en-US", configurable: true });
+    Object.defineProperty(Navigator.prototype, "languages", { get: () => ["en-US", "en"], configurable: true });
     const gatewayUrl = new URL(root);
     gatewayUrl.protocol = root.protocol === "https:" ? "wss:" : "ws:";
     // OpenClaw's supported native bootstrap supplies connection settings. This

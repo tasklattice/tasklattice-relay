@@ -65,19 +65,19 @@ images:
     tag: ""
     pullPolicy: IfNotPresent
   hermesSandbox:
-    repository: tali-nemoclaw-hermes-sandbox
+    repository: tali-agent-hermes
     tag: ""
   piSandbox:
-    repository: tali-nemoclaw-pi-sandbox
+    repository: tali-agent-pi
     tag: ""
   codexSandbox:
-    repository: tali-nemoclaw-codex-sandbox
+    repository: tali-agent-codex
     tag: ""
   claudeSandbox:
-    repository: tali-nemoclaw-claude-sandbox
+    repository: tali-agent-claude
     tag: ""
   openclawSandbox:
-    repository: tali-nemoclaw-openclaw-sandbox
+    repository: tali-agent-openclaw
     tag: ""
   postgres:
     repository: pgvector/pgvector

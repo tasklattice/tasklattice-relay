@@ -33,7 +33,7 @@ for (const platform of requested) {
         TALI_EXPECT_NEMOCLAW_RUNTIME: "1",
         TALI_VALIDATION_INFERENCE: process.env.TALI_LIVE_RUNTIME_INFERENCE === "1" ? "1" : "0",
         TALI_VALIDATION_AGENT_PLATFORM: platform,
-        TALI_VALIDATION_KEEP_AGENT: "0",
+        TALI_VALIDATION_KEEP_AGENT: process.env.TALI_VALIDATION_KEEP_AGENT ?? "1",
       },
       stdio: "inherit",
     },

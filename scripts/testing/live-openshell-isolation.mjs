@@ -140,7 +140,7 @@ async function main() {
       },
     }, null, 2));
   } finally {
-    if (createdAgentId && process.env.TALI_LIVE_E2E_KEEP_RESOURCES !== "1") {
+    if (createdAgentId && process.env.TALI_LIVE_E2E_KEEP_RESOURCES === "0") {
       await client.project(
         project.id,
         `/instances/${encodeURIComponent(createdAgentId)}`,

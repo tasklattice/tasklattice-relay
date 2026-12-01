@@ -4,18 +4,21 @@ import type {
   InstanceLifecycleOperation,
   SupervisorAgentInstanceDetail,
 } from "@tali/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentCreationExperience } from "@/components/agents/agent-creation-experience";
+import {
+  AgentTerminalDockBar,
+  AgentTerminalWorkspace,
+  useAgentTerminalWorkspace,
+} from "@/components/agents/agent-terminal-panel";
 import { A2aInstanceDetail } from "@/components/instances/a2a-instance-detail";
-import { AgentInstanceActivityTab } from "@/components/instances/agent-instance-activity-tab";
 import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
-import { InstanceAuditorLogTab } from "@/components/instances/instance-auditor-log-tab";
 import { InstanceCapabilitiesTab } from "@/components/instances/instance-capabilities-tab";
 import { InstanceConfigurationTab } from "@/components/instances/instance-configuration-tab";
 import { InstanceHeader } from "@/components/instances/instance-detail-header";
 import {
-  instanceDetailTabSearchValues,
+  instanceDetailTabs,
   getInstanceAccessState,
   normalizeInstanceDetailTab,
   resolveAvailableInstanceDetailTab,
@@ -29,21 +32,22 @@ import {
 } from "@/components/instances/instance-detail-states";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
-import { InstanceTerminalTab } from "@/components/instances/instance-terminal-tab";
+import { InstanceRunsTracesTab } from "@/components/instances/instance-runs-traces-tab";
+import { InstanceRuntimeTab } from "@/components/instances/instance-runtime-tab";
+import { useSidebar } from "@/components/ui/sidebar";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { ApiError, api, projectScopedPath } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 const tabSearch = z.preprocess(
   (value) =>
     typeof value === "string" &&
-    instanceDetailTabSearchValues.includes(
-      value as (typeof instanceDetailTabSearchValues)[number],
-    )
+    instanceDetailTabs.includes(value as InstanceDetailTab)
       ? value
       : undefined,
-  z.enum(instanceDetailTabSearchValues).optional(),
+  z.enum(instanceDetailTabs).optional(),
 );
 
 export const Route = createFileRoute("/$projectId/instances/$instanceId")({
@@ -69,7 +73,7 @@ function AgentDetail() {
       !(error instanceof ApiError && error.status === 404) && failureCount < 2,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (activeTab === "terminal" || activeTab === "logs") return 5_000;
+      if (activeTab === "terminal" || activeTab === "runtime") return 5_000;
       if (status !== "PROVISIONING" && status !== "DESTROYING") return false;
       return typeof document !== "undefined" &&
         document.visibilityState === "hidden"
@@ -176,7 +180,10 @@ function SupervisorInstanceDetail({
   const queryClient = useQueryClient();
   const scope = useProjectQueryScope();
   const permissions = useProjectPermissions();
+  const sidebar = useSidebar();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMinimized, setDrawerMinimized] = useState(false);
   const modelRouting = useQuery({
     queryKey: scope.key("model-routing", agent.modelRoutingId),
     queryFn: () => api.getModelRouting(agent.modelRoutingId),
@@ -208,8 +215,16 @@ function SupervisorInstanceDetail({
     enabled: permissions.canUseAgentTerminal && agent.status === "READY",
     retry: 1,
     staleTime: 5_000,
-    refetchInterval: activeTab === "terminal" ? 5_000 : false,
+    refetchInterval: activeTab === "terminal" || drawerOpen ? 5_000 : false,
   });
+  const availableTerminalTargets = useMemo(
+    () => (terminalTargets.data ?? []).filter((target) => target.available),
+    [terminalTargets.data],
+  );
+  const terminalWorkspace = useAgentTerminalWorkspace(
+    agentId,
+    availableTerminalTargets,
+  );
   const remove = useMutation({
     mutationFn: () => api.deleteInstance(agentId),
     onSuccess: async (result) => {
@@ -272,7 +287,7 @@ function SupervisorInstanceDetail({
   );
 
   useEffect(() => {
-    if (activeTab !== "terminal") return;
+    if (activeTab !== "terminal" && !drawerOpen) return;
     if (access.terminal.enabled) {
       terminalWasOpen.current = true;
       setTerminalNotice("");
@@ -285,31 +300,144 @@ function SupervisorInstanceDetail({
       );
     }
     terminalWasOpen.current = false;
-    void navigate({
-      to: "/$projectId/instances/$instanceId",
-      params: { projectId, instanceId: agentId },
-      search: { tab: "overview" },
-      replace: true,
-    });
+    setDrawerOpen(false);
+    setDrawerMinimized(false);
+    terminalWorkspace.closeAllTabs();
+    if (activeTab === "terminal") {
+      void navigate({
+        to: "/$projectId/instances/$instanceId",
+        params: { projectId, instanceId: agentId },
+        search: { tab: "overview" },
+        replace: true,
+      });
+    }
   }, [
     access.terminal.enabled,
     activeTab,
     agent.status,
     agentId,
+    drawerOpen,
     navigate,
     projectId,
     terminalTargets.isPending,
+    terminalWorkspace.closeAllTabs,
   ]);
+
+  // Keep a live session ready whenever the Terminal tab or bottom drawer is active.
+  useEffect(() => {
+    if (!access.terminal.enabled) return;
+    if (renderedTab === "terminal" || drawerOpen) {
+      terminalWorkspace.ensureAtLeastOneTab();
+    }
+  }, [
+    access.terminal.enabled,
+    drawerOpen,
+    renderedTab,
+    terminalWorkspace.ensureAtLeastOneTab,
+  ]);
+
+  // If the user leaves the Terminal tab while sessions are open, automatically
+  // dock the live sessions into the bottom drawer so their TUI stays connected.
+  const previousRenderedTab = useRef<InstanceDetailTab>(renderedTab);
+  useEffect(() => {
+    if (
+      previousRenderedTab.current === "terminal" &&
+      renderedTab !== "terminal" &&
+      terminalWorkspace.tabs.length > 0 &&
+      access.terminal.enabled
+    ) {
+      setDrawerOpen(true);
+      setDrawerMinimized(false);
+    }
+    previousRenderedTab.current = renderedTab;
+  }, [access.terminal.enabled, renderedTab, terminalWorkspace.tabs.length]);
+
+  const openOrToggleDrawer = () => {
+    if (!access.terminal.enabled) return;
+    if (renderedTab === "terminal") {
+      terminalWorkspace.ensureAtLeastOneTab();
+      return;
+    }
+    if (drawerOpen && !drawerMinimized) {
+      setDrawerMinimized(true);
+      return;
+    }
+    terminalWorkspace.ensureAtLeastOneTab();
+    setDrawerOpen(true);
+    setDrawerMinimized(false);
+  };
+
+  // Standard Ctrl+` shortcut toggles the OCP-style bottom terminal drawer.
+  useEffect(() => {
+    if (!access.terminal.enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key === "`"
+      ) {
+        event.preventDefault();
+        if (renderedTab === "terminal") {
+          setDrawerOpen(true);
+          setDrawerMinimized(false);
+          void navigate({
+            to: "/$projectId/instances/$instanceId",
+            params: { projectId, instanceId: agentId },
+            search: { tab: "overview" },
+          });
+          return;
+        }
+        setDrawerOpen((open) => {
+          if (!open) {
+            terminalWorkspace.ensureAtLeastOneTab();
+            setDrawerMinimized(false);
+            return true;
+          }
+          setDrawerMinimized((minimized) => !minimized);
+          return true;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    access.terminal.enabled,
+    agentId,
+    navigate,
+    projectId,
+    renderedTab,
+    terminalWorkspace.ensureAtLeastOneTab,
+  ]);
+
+  const showBottomDrawer =
+    access.terminal.enabled &&
+    renderedTab !== "terminal" &&
+    drawerOpen &&
+    terminalWorkspace.tabs.length > 0;
+
+  const bottomPaddingStyle = showBottomDrawer
+    ? {
+        paddingBottom: drawerMinimized
+          ? "3.25rem"
+          : terminalWorkspace.drawerExpanded
+            ? "82dvh"
+            : `${terminalWorkspace.drawerHeight + 24}px`,
+      }
+    : undefined;
 
   const platform = getAgentPlatformPresentation(agent.agentPlatform);
   return (
-    <div>
+    <div style={bottomPaddingStyle}>
       <InstanceHeader
         access={access}
         agent={visibleAgent}
         canDelete={permissions.canDeleteAgents}
         platform={platform}
+        terminalDrawerOpen={showBottomDrawer && !drawerMinimized}
         onDelete={() => setDeleteOpen(true)}
+        onOpenTerminalDrawer={openOrToggleDrawer}
       />
       <InstanceTabs
         active={renderedTab}
@@ -327,12 +455,21 @@ function SupervisorInstanceDetail({
       {renderedTab === "overview" ? (
         <InstanceOverviewTab
           agent={visibleAgent}
+          includeSandboxAudit={permissions.canViewSensitiveAgentAudit}
+          runtimeView={detail.runtimeView}
           {...(modelRouting.data?.name
             ? { modelRoutingName: modelRouting.data.name }
             : {})}
         />
       ) : null}
-      {renderedTab === "configuration" ? (
+      {renderedTab === "tools" ? (
+        <InstanceCapabilitiesTab
+          agent={visibleAgent}
+          capabilities={detail.capabilities}
+          protocol={detail.protocols[0]}
+        />
+      ) : null}
+      {renderedTab === "identity" ? (
         <InstanceConfigurationTab
           agent={visibleAgent}
           form={detail.form}
@@ -340,36 +477,114 @@ function SupervisorInstanceDetail({
           role={detail.role}
         />
       ) : null}
-      {renderedTab === "capabilities" ? (
-        <InstanceCapabilitiesTab
-          agent={visibleAgent}
-          capabilities={detail.capabilities}
-          protocol={detail.protocols[0]}
-        />
+      {renderedTab === "runs" ? (
+        <InstanceRunsTracesTab agent={visibleAgent} />
       ) : null}
-      {renderedTab === "activity" ? (
-        <AgentInstanceActivityTab
+      {renderedTab === "runtime" ? (
+        <InstanceRuntimeTab
           detail={{ ...detail, instance: visibleAgent }}
-          loading={permissions.canViewAgentLogs && runtimeLogs.isPending}
-          {...(permissions.canViewAgentLogs && runtimeLogs.error
-            ? { error: runtimeLogs.error }
-            : {})}
-          onRetry={() => void runtimeLogs.refetch()}
-        />
-      ) : null}
-      {renderedTab === "logs" ? (
-        <InstanceAuditorLogTab
-          agent={visibleAgent}
           includeSandboxAudit={permissions.canViewSensitiveAgentAudit}
+          lifecycleLoading={permissions.canViewAgentLogs && runtimeLogs.isPending}
+          {...(permissions.canViewAgentLogs && runtimeLogs.error
+            ? { lifecycleError: runtimeLogs.error }
+            : {})}
+          onRetryLifecycle={() => void runtimeLogs.refetch()}
         />
       ) : null}
-      {renderedTab === "terminal" ? (
-        <InstanceTerminalTab
-          agent={visibleAgent}
-          targets={(terminalTargets.data ?? []).filter(
-            (target) => target.available,
+      {renderedTab === "terminal" && terminalWorkspace.tabs.length > 0 ? (
+        <div role="tabpanel" aria-label="Terminal" className="pt-4">
+          <AgentTerminalWorkspace
+            activeTabId={terminalWorkspace.activeTabId}
+            agentId={visibleAgent.id}
+            agentPlatform={visibleAgent.agentPlatform}
+            mode="tab"
+            tabs={terminalWorkspace.tabs}
+            targets={terminalWorkspace.availableTargets}
+            onActiveTabChange={terminalWorkspace.setActiveTabId}
+            onAddTab={terminalWorkspace.addTab}
+            onCloseTab={(tabId) => {
+              terminalWorkspace.closeTab(tabId);
+            }}
+            onConnectionChange={terminalWorkspace.updateConnection}
+            onDockToDrawer={() => {
+              setDrawerOpen(true);
+              setDrawerMinimized(false);
+              void navigate({
+                to: "/$projectId/instances/$instanceId",
+                params: { projectId, instanceId: agentId },
+                search: { tab: "overview" },
+              });
+            }}
+            onReconnectTab={terminalWorkspace.reconnectTab}
+          />
+        </div>
+      ) : null}
+      {showBottomDrawer ? (
+        <div
+          className={cn(
+            "fixed right-0 bottom-0 left-0 z-30 transition-[left] duration-200 ease-linear",
+            sidebar.state === "expanded"
+              ? "md:left-(--sidebar-width)"
+              : "md:left-(--sidebar-width-icon)",
           )}
-        />
+        >
+          <div className={drawerMinimized ? "hidden" : "block"}>
+            <AgentTerminalWorkspace
+              activeTabId={terminalWorkspace.activeTabId}
+              agentId={visibleAgent.id}
+              agentPlatform={visibleAgent.agentPlatform}
+              drawerExpanded={terminalWorkspace.drawerExpanded}
+              drawerHeight={terminalWorkspace.drawerHeight}
+              mode="drawer"
+              tabs={terminalWorkspace.tabs}
+              targets={terminalWorkspace.availableTargets}
+              onActiveTabChange={terminalWorkspace.setActiveTabId}
+              onAddTab={terminalWorkspace.addTab}
+              onCloseDrawer={() => {
+                setDrawerOpen(false);
+                setDrawerMinimized(false);
+                terminalWorkspace.closeAllTabs();
+              }}
+              onCloseTab={(tabId) => {
+                const becameEmpty = terminalWorkspace.closeTab(tabId);
+                if (becameEmpty) {
+                  setDrawerOpen(false);
+                  setDrawerMinimized(false);
+                }
+              }}
+              onConnectionChange={terminalWorkspace.updateConnection}
+              onDrawerHeightChange={terminalWorkspace.updateDrawerHeight}
+              onExpandFullTab={() => {
+                setDrawerOpen(false);
+                setDrawerMinimized(false);
+                void navigate({
+                  to: "/$projectId/instances/$instanceId",
+                  params: { projectId, instanceId: agentId },
+                  search: { tab: "terminal" },
+                });
+              }}
+              onMinimizeDrawer={() => setDrawerMinimized(true)}
+              onReconnectTab={terminalWorkspace.reconnectTab}
+              onToggleDrawerExpanded={() =>
+                terminalWorkspace.setDrawerExpanded((value) => !value)
+              }
+            />
+          </div>
+          {drawerMinimized ? (
+            <AgentTerminalDockBar
+              activeTabId={terminalWorkspace.activeTabId}
+              tabs={terminalWorkspace.tabs}
+              onAddTab={() => terminalWorkspace.addTab()}
+              onCloseDrawer={() => {
+                setDrawerOpen(false);
+                setDrawerMinimized(false);
+                terminalWorkspace.closeAllTabs();
+              }}
+              onRestore={() => setDrawerMinimized(false)}
+              onSelectTab={terminalWorkspace.setActiveTabId}
+            />
+          ) : null}
+        </div>
       ) : null}
       {permissions.canDeleteAgents ? (
         <DeleteInstanceSheet

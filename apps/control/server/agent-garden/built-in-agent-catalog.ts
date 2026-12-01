@@ -20,8 +20,8 @@ const common = {
   lastDiscoveryError: null,
 };
 
-export const builtInAgentCatalog: AgentGardenEntry[] = [
-  ...agentPlatforms.map((platform) => ({
+export const builtInAgentCatalog: AgentGardenEntry[] = agentPlatforms
+  .map((platform) => ({
     ...common,
     id: platform.catalog.id,
     name: platform.catalog.name,
@@ -39,25 +39,5 @@ export const builtInAgentCatalog: AgentGardenEntry[] = [
       acceptsDelegation: platform.capabilities.acceptsDelegation,
     },
     specializationId: platform.catalog.specializationId,
-  })),
-  {
-    ...common,
-    id: "claude-code",
-    name: "Claude Code",
-    description:
-      "A repository-native interactive coding Agent. Runtime integration is on the TaskLattice Relay roadmap.",
-    integrationType: "claude-code",
-    platformLabel: "Claude Code",
-    category: "Developer Tools",
-    owner: "TaskLattice Relay",
-    tags: ["Coding", "Repository"],
-    status: "COMING_SOON",
-    usageMode: "INTERACTIVE",
-    usageCapabilities: {
-      interactive: true,
-      canDelegate: false,
-      acceptsDelegation: false,
-    },
-    specializationId: null,
-  },
-].map((entry) => agentGardenEntrySchema.parse(entry));
+  }))
+  .map((entry) => agentGardenEntrySchema.parse(entry));
