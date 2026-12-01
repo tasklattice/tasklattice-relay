@@ -19,17 +19,20 @@ const labels: Record<InstanceDetailTab, string> = {
   identity: "Identity & Access",
   runs: "Runs & Traces",
   runtime: "Runtime",
+  logs: "Logs",
   terminal: "Terminal",
 };
 
 export function InstanceTabs({
   active,
   instanceId,
+  logs,
   runtime,
   terminal,
 }: {
   active: InstanceDetailTab;
   instanceId: string;
+  logs?: { enabled: boolean; disabledReason?: string };
   runtime?: { enabled: boolean; disabledReason?: string };
   terminal: InstanceAccessState["terminal"];
 }) {
@@ -62,9 +65,11 @@ export function InstanceTabs({
             const access =
               tab === "terminal"
                 ? terminal
-                : tab === "runtime"
-                  ? runtime
-                  : undefined;
+                : tab === "logs"
+                  ? logs
+                  : tab === "runtime"
+                    ? runtime
+                    : undefined;
             const disabled = access ? !access.enabled : false;
             const divider =
               tab === "terminal" ? (

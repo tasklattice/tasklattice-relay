@@ -140,6 +140,28 @@ class FabricConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'invalid envelope'):
             runtime.ctl(['check'])
 
+    def test_codex_serving_modes_validated_per_platform(self):
+        for mode in ('interactive', 'service', 'hybrid'):
+            config = runtime.configuration(
+                {**self.options, 'platform': 'codex', 'servingMode': mode},
+                'Instructions',
+                self.environment,
+            )
+            self.assertEqual(config['harness']['adapter_id'], 'nvidia.fabric.codex')
+        for platform in ('hermes', 'openclaw', 'claude'):
+            with self.assertRaises(ValueError):
+                runtime.configuration(
+                    {**self.options, 'platform': platform, 'servingMode': 'service'},
+                    'Instructions',
+                    self.environment,
+                )
+        with self.assertRaises(ValueError):
+            runtime.configuration(
+                {**self.options, 'platform': 'codex', 'servingMode': 'invalid'},
+                'Instructions',
+                self.environment,
+            )
+
     def test_atomic_state_writes_do_not_follow_a_planted_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

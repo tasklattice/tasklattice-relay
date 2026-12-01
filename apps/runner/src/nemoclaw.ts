@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { AgentPlatformId } from "@tali/contracts";
+import type { AgentPlatformId, HarnessServingMode } from "@tali/contracts";
 import {
   type RuntimeMemoryConfiguration,
 } from "./agent-platform.js";
@@ -7,6 +7,8 @@ import {
 export interface ProvisionInput {
   name: string;
   agentPlatform: AgentPlatformId;
+  servingMode?: HarnessServingMode;
+  instanceName?: string;
   providerName: string;
   model: string;
   inferenceEndpoint: string;

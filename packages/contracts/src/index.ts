@@ -20,6 +20,8 @@ import {
   agentPlatformIds,
   defaultAgentPlatformId,
   getAgentPlatformDefinition,
+  harnessServingModes,
+  supportsHarnessServingMode,
   type AgentPlatformId,
 } from "./agent-platforms.js";
 import type {
@@ -2060,6 +2062,7 @@ export const createInstanceSchema = z.object({
   description: z.string().trim().max(300).default(""),
   runtime: z.literal("openshell"),
   agentPlatform: z.enum(agentPlatformIds).default(defaultAgentPlatformId),
+  servingMode: z.enum(harnessServingModes).optional(),
   accessPolicyIds: agentAccessPolicyIdsSchema,
   policyId: sandboxPolicyIdSchema.optional(),
   modelRoutingId: z.string().trim().min(1).max(160),
@@ -2093,6 +2096,17 @@ export const createInstanceSchema = z.object({
       code: "custom",
       path: ["memory"],
       message: "This Agent does not support Instance-native Memory.",
+    });
+  }
+
+  if (
+    value.servingMode
+    && !supportsHarnessServingMode(value.agentPlatform, value.servingMode)
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["servingMode"],
+      message: `${getAgentPlatformDefinition(value.agentPlatform).name} does not support "${value.servingMode}" serving mode.`,
     });
   }
 
@@ -3266,7 +3280,7 @@ export interface ProjectQuota {
 }
 
 export interface HttpEndpoint {
-  kind: "openclaw-webui" | "hermes-dashboard";
+  kind: "openclaw-webui" | "hermes-dashboard" | "codex-app-server";
   status: "READY" | "UNAVAILABLE";
   url?: string;
   reason?: string;

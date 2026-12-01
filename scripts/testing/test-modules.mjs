@@ -416,6 +416,7 @@ export const testModules = [
       "apps/runner/src/sandbox-state*",
       "infra/docker/agents/Dockerfile.*",
       "scripts/build-nemoclaw-sandbox.sh",
+      "scripts/codex-app-server-bridge.py",
       "scripts/fabric-runtime.py",
       "scripts/check-openshell-nodes.mjs",
       "scripts/prepare-nemoclaw-image-sources.mjs",

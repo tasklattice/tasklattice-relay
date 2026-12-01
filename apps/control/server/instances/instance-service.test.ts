@@ -202,6 +202,37 @@ describe("Agent selection", () => {
     ).toBe("hermes");
   });
 
+  it("validates servingMode against each Harness's declared capabilities", () => {
+    expect(
+      createInstanceSchema.parse({
+        ...input,
+        agentPlatform: "codex",
+        servingMode: "service",
+      }).servingMode,
+    ).toBe("service");
+    expect(
+      createInstanceSchema.parse({
+        ...input,
+        agentPlatform: "codex",
+        servingMode: "hybrid",
+      }).servingMode,
+    ).toBe("hybrid");
+    expect(() =>
+      createInstanceSchema.parse({
+        ...input,
+        agentPlatform: "hermes",
+        servingMode: "service",
+      }),
+    ).toThrow(/does not support .*service/);
+    expect(() =>
+      createInstanceSchema.parse({
+        ...input,
+        agentPlatform: "claude",
+        servingMode: "service",
+      }),
+    ).toThrow(/does not support .*service/);
+  });
+
   it("keeps specialization and capability references in the create contract", () => {
     expect(
       createInstanceSchema.parse({

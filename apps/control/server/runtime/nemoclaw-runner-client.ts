@@ -1,5 +1,6 @@
 import type {
   AgentPlatformId,
+  HarnessServingMode,
   HttpEndpoint,
   RunnerHealth,
   RunnerRuntimeTarget,
@@ -24,6 +25,8 @@ export function isEmbeddedRunnerUrl(url?: string | null): boolean {
 export interface CreateSandboxInput {
   name: string;
   agentPlatform: AgentPlatformId;
+  servingMode?: HarnessServingMode;
+  instanceName?: string;
   providerName: string;
   model: string;
   inferenceEndpoint: string;
@@ -50,6 +53,7 @@ export interface RunnerClient {
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
+    servingMode?: HarnessServingMode,
   ): Promise<RunnerSandbox>;
   getSandboxInteraction(
     name: string,
@@ -142,10 +146,12 @@ export class NemoClawRunnerClient implements RunnerClient {
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
+    servingMode?: HarnessServingMode,
   ): Promise<RunnerSandbox> {
     if (this.useRemoteProbe()) {
       const query = new URLSearchParams({ agentPlatform });
       if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
+      if (servingMode) query.set("servingMode", servingMode);
       return this.requestRemote<RunnerSandbox>(
         `/v1/sandboxes/${encodeURIComponent(name)}?${query}`,
       );
@@ -154,6 +160,7 @@ export class NemoClawRunnerClient implements RunnerClient {
       name,
       agentPlatform,
       runtimeTarget,
+      servingMode,
     );
   }
 

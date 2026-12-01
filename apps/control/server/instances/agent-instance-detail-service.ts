@@ -1,6 +1,8 @@
 import {
   expertAgentVersionSnapshotSchema,
   getAgentPlatformDefinition,
+  harnessServingModeToProductForm,
+  isServiceServingMode,
   projectAgentRuntimeInstanceSchema,
   type A2aStandardAgentInstanceDetail,
   type AgentGardenUsageCapabilities,
@@ -30,14 +32,27 @@ export class AgentInstanceDetailService {
     const supervisor = await this.supervisors.get(id);
     if (supervisor) {
       const platform = getAgentPlatformDefinition(supervisor.agentPlatform);
+      const servingMode = supervisor.servingMode ?? platform.capabilities.defaultMode;
+      const serviceEnabled = isServiceServingMode(servingMode);
+      const acceptsDelegation = serviceEnabled || platform.capabilities.acceptsDelegation;
+      const canDelegate = platform.capabilities.canDelegate;
+      const serviceBasePath = `/api/v1/projects/${encodeURIComponent(this.supervisors.store.projectId)}/instances/${encodeURIComponent(supervisor.id)}/service`;
+      const directions: Array<"CLIENT" | "SERVER"> = [
+        ...(canDelegate ? (["CLIENT"] as const) : []),
+        ...(acceptsDelegation ? (["SERVER"] as const) : []),
+      ];
       const detail: SupervisorAgentInstanceDetail = {
         resourceType: "AGENT_INSTANCE",
         kind: "SUPERVISOR",
         id: supervisor.id,
         name: supervisor.name,
         description: supervisor.description,
-        form: "INTERACTIVE",
-        role: roleFor(platform.capabilities),
+        form: harnessServingModeToProductForm(servingMode),
+        role: roleFor({
+          interactive: servingMode !== "service" && platform.capabilities.interactive,
+          canDelegate,
+          acceptsDelegation,
+        }),
         executionStrategy: null,
         status: supervisor.status,
         platform: { id: platform.id, name: platform.name },
@@ -46,27 +61,44 @@ export class AgentInstanceDetailService {
           managed: true,
           workloadName: supervisor.sandboxName,
         },
-        protocols: platform.capabilities.canDelegate
+        protocols: directions.length > 0
           ? [{
               type: "A2A",
               version: "1.0",
-              direction: ["CLIENT"],
-              agentCardStatus: "UNCHECKED",
+              direction: directions,
+              ...(serviceEnabled
+                ? {
+                    binding: "JSONRPC" as const,
+                    endpoint: `${serviceBasePath}/a2a`,
+                    agentCardUrl: `${serviceBasePath}/.well-known/agent-card.json`,
+                  }
+                : {}),
+              agentCardStatus:
+                serviceEnabled && supervisor.httpEndpoint?.status === "READY"
+                  ? "VALID"
+                  : "UNCHECKED",
               capabilities: {
-                streaming: false,
+                streaming: serviceEnabled,
                 pushNotifications: false,
                 extendedAgentCard: false,
                 defaultInputModes: ["text/plain"],
                 defaultOutputModes: ["text/plain"],
               },
-              skills: [],
+              skills: serviceEnabled
+                ? [{
+                    id: "coding-workspace",
+                    name: "Coding & Workspace Execution",
+                    description: `${platform.name} App-Server thread and turn execution inside an isolated OpenShell sandbox.`,
+                    tags: [platform.id, servingMode],
+                  }]
+                : [],
             }]
           : [],
         capabilities: {
-          interactive: platform.capabilities.interactive,
+          interactive: servingMode !== "service" && platform.capabilities.interactive,
           canPlan: true,
-          canDelegate: platform.capabilities.canDelegate,
-          acceptsDelegation: platform.capabilities.acceptsDelegation,
+          canDelegate,
+          acceptsDelegation,
           terminal: true,
           liveLogs: false,
         },

@@ -5,7 +5,11 @@ import type {
   RuntimeInventoryItem,
   RuntimeInventoryResponse,
 } from "@tali/contracts";
-import { getAgentPlatformDefinition } from "@tali/contracts";
+import {
+  getAgentPlatformDefinition,
+  harnessServingModeToProductForm,
+  isServiceServingMode,
+} from "@tali/contracts";
 import { projectAgentRuntimeInstanceSchema } from "@tali/contracts";
 import type { PrismaClient } from "../generated/prisma/client";
 import { AgentGardenService } from "../agent-garden/agent-garden-service";
@@ -114,6 +118,16 @@ export class RuntimeInventoryService {
     const workspaceItems: RuntimeInventoryItem[] = workspaceInstances.map((instance) => {
       const record = recordsById.get(instance.id);
       const platform = getAgentPlatformDefinition(instance.agentPlatform);
+      const servingMode = instance.servingMode ?? platform.capabilities.defaultMode;
+      const serviceEnabled = isServiceServingMode(servingMode);
+      const acceptsDelegation = serviceEnabled || platform.capabilities.acceptsDelegation;
+      const directions: Array<"CLIENT" | "SERVER"> = [
+        ...(platform.capabilities.canDelegate ? (["CLIENT"] as const) : []),
+        ...(acceptsDelegation ? (["SERVER"] as const) : []),
+      ];
+      const serviceEndpoint = serviceEnabled
+        ? `/api/v1/projects/${encodeURIComponent(this.projectId)}/instances/${encodeURIComponent(instance.id)}/service/a2a`
+        : null;
       const owner = identity(record?.ownerMembership.user);
       const creator = identity(
         record?.creatorMembership?.user ?? record?.ownerMembership.user,
@@ -125,13 +139,19 @@ export class RuntimeInventoryService {
         name: instance.name,
         description: instance.description,
         classification: {
-          form: "INTERACTIVE",
-          role: roleFor(platform.capabilities),
+          form: harnessServingModeToProductForm(servingMode),
+          role: roleFor({
+            canDelegate: platform.capabilities.canDelegate,
+            acceptsDelegation,
+          }),
           executionStrategy: null,
           a2a: {
             version: "1.0",
-            directions: platform.capabilities.canDelegate ? ["CLIENT"] : [],
-            agentCardStatus: "UNCHECKED",
+            directions,
+            agentCardStatus:
+              serviceEnabled && instance.httpEndpoint?.status === "READY"
+                ? "VALID"
+                : "UNCHECKED",
           },
         },
         subtype: instance.agentPlatform,
@@ -142,7 +162,7 @@ export class RuntimeInventoryService {
           label: "OpenShell Sandbox",
           namespace: null,
           workloadName: instance.sandboxName,
-          endpoint: null,
+          endpoint: serviceEndpoint,
         },
         activeVersion: null,
         ownership: {

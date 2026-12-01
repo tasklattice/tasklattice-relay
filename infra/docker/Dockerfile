@@ -74,7 +74,9 @@ ENV NODE_ENV=production \
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client poppler-utils tar \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 tali \
+    && useradd --uid 10001 --gid 10001 --home-dir /tmp --no-create-home --shell /bin/sh tali
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=helm-cli /usr/local/bin/helm /usr/local/bin/helm
 COPY --from=openshell-cli /usr/local/bin/openshell /usr/local/bin/openshell

@@ -7,6 +7,7 @@ import {
   defaultNativeAgentMemoryConfiguration,
   getAgentPlatformDefinition,
   hasValidatedEmbeddingModel,
+  resolveHarnessServingMode,
   type Instance as Agent,
   type AgentMemoryConfiguration,
   type CreateInstanceInput,
@@ -310,10 +311,15 @@ export class InstanceService {
     const costKeyAlias = `tali-instance-${id}`;
     const serviceAccountId = `tali-instance-${id}`;
     const modelKeyRouting = await this.modelKeyRouting(routing);
+    const servingMode = resolveHarnessServingMode(
+      input.agentPlatform,
+      input.servingMode,
+    );
     let agent: Agent = {
       schemaVersion: 2,
       id,
       ...input,
+      servingMode,
       ...(resolvedMemory ? { durableMemoryId: resolvedMemory.memory.id } : {}),
       ...(input.agentPlatform !== "hermes" ? {
         skillIds: resolvedMemory
@@ -558,6 +564,8 @@ export class InstanceService {
       let runnerState = await this.createRunnerSandbox({
         name: agent.sandboxName,
         agentPlatform: agent.agentPlatform,
+        ...(agent.servingMode ? { servingMode: agent.servingMode } : {}),
+        instanceName: agent.name,
         providerName: "LiteLLM",
         model: modelKeyRouting.runtimeModel,
         inferenceEndpoint: `${litellmBaseUrl}/v1`,
@@ -1007,8 +1015,8 @@ export class InstanceService {
   private async getRunnerSandbox(agent: Agent, reconcileOwnership = false): Promise<RunnerSandbox> {
     const target = await this.runnerRuntimeTarget();
     const observed = await (target
-      ? this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, target)
-      : this.runner.getSandbox(agent.sandboxName, agent.agentPlatform));
+      ? this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, target, agent.servingMode)
+      : this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, undefined, agent.servingMode));
     if (reconcileOwnership && target && (observed.phase === "PROVISIONING" || observed.phase === "READY")) {
       await reconcileSandboxOwnership(target.namespace, this.store.projectId, agent.sandboxName);
     }

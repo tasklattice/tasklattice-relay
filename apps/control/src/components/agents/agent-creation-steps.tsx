@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  getAgentPlatformDefinition,
   type AgentPlatformId,
+  type HarnessServingMode,
   type KnowledgeSourceDefinition,
   type McpServerDefinition,
   type MemoryResourceView,
@@ -68,6 +70,15 @@ import { SpecializationIcon } from "./specialization-selector";
 import type { Specialization, SpecializationId } from "./specializations";
 import { SystemPromptViewer } from "./system-prompt-viewer";
 
+const SERVING_MODE_META: Record<
+  HarnessServingMode,
+  { label: string; hint: string }
+> = {
+  interactive: { label: "Interactive", hint: "TUI console" },
+  service: { label: "Service", hint: "A2A & HTTP API" },
+  hybrid: { label: "Hybrid", hint: "API + TUI console" },
+};
+
 export function AgentFoundationStep({
   agentPlatform,
   durableMemories,
@@ -82,6 +93,8 @@ export function AgentFoundationStep({
   onAgentPlatformChange,
   onDurableMemoryIdChange,
   onNameChange,
+  onServingModeChange,
+  servingMode,
 }: {
   agentPlatform: AgentPlatformId;
   durableMemories: readonly MemoryResourceView[];
@@ -96,9 +109,13 @@ export function AgentFoundationStep({
   onAgentPlatformChange: (value: AgentPlatformId) => void;
   onDurableMemoryIdChange: (memoryId: string) => void;
   onNameChange: (value: string) => void;
+  onServingModeChange: (value: HarnessServingMode) => void;
+  servingMode: HarnessServingMode;
 }) {
   const projectId = useCurrentProjectId();
   const { t } = useTranslation("createInstance");
+  const supportedModes =
+    getAgentPlatformDefinition(agentPlatform).capabilities.supportedModes;
 
   return (
     <Card>
@@ -143,6 +160,44 @@ export function AgentFoundationStep({
             onValueChange={onAgentPlatformChange}
           />
         </div>
+
+        {supportedModes.length > 1 ? (
+          <div className="space-y-2 border-t pt-5">
+            <Label id="instance-serving-mode-label" required>Mode</Label>
+            <div
+              role="radiogroup"
+              aria-labelledby="instance-serving-mode-label"
+              className="grid grid-cols-3 gap-2"
+            >
+              {supportedModes.map((mode) => {
+                const selected = servingMode === mode;
+                const meta = SERVING_MODE_META[mode];
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onServingModeChange(mode)}
+                    className={cn(
+                      "flex flex-col items-start gap-0.5 border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      selected
+                        ? "border-primary bg-primary/[0.06] text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                    )}
+                  >
+                    <span className="text-sm font-medium text-foreground">
+                      {meta.label}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {meta.hint}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
 
         <div className="border-t pt-5">
           <MemoryCapabilityRow

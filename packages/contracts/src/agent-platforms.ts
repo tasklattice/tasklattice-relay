@@ -1,13 +1,21 @@
+import type { AgentProductForm } from "./agent-domain.js";
+
 export const agentPlatformIds = ["hermes", "openclaw", "codex", "claude"] as const;
 
 export type AgentPlatformId = (typeof agentPlatformIds)[number];
 
+export const harnessServingModes = ["interactive", "service", "hybrid"] as const;
+
+export type HarnessServingMode = (typeof harnessServingModes)[number];
+
 export interface AgentPlatformCapabilities {
   acceptsDelegation: boolean;
   canDelegate: boolean;
+  defaultMode: HarnessServingMode;
   embeddedRunTelemetry: boolean;
   interactive: boolean;
   memory: "native" | "none";
+  supportedModes: readonly HarnessServingMode[];
 }
 
 export interface AgentPlatformDefinition {
@@ -46,6 +54,8 @@ export const agentPlatforms = [
       acceptsDelegation: false,
       embeddedRunTelemetry: true,
       memory: "native",
+      supportedModes: ["interactive"],
+      defaultMode: "interactive",
     },
     catalog: {
       id: "hermes-deep-researcher",
@@ -72,6 +82,8 @@ export const agentPlatforms = [
       acceptsDelegation: false,
       embeddedRunTelemetry: false,
       memory: "native",
+      supportedModes: ["interactive"],
+      defaultMode: "interactive",
     },
     catalog: {
       id: "openclaw-assistant",
@@ -97,6 +109,8 @@ export const agentPlatforms = [
       acceptsDelegation: false,
       embeddedRunTelemetry: false,
       memory: "native",
+      supportedModes: ["interactive", "service", "hybrid"],
+      defaultMode: "interactive",
     },
     catalog: {
       id: "codex-coding-agent",
@@ -122,6 +136,8 @@ export const agentPlatforms = [
       acceptsDelegation: false,
       embeddedRunTelemetry: false,
       memory: "native",
+      supportedModes: ["interactive"],
+      defaultMode: "interactive",
     },
     catalog: {
       id: "claude-coding-agent",
@@ -156,4 +172,35 @@ export function mapAgentPlatforms<Value>(
   return Object.fromEntries(
     agentPlatforms.map((platform) => [platform.id, select(platform)]),
   ) as Record<AgentPlatformId, Value>;
+}
+
+export function supportsHarnessServingMode(
+  id: AgentPlatformId,
+  mode: HarnessServingMode,
+): boolean {
+  return getAgentPlatformDefinition(id).capabilities.supportedModes.includes(mode);
+}
+
+export function resolveHarnessServingMode(
+  id: AgentPlatformId,
+  requested?: HarnessServingMode,
+): HarnessServingMode {
+  const platform = getAgentPlatformDefinition(id);
+  if (!requested) return platform.capabilities.defaultMode;
+  if (!platform.capabilities.supportedModes.includes(requested)) {
+    throw new Error(`${platform.name} does not support "${requested}" serving mode.`);
+  }
+  return requested;
+}
+
+export function isServiceServingMode(mode?: HarnessServingMode): boolean {
+  return mode === "service" || mode === "hybrid";
+}
+
+export function harnessServingModeToProductForm(
+  mode?: HarnessServingMode,
+): AgentProductForm {
+  if (mode === "service") return "SERVICE";
+  if (mode === "hybrid") return "HYBRID";
+  return "INTERACTIVE";
 }

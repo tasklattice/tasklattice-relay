@@ -22,6 +22,7 @@ STATE = ROOT / '.tali'
 HANDLE = STATE / 'runtime.json'
 ARTIFACTS = ROOT / 'artifacts'
 PLATFORMS = ('hermes', 'codex', 'claude', 'openclaw')
+SERVING_MODES = ('interactive', 'service', 'hybrid')
 REFERENCE = re.compile(r'openshell:resolve:env:(?:v[0-9]{1,20}|s[a-f0-9]{64})_(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|TALI_PROJECT_RUNTIME_BRIDGE_TOKEN)')
 
 
@@ -156,6 +157,11 @@ def configuration(options, instructions, environment):
     platform = options['platform']
     if platform not in PLATFORMS:
         raise ValueError('Unsupported Agent platform')
+    serving_mode = options.get('servingMode', 'interactive')
+    if serving_mode not in SERVING_MODES:
+        raise ValueError('Unsupported serving mode')
+    if serving_mode != 'interactive' and platform != 'codex':
+        raise ValueError(f'{platform} does not support {serving_mode} serving mode')
     model = options['model']
     if not isinstance(model, str) or not 1 <= len(model) <= 200 or re.search(r'[\x00-\x1f\x7f]', model):
         raise ValueError('Invalid model')
@@ -293,6 +299,17 @@ def command(action):
         result = ctl(['check', *identity, '--ready'], timeout=15)
         if result.get('outcome') != 'passed':
             raise RuntimeError('Fabric runtime is not ready')
+        if handle.get('serving_mode') in ('service', 'hybrid'):
+            port = int(handle.get('service_port', 18789))
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                conn.request('GET', '/health')
+                resp = conn.getresponse()
+                resp.read()
+                if resp.status != 200:
+                    raise RuntimeError(f'Codex service bridge unhealthy: HTTP {resp.status}')
+            finally:
+                conn.close()
     elif action == 'terminal' and handle['platform'] == 'hermes':
         home = ARTIFACTS / '.fabric/state' / f"nvidia.fabric.{handle['platform']}" / 'main'
         os.execv('/opt/fabric/bin/python', ['/opt/fabric/bin/python', '-m', 'nemo_fabric_adapters.hermes.terminal',
@@ -424,17 +441,57 @@ def serve(options):
                 raise RuntimeError('Fabric host did not start')
             time.sleep(0.1)
         result = ctl(['start', '--agent', 'main', '--config', '-'], config)
-        write_private(HANDLE, {'platform': options['platform'], 'runtime_id': result['runtime_id']})
+        serving_mode = options.get('servingMode', 'interactive')
+        port = int(options['dashboardPort'])
+        write_private(HANDLE, {
+            'platform': options['platform'],
+            'runtime_id': result['runtime_id'],
+            'serving_mode': serving_mode,
+            'service_port': port,
+        })
         if options['platform'] == 'hermes':
             secret = Path('/tmp/tali-hermes-webui-secret')
             fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, 'w') as stream: stream.write(secrets.token_urlsafe(48))
-            port = int(options['dashboardPort']); upstream = 18791 if port == 18790 else 18790
+            upstream = 18791 if port == 18790 else 18790
             args = ['/opt/fabric/bin/python', '-I', '/usr/local/lib/tali/hermes-webui-auth-proxy.py',
                     '--listen-port', str(port), '--upstream-port', str(upstream), '--secret-file', str(secret),
                     '--parent-pid', str(os.getpid())]
             if options['dashboardOrigin'].startswith('https:'): args.append('--secure-cookie')
             children.append(subprocess.Popen(args))
+        elif options['platform'] == 'codex' and serving_mode in ('service', 'hybrid'):
+            codex_home = ARTIFACTS / '.fabric/codex/tui-home'
+            bridge_args = [
+                '/opt/fabric/bin/python', '-I', '/usr/local/lib/tali/codex-app-server-bridge.py',
+                '--listen-port', str(port),
+                '--mode', serving_mode,
+                '--instance-name', str(options.get('instanceName') or 'Codex Agent'),
+                '--instance-id', str(options.get('instanceId') or ''),
+                '--codex-home', str(codex_home),
+                '--workspace', str(ROOT / 'workspace'),
+                '--parent-pid', str(os.getpid()),
+            ]
+            bridge_proc = subprocess.Popen(bridge_args)
+            children.append(bridge_proc)
+            bridge_deadline = time.monotonic() + 30
+            bridge_ready = False
+            while time.monotonic() < bridge_deadline and not stopping:
+                if bridge_proc.poll() is not None:
+                    raise RuntimeError('Codex App-Server bridge exited during startup')
+                try:
+                    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+                    conn.request('GET', '/health')
+                    resp = conn.getresponse()
+                    resp.read()
+                    conn.close()
+                    if resp.status == 200:
+                        bridge_ready = True
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.25)
+            if not bridge_ready:
+                raise RuntimeError('Codex App-Server bridge did not become ready')
         print('Fabric runtime ready', flush=True)
         while not stopping:
             if any(child.poll() is not None for child in children):

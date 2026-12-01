@@ -1,7 +1,9 @@
 import type { SupervisorAgentInstanceDetail } from "@tali/contracts";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { useCurrentProjectId } from "@/hooks/use-project";
 import { AgentInstanceActivityTab } from "./agent-instance-activity-tab";
-import { InstanceAuditorLogTab } from "./instance-auditor-log-tab";
 import { formatUptime } from "./instance-detail-model";
 import {
   CopyableValue,
@@ -10,19 +12,39 @@ import {
   RelativeTime,
 } from "./instance-detail-shared";
 
+function servingModeLabel(mode?: string): string {
+  if (mode === "service") return "Service (A2A / HTTP)";
+  if (mode === "hybrid") return "Hybrid (API + TUI)";
+  return "Interactive";
+}
+
+function endpointSummary(agent: SupervisorAgentInstanceDetail["instance"]): string {
+  if (!agent.httpEndpoint) return "Terminal only";
+  const label =
+    agent.httpEndpoint.kind === "codex-app-server"
+      ? "Codex App-Server"
+      : agent.httpEndpoint.kind === "openclaw-webui"
+        ? "OpenClaw Web UI"
+        : "Hermes Dashboard";
+  return agent.httpEndpoint.status === "READY"
+    ? `${label} · Ready`
+    : `${label} · Unavailable`;
+}
+
 export function InstanceRuntimeTab({
+  canViewLogs = true,
   detail,
-  includeSandboxAudit = true,
   lifecycleError,
   lifecycleLoading = false,
   onRetryLifecycle,
 }: {
+  canViewLogs?: boolean;
   detail: SupervisorAgentInstanceDetail;
-  includeSandboxAudit?: boolean;
   lifecycleError?: Error;
   lifecycleLoading?: boolean;
   onRetryLifecycle?: () => void;
 }) {
+  const projectId = useCurrentProjectId();
   const agent = detail.instance;
   const runtime = detail.runtimeView;
   const uptime = formatUptime(agent);
@@ -36,6 +58,22 @@ export function InstanceRuntimeTab({
       label: "Sandbox",
       value: <CopyableValue value={agent.sandboxName} />,
     },
+    {
+      label: "Serving mode",
+      value: servingModeLabel(agent.servingMode),
+    },
+    {
+      label: "Phase",
+      value: agent.runtimePhase ?? agent.status,
+    },
+    {
+      label: "Egress policy",
+      value: <span className="font-mono text-xs">{agent.policyId}</span>,
+    },
+    {
+      label: "Endpoint",
+      value: endpointSummary(agent),
+    },
     ...(runtime.namespace
       ? [
           {
@@ -44,7 +82,7 @@ export function InstanceRuntimeTab({
           },
         ]
       : []),
-    ...(runtime.workloadName
+    ...(runtime.workloadName && runtime.workloadName !== agent.sandboxName
       ? [
           {
             label: "Workload",
@@ -69,10 +107,6 @@ export function InstanceRuntimeTab({
         ]
       : []),
     {
-      label: "Phase",
-      value: agent.runtimePhase ?? agent.status,
-    },
-    {
       label: "Uptime",
       value:
         uptime !== "—" ? (
@@ -85,18 +119,36 @@ export function InstanceRuntimeTab({
 
   return (
     <div role="tabpanel" aria-label="Runtime" className="space-y-5 pt-5">
+      {agent.error ? (
+        <div
+          role="alert"
+          className="border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {agent.error}
+        </div>
+      ) : null}
+
       <Card>
-        <DetailCardHeader title="Sandbox & Runtime" />
+        <DetailCardHeader
+          title="Sandbox & Runtime"
+          action={
+            canViewLogs ? (
+              <Link
+                to="/$projectId/instances/$instanceId"
+                params={{ projectId, instanceId: agent.id }}
+                search={{ tab: "logs" }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Open logs
+                <ArrowRight className="size-3.5" />
+              </Link>
+            ) : undefined
+          }
+        />
         <CardContent>
           <DefinitionList columns={2} items={runtimeFacts} />
         </CardContent>
       </Card>
-
-      <InstanceAuditorLogTab
-        agent={agent}
-        embedded
-        includeSandboxAudit={includeSandboxAudit}
-      />
 
       <AgentInstanceActivityTab
         detail={detail}

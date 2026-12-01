@@ -1,13 +1,27 @@
 import { getRunnerConfig } from "./runner-config.js";
 import {
   getAgentPlatformDefinition,
+  isServiceServingMode,
   mapAgentPlatforms,
   type AgentMemoryConfiguration,
   type AgentPlatformId,
+  type HarnessServingMode,
   type HttpEndpoint,
 } from "@tali/contracts";
 
 export type RuntimeMemoryConfiguration = AgentMemoryConfiguration;
+
+export function endpointKindForPlatform(
+  agentPlatform: AgentPlatformId,
+  servingMode?: HarnessServingMode,
+): HttpEndpoint["kind"] | undefined {
+  if (agentPlatform === "hermes") return "hermes-dashboard";
+  if (agentPlatform === "openclaw") return "openclaw-webui";
+  if (agentPlatform === "codex" && isServiceServingMode(servingMode)) {
+    return "codex-app-server";
+  }
+  return undefined;
+}
 
 export interface AgentPlatformRuntime {
   id: AgentPlatformId;
@@ -27,6 +41,8 @@ export interface AgentPlatformRuntime {
     coordinatorInstanceId?: string,
     runtimeBridgeEnabled?: boolean,
     durableMemoryEnabled?: boolean,
+    servingMode?: HarnessServingMode,
+    instanceName?: string,
   ) => string;
   healthProbe: (dashboardPort: string) => string;
   healthProbeShell?: "/bin/bash";
@@ -41,11 +57,15 @@ const agentPlatformRuntimeRegistry = mapAgentPlatforms(({ id }) => ({
     inferenceBinaries: ["/usr/local/bin/node", "/opt/fabric/bin/python", "/opt/fabric/**", "/opt/fabric-source/**"],
     ...(id === "hermes" ? { endpointKind: "hermes-dashboard" as const } : id === "openclaw" ? { endpointKind: "openclaw-webui" as const } : {}),
     sandboxImage: () => getRunnerConfig().openshell.sandbox.images[id] ?? getAgentPlatformDefinition(id).sandboxImage,
-    bootstrapScript: (dashboardOrigin, dashboardPort, endpoint, model, memory, bridgeUrl, instanceId, bridgeEnabled, durableMemoryEnabled) => {
+    bootstrapScript: (dashboardOrigin, dashboardPort, endpoint, model, memory, bridgeUrl, instanceId, bridgeEnabled, durableMemoryEnabled, servingMode, instanceName) => {
       if (durableMemoryEnabled && (!bridgeEnabled || !bridgeUrl || !instanceId))
         throw new Error("Durable Memory requires an Instance-scoped Runtime Bridge.");
       const payload = Buffer.from(JSON.stringify({ platform: id, dashboardOrigin, dashboardPort, endpoint, model, memory,
-        ...(bridgeEnabled ? { bridgeUrl, instanceId } : {}), durableMemoryEnabled: Boolean(durableMemoryEnabled),
+        ...(bridgeEnabled ? { bridgeUrl, instanceId } : {}),
+        ...(instanceId && !bridgeEnabled ? { instanceId } : {}),
+        ...(servingMode ? { servingMode } : {}),
+        ...(instanceName ? { instanceName } : {}),
+        durableMemoryEnabled: Boolean(durableMemoryEnabled),
       })).toString("base64");
       return `#!/usr/bin/env bash
 set -euo pipefail

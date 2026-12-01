@@ -5,12 +5,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   defaultAgentPlatformId,
+  getAgentPlatformDefinition,
+  harnessServingModes,
   hasValidatedEmbeddingModel,
   hindsightCodingSkillId,
   isAgentPlatformId,
   type AccessPolicy,
   type AgentPlatformId,
   type CreateInstanceInput,
+  type HarnessServingMode,
   type ModelRouting,
   type SandboxPolicy,
 } from "@tali/contracts";
@@ -102,13 +105,14 @@ function selectedIds(items: readonly SelectedCapability[]): string[] {
   return items.map((item) => item.id);
 }
 
-const CREATE_INSTANCE_DRAFT_VERSION = 8;
+const CREATE_INSTANCE_DRAFT_VERSION = 9;
 const CREATE_INSTANCE_DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface CreateInstanceFormValues {
   name: string;
   description: string;
   agentPlatform: AgentPlatformId;
+  servingMode: HarnessServingMode;
   policyId: string;
   accessPolicyIds: string[];
   modelRoutingId: string;
@@ -179,6 +183,7 @@ function readCreateInstanceDraft(storageKey: string): CreateInstanceDraft | null
       || typeof values.name !== "string"
       || typeof values.description !== "string"
       || !isAgentPlatformId(values.agentPlatform)
+      || !(harnessServingModes as readonly string[]).includes(values.servingMode ?? "")
       || typeof values.policyId !== "string"
       || !isStringArray(values.accessPolicyIds)
       || typeof values.modelRoutingId !== "string"
@@ -306,6 +311,7 @@ export function CreateInstanceSheet({
       name: "",
       description: "",
       agentPlatform: initialAgentPlatform,
+      servingMode: getAgentPlatformDefinition(initialAgentPlatform).capabilities.defaultMode,
       policyId: "",
       accessPolicyIds: [],
       modelRoutingId: "",
@@ -451,6 +457,7 @@ export function CreateInstanceSheet({
       form.setFieldValue("name", draft.values.name);
       form.setFieldValue("description", draft.values.description);
       form.setFieldValue("agentPlatform", draft.values.agentPlatform);
+      form.setFieldValue("servingMode", draft.values.servingMode);
       form.setFieldValue("policyId", draft.values.policyId);
       form.setFieldValue("accessPolicyIds", draft.values.accessPolicyIds);
       form.setFieldValue("modelRoutingId", draft.values.modelRoutingId);
@@ -1061,12 +1068,14 @@ export function CreateInstanceSheet({
                 selector={(state) => [
                   state.values.name,
                   state.values.agentPlatform,
+                  state.values.servingMode,
                 ]}
               >
-                {([name, agentPlatform]) => (
+                {([name, agentPlatform, servingMode]) => (
                   <AgentFoundationStep
                     name={String(name)}
                     agentPlatform={agentPlatform as AgentPlatformId}
+                    servingMode={servingMode as HarnessServingMode}
                     durableMemories={durableMemories.data?.items ?? []}
                     durableMemoriesLoading={durableMemories.isPending}
                     durableMemoryAvailable={durableMemoryAvailable}
@@ -1095,11 +1104,24 @@ export function CreateInstanceSheet({
                         setMcpsTouched(true);
                         setKnowledgeSourcesTouched(true);
                       }
+                      const nextMode =
+                        getAgentPlatformDefinition(value).capabilities.defaultMode;
                       const values = {
                         ...draftFormValues,
                         agentPlatform: value,
+                        servingMode: nextMode,
                       };
                       form.setFieldValue("agentPlatform", value);
+                      form.setFieldValue("servingMode", nextMode);
+                      setDraftFormValues(values);
+                      persistDraftSnapshot(values);
+                    }}
+                    onServingModeChange={(mode) => {
+                      const values = {
+                        ...draftFormValues,
+                        servingMode: mode,
+                      };
+                      form.setFieldValue("servingMode", mode);
                       setDraftFormValues(values);
                       persistDraftSnapshot(values);
                     }}
@@ -1704,8 +1726,11 @@ export function CreateInstanceSheet({
                           <ReviewFact
                             label="Harness"
                             value={
-                              getAgentPlatformPresentation(values.agentPlatform)
-                                .name
+                              getAgentPlatformDefinition(values.agentPlatform)
+                                .capabilities.supportedModes.length > 1
+                                ? `${getAgentPlatformPresentation(values.agentPlatform).name} · ${values.servingMode === "service" ? "Service" : values.servingMode === "hybrid" ? "Hybrid" : "Interactive"}`
+                                : getAgentPlatformPresentation(values.agentPlatform)
+                                    .name
                             }
                           />
                           <ReviewFact

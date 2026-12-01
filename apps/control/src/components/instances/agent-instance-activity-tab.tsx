@@ -87,16 +87,16 @@ export function AgentInstanceActivityTab({
           <p className="border-t pt-4 text-xs leading-5 text-muted-foreground">
             Showing the latest {lifecycleLogs.length} of{" "}
             {detail.instance.logs.length} lifecycle entries.
-            {detail.kind === "SUPERVISOR" && !embedded ? (
+            {detail.kind === "SUPERVISOR" ? (
               <>
                 {" "}
                 <Link
                   to="/$projectId/instances/$instanceId"
                   params={{ projectId, instanceId: detail.id }}
-                  search={{ tab: "runtime" }}
+                  search={{ tab: "logs" }}
                   className="font-medium text-foreground underline-offset-4 hover:underline"
                 >
-                  View complete output in Runtime
+                  View complete logs
                 </Link>
                 .
               </>

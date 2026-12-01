@@ -1,6 +1,7 @@
 import {
   complianceDomainCatalog,
   getAgentPlatformDefinition,
+  isServiceServingMode,
   type AgentInstanceRuntimeView,
   type Instance as Agent,
 } from "@tali/contracts";
@@ -15,6 +16,7 @@ import {
   Eye,
   KeyRound,
   Network,
+  Radio,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -38,6 +40,133 @@ import { formatUptime } from "./instance-detail-model";
 import { CopyableValue, DetailCardHeader } from "./instance-detail-shared";
 import { InstanceInstructionsDialog } from "./instance-instructions-dialog";
 import { useAuditorLog } from "./use-auditor-log";
+
+function ServiceEndpointCard({
+  agent,
+  projectId,
+}: {
+  agent: Agent;
+  projectId: string;
+}) {
+  const [healthResult, setHealthResult] = useState<
+    { ok: boolean; label: string } | null
+  >(null);
+  const [checking, setChecking] = useState(false);
+
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "";
+  const basePath = `/api/v1/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(agent.id)}/service`;
+  const a2aUrl = `${origin}${basePath}/a2a`;
+  const cardUrl = `${origin}${basePath}/.well-known/agent-card.json`;
+  const turnsUrl = `${origin}${basePath}/v1/turns`;
+  const ready = agent.status === "READY" && agent.httpEndpoint?.status === "READY";
+
+  async function checkHealth() {
+    setChecking(true);
+    setHealthResult(null);
+    try {
+      const response = await fetch(`${basePath}/health`, {
+        credentials: "include",
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        runtime?: string;
+        detail?: string;
+        error?: string;
+      };
+      if (response.ok && payload.ok) {
+        setHealthResult({
+          ok: true,
+          label: `${payload.runtime ?? "codex-app-server"} · ok`,
+        });
+      } else {
+        setHealthResult({
+          ok: false,
+          label: payload.detail ?? payload.error ?? `HTTP ${response.status}`,
+        });
+      }
+    } catch (error) {
+      setHealthResult({
+        ok: false,
+        label: error instanceof Error ? error.message : "Health check failed",
+      });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <Card>
+      <DetailCardHeader
+        title="Service Endpoint"
+        action={
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">
+              {agent.servingMode === "service" ? "Service" : "Hybrid"}
+            </Badge>
+            <Badge variant={ready ? "outline" : "secondary"}>
+              {ready
+                ? "A2A 1.0 · Ready"
+                : agent.status === "READY"
+                  ? "Endpoint Unavailable"
+                  : "Starting"}
+            </Badge>
+            {healthResult ? (
+              <span
+                className={cn(
+                  "font-mono text-xs",
+                  healthResult.ok
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-destructive",
+                )}
+              >
+                {healthResult.label}
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!ready || checking}
+              onClick={() => void checkHealth()}
+            >
+              <Radio className="size-3.5" />
+              {checking ? "Checking…" : "Check Health"}
+            </Button>
+          </div>
+        }
+      />
+      <CardContent className="pt-4">
+        <dl className="grid gap-4 lg:grid-cols-3">
+          <div className="min-w-0 space-y-1">
+            <dt className="text-xs text-muted-foreground">A2A JSON-RPC</dt>
+            <dd className="min-w-0">
+              <CopyableValue value={a2aUrl} displayValue={`${basePath}/a2a`} />
+            </dd>
+          </div>
+          <div className="min-w-0 space-y-1">
+            <dt className="text-xs text-muted-foreground">Agent Card</dt>
+            <dd className="min-w-0">
+              <CopyableValue
+                value={cardUrl}
+                displayValue={`${basePath}/.well-known/agent-card.json`}
+              />
+            </dd>
+          </div>
+          <div className="min-w-0 space-y-1">
+            <dt className="text-xs text-muted-foreground">HTTP / SSE Turns</dt>
+            <dd className="min-w-0">
+              <CopyableValue
+                value={turnsUrl}
+                displayValue={`${basePath}/v1/turns`}
+              />
+            </dd>
+          </div>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
 
 function ProvisioningSummary({ agent }: { agent: Agent }) {
   const projectId = useCurrentProjectId();
@@ -64,10 +193,9 @@ function ProvisioningSummary({ agent }: { agent: Agent }) {
             <Link
               to="/$projectId/instances/$instanceId"
               params={{ projectId, instanceId: agent.id }}
-              search={{ tab: "runtime" }}
-              hash="provisioning-logs"
+              search={{ tab: "logs" }}
             >
-              Review startup evidence
+              Review logs
             </Link>
           </Button>
         </CardContent>
@@ -362,6 +490,10 @@ export function InstanceOverviewTab({
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
           {agent.description}
         </p>
+      ) : null}
+
+      {isServiceServingMode(agent.servingMode) ? (
+        <ServiceEndpointCard agent={agent} projectId={projectId} />
       ) : null}
 
       {/* Row 1: AI Brain & Instructions */}
@@ -877,7 +1009,7 @@ export function InstanceOverviewTab({
                     <Link
                       to="/$projectId/instances/$instanceId"
                       params={{ projectId, instanceId: agent.id }}
-                      search={{ tab: "runtime" }}
+                      search={{ tab: "logs" }}
                       className={cn(
                         "font-mono text-[11px] font-semibold tabular-nums hover:underline",
                         recentSandboxDenials > 0
@@ -921,15 +1053,26 @@ export function InstanceOverviewTab({
             </>
           ) : null}
         </div>
-        <Link
-          to="/$projectId/instances/$instanceId"
-          params={{ projectId, instanceId: agent.id }}
-          search={{ tab: "runtime" }}
-          className="inline-flex items-center gap-1 font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          Runtime & logs
-          <ArrowRight className="size-3.5" />
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link
+            to="/$projectId/instances/$instanceId"
+            params={{ projectId, instanceId: agent.id }}
+            search={{ tab: "runtime" }}
+            className="inline-flex items-center gap-1 font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Runtime
+            <ArrowRight className="size-3.5" />
+          </Link>
+          <Link
+            to="/$projectId/instances/$instanceId"
+            params={{ projectId, instanceId: agent.id }}
+            search={{ tab: "logs" }}
+            className="inline-flex items-center gap-1 font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Logs
+            <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
       </footer>
 
       <InstanceInstructionsDialog

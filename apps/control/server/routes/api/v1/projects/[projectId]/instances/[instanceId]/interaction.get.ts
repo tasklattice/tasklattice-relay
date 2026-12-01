@@ -18,7 +18,13 @@ export default defineHandler(async (event) => {
     const instance = await service.get(id);
     const httpEndpoint =
       instance?.status === "READY" && instance.httpEndpoint?.status === "READY"
-        ? { ...instance.httpEndpoint, url: agentUiUrl(service.store.projectId, instance.id) }
+        ? {
+            ...instance.httpEndpoint,
+            url:
+              instance.httpEndpoint.kind === "codex-app-server"
+                ? `/api/v1/projects/${encodeURIComponent(service.store.projectId)}/instances/${encodeURIComponent(instance.id)}/service`
+                : agentUiUrl(service.store.projectId, instance.id),
+          }
         : instance?.httpEndpoint;
     return instance
       ? jsonResponse(instanceInteractionAccess(instance, httpEndpoint), {

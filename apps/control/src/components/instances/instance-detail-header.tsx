@@ -1,4 +1,4 @@
-import type { Instance as Agent } from "@tali/contracts";
+import { isServiceServingMode, type Instance as Agent } from "@tali/contracts";
 import { Link } from "@tanstack/react-router";
 import {
   ExternalLink,
@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -85,6 +86,11 @@ export function InstanceHeader({
       metadata={
         <>
           <span>{platform.name}</span>
+          {isServiceServingMode(agent.servingMode) ? (
+            <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium">
+              {agent.servingMode === "service" ? "Service" : "Hybrid"}
+            </Badge>
+          ) : null}
           {agent.model ? (
             <>
               <span aria-hidden="true">·</span>
@@ -191,11 +197,10 @@ export function InstanceHeader({
                 <Link
                   to="/$projectId/instances/$instanceId"
                   params={{ projectId, instanceId: agent.id }}
-                  search={{ tab: "runtime" }}
-                  hash="provisioning-logs"
+                  search={{ tab: "logs" }}
                 >
                   <FileText />
-                  View runtime logs
+                  View logs
                 </Link>
               </DropdownMenuItem>
               {canDelete ? (

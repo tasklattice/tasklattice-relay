@@ -13,5 +13,6 @@ COPY --from=memory /usr/local/bin/node /usr/local/bin/node
 COPY --from=memory /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
 COPY --from=memory /opt/tali/hindsight /opt/tali/hindsight
 COPY --chmod=0555 scripts/fabric-runtime.py /usr/local/bin/tali-fabric
-RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric
+COPY --chmod=0555 scripts/codex-app-server-bridge.py /usr/local/lib/tali/codex-app-server-bridge.py
+RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric /usr/local/lib/tali/codex-app-server-bridge.py
 USER node

@@ -7,6 +7,7 @@ export const instanceDetailTabs = [
   "identity",
   "runs",
   "runtime",
+  "logs",
   "terminal",
 ] as const;
 export type InstanceDetailTab = (typeof instanceDetailTabs)[number];
@@ -21,8 +22,11 @@ export function normalizeInstanceDetailTab(value: unknown): InstanceDetailTab {
 export function resolveAvailableInstanceDetailTab(
   tab: InstanceDetailTab,
   terminal: InstanceAccessState["terminal"],
+  logs?: { enabled: boolean },
 ): InstanceDetailTab {
-  return tab === "terminal" && !terminal.enabled ? "overview" : tab;
+  if (tab === "terminal" && !terminal.enabled) return "overview";
+  if (tab === "logs" && logs && !logs.enabled) return "overview";
+  return tab;
 }
 
 export type InstanceDisplayStatus = "creating" | "ready" | "failed" | "deleting";

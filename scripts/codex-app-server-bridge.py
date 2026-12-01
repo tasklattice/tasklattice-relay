@@ -1,0 +1,606 @@
+#!/usr/bin/env python3
+"""Thin HTTP/SSE + A2A 1.0 JSON-RPC bridge over Codex `app-server` stdio."""
+from __future__ import annotations
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+
+def codex_binary() -> str:
+    matches = sorted(
+        Path('/opt/fabric/lib').glob('python*/site-packages/codex_cli_bin/bin/codex')
+    )
+    if matches:
+        return str(matches[0])
+    raise RuntimeError('Bundled Codex CLI binary not found')
+
+
+class CodexAppServerClient:
+    """Manages one `codex app-server --listen stdio://` child process."""
+
+    def __init__(self, codex_home: str, workspace: str) -> None:
+        self.codex_home = codex_home
+        self.workspace = workspace
+        self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._turn_lock = threading.Lock()
+        self._next_id = 1
+        self._pending: dict[int, queue.Queue[dict]] = {}
+        self._subscribers: dict[str, list[queue.Queue[dict]]] = {}
+        self._threads: dict[str, dict] = {}
+        self._tasks: dict[str, dict] = {}
+        self._ready = False
+        self._closed = False
+        self._proc: subprocess.Popen[str] | None = None
+        self._reader: threading.Thread | None = None
+        self._start_process()
+
+    def _start_process(self) -> None:
+        env = os.environ.copy()
+        env['CODEX_HOME'] = self.codex_home
+        binary = codex_binary()
+        self._proc = subprocess.Popen(
+            [binary, 'app-server', '--listen', 'stdio://'],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=self.workspace,
+            env=env,
+            text=True,
+            bufsize=1,
+        )
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+        self._initialize()
+
+    def _initialize(self) -> None:
+        result = self.request(
+            'initialize',
+            {'clientInfo': {'name': 'tasklattice-relay', 'version': '0.1.0'}},
+            timeout=20,
+        )
+        self.notify('initialized', {})
+        self._user_agent = result.get('userAgent', 'codex-app-server')
+        self._ready = True
+
+    def is_alive(self) -> bool:
+        return (
+            not self._closed
+            and self._ready
+            and self._proc is not None
+            and self._proc.poll() is None
+        )
+
+    def close(self) -> None:
+        self._closed = True
+        proc = self._proc
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    def _send(self, payload: dict) -> None:
+        proc = self._proc
+        if proc is None or proc.stdin is None or proc.poll() is not None:
+            raise RuntimeError('codex app-server is not running')
+        line = json.dumps(payload, separators=(',', ':')) + '\n'
+        with self._write_lock:
+            proc.stdin.write(line)
+            proc.stdin.flush()
+
+    def notify(self, method: str, params: dict) -> None:
+        self._send({'jsonrpc': '2.0', 'method': method, 'params': params})
+
+    def request(self, method: str, params: dict, timeout: float = 60) -> dict:
+        with self._lock:
+            req_id = self._next_id
+            self._next_id += 1
+            waiter: queue.Queue[dict] = queue.Queue(maxsize=1)
+            self._pending[req_id] = waiter
+        try:
+            self._send({
+                'jsonrpc': '2.0',
+                'id': req_id,
+                'method': method,
+                'params': params,
+            })
+            message = waiter.get(timeout=timeout)
+        finally:
+            with self._lock:
+                self._pending.pop(req_id, None)
+        if 'error' in message and message['error'] is not None:
+            err = message['error']
+            raise RuntimeError(err.get('message', str(err)))
+        return message.get('result') or {}
+
+    def _subscribe(self, thread_id: str) -> queue.Queue[dict]:
+        q: queue.Queue[dict] = queue.Queue()
+        with self._lock:
+            self._subscribers.setdefault(thread_id, []).append(q)
+        return q
+
+    def _unsubscribe(self, thread_id: str, q: queue.Queue[dict]) -> None:
+        with self._lock:
+            listeners = self._subscribers.get(thread_id)
+            if listeners and q in listeners:
+                listeners.remove(q)
+            if listeners == []:
+                self._subscribers.pop(thread_id, None)
+
+    def _read_loop(self) -> None:
+        assert self._proc is not None and self._proc.stdout is not None
+        for raw_line in self._proc.stdout:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            if 'id' in msg and 'method' in msg:
+                # Server-initiated JSON-RPC request: return empty error so the
+                # app-server never stalls waiting for interactive confirmation.
+                try:
+                    self._send({
+                        'jsonrpc': '2.0',
+                        'id': msg['id'],
+                        'error': {'code': -32601, 'message': 'Non-interactive service mode'},
+                    })
+                except Exception:
+                    pass
+                continue
+
+            if 'id' in msg:
+                with self._lock:
+                    waiter = self._pending.get(msg['id'])
+                if waiter is not None:
+                    waiter.put(msg)
+                continue
+
+            method = msg.get('method', '')
+            params = msg.get('params') or {}
+            thread_id = params.get('threadId')
+            if thread_id:
+                with self._lock:
+                    listeners = list(self._subscribers.get(thread_id, []))
+                for q in listeners:
+                    q.put({'method': method, 'params': params})
+
+        # Unblock any waiting calls when stdout closes.
+        with self._lock:
+            for waiter in self._pending.values():
+                waiter.put({'error': {'message': 'codex app-server exited'}})
+            for listeners in self._subscribers.values():
+                for q in listeners:
+                    q.put({'method': '__closed__', 'params': {}})
+
+    def ensure_thread(self, thread_id: str | None = None) -> str:
+        if thread_id:
+            if thread_id in self._threads:
+                return thread_id
+            res = self.request('thread/resume', {'threadId': thread_id}, timeout=30)
+            resolved_id = (res.get('thread') or {}).get('id') or thread_id
+            self._threads[resolved_id] = {
+                'id': resolved_id,
+                'cwd': self.workspace,
+                'updatedAt': time.time(),
+            }
+            return resolved_id
+
+        res = self.request(
+            'thread/start',
+            {
+                'cwd': self.workspace,
+                'approvalPolicy': 'never',
+                'sandbox': 'danger-full-access',
+            },
+            timeout=30,
+        )
+        thread = res.get('thread') or {}
+        created_id = thread.get('id')
+        if not created_id:
+            raise RuntimeError('codex app-server did not return a thread id')
+        self._threads[created_id] = {
+            'id': created_id,
+            'cwd': self.workspace,
+            'createdAt': time.time(),
+            'updatedAt': time.time(),
+        }
+        return created_id
+
+    def list_threads(self) -> list[dict]:
+        return list(self._threads.values())
+
+    def get_task(self, task_id: str) -> dict | None:
+        return self._tasks.get(task_id)
+
+    def run_turn(
+        self,
+        prompt: str,
+        thread_id: str | None = None,
+        on_event=None,
+        timeout: float = 300,
+    ) -> dict:
+        with self._turn_lock:
+            resolved_thread = self.ensure_thread(thread_id)
+            events = self._subscribe(resolved_thread)
+            deltas: list[str] = []
+            completed_messages: list[str] = []
+            turn_id: str | None = None
+            status = 'completed'
+            error_message: str | None = None
+
+            if on_event:
+                on_event('thread.ready', {'threadId': resolved_thread})
+
+            try:
+                started = self.request(
+                    'turn/start',
+                    {
+                        'threadId': resolved_thread,
+                        'input': [{'type': 'text', 'text': prompt}],
+                        'cwd': self.workspace,
+                        'approvalPolicy': 'never',
+                    },
+                    timeout=30,
+                )
+                turn = started.get('turn') or {}
+                turn_id = turn.get('id') or started.get('turnId')
+                if on_event:
+                    on_event('turn.started', {'threadId': resolved_thread, 'turnId': turn_id})
+
+                deadline = time.monotonic() + timeout
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        status = 'failed'
+                        error_message = 'Turn timed out'
+                        break
+                    try:
+                        event = events.get(timeout=min(remaining, 1.0))
+                    except queue.Empty:
+                        if not self.is_alive():
+                            status = 'failed'
+                            error_message = 'codex app-server exited during turn'
+                            break
+                        continue
+
+                    method = event['method']
+                    params = event['params']
+                    if method == '__closed__':
+                        status = 'failed'
+                        error_message = 'codex app-server closed'
+                        break
+                    if method == 'item/agentMessage/delta':
+                        delta = params.get('delta', '')
+                        if delta:
+                            deltas.append(delta)
+                            if on_event:
+                                on_event(
+                                    'message.delta',
+                                    {
+                                        'threadId': resolved_thread,
+                                        'turnId': params.get('turnId') or turn_id,
+                                        'delta': delta,
+                                    },
+                                )
+                    elif method == 'item/completed':
+                        item = params.get('item') or {}
+                        if item.get('type') == 'agentMessage' and isinstance(item.get('text'), str):
+                            completed_messages.append(item['text'])
+                    elif method == 'turn/completed':
+                        turn_info = params.get('turn') or {}
+                        turn_id = turn_info.get('id') or turn_id
+                        status = turn_info.get('status') or 'completed'
+                        err = turn_info.get('error')
+                        if err:
+                            error_message = err.get('message') if isinstance(err, dict) else str(err)
+                        break
+                    elif method == 'error':
+                        err = params.get('error') or params
+                        error_message = err.get('message') if isinstance(err, dict) else str(err)
+            finally:
+                self._unsubscribe(resolved_thread, events)
+
+            text = ''.join(deltas).strip() or '\n\n'.join(completed_messages).strip()
+            self._threads[resolved_thread]['updatedAt'] = time.time()
+            result = {
+                'threadId': resolved_thread,
+                'turnId': turn_id,
+                'status': status,
+                'text': text,
+                **({'error': error_message} if error_message else {}),
+            }
+            if on_event:
+                on_event('turn.completed', result)
+            return result
+
+    def save_task(self, task_id: str, task: dict) -> dict:
+        self._tasks[task_id] = task
+        if len(self._tasks) > 200:
+            oldest = next(iter(self._tasks))
+            self._tasks.pop(oldest, None)
+        return task
+
+
+def extract_a2a_prompt(params: dict) -> tuple[str, str | None]:
+    message = params.get('message') or {}
+    parts = message.get('parts') or []
+    texts = []
+    for part in parts:
+        if isinstance(part, dict) and isinstance(part.get('text'), str):
+            texts.append(part['text'])
+    prompt = '\n'.join(texts).strip()
+    thread_id = message.get('contextId') or params.get('contextId') or None
+    return prompt, thread_id
+
+
+def make_handler(client: CodexAppServerClient, args: argparse.Namespace):
+    agent_card = {
+        'name': args.instance_name or 'Codex Agent',
+        'description': f'Codex App-Server ({args.mode} mode) managed by TaskLattice Relay.',
+        'version': '1.0.0',
+        'protocolVersion': '1.0',
+        'url': '/a2a',
+        'capabilities': {
+            'streaming': True,
+            'pushNotifications': False,
+            'stateTransitionHistory': False,
+        },
+        'defaultInputModes': ['text/plain'],
+        'defaultOutputModes': ['text/plain'],
+        'skills': [
+            {
+                'id': 'coding-workspace',
+                'name': 'Coding & Workspace Execution',
+                'description': 'Execute coding tasks, inspect files, and run commands inside the isolated sandbox workspace.',
+                'tags': ['codex', args.mode, 'coding'],
+            }
+        ],
+    }
+
+    class BridgeHandler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, format: str, *log_args) -> None:
+            pass
+
+        def _send_json(self, status_code: int, payload: dict) -> None:
+            body = json.dumps(payload).encode('utf-8')
+            self.send_response(status_code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get('Content-Length', '0') or '0')
+            if length <= 0 or length > 8 * 1024 * 1024:
+                raise ValueError('Invalid request body size')
+            raw = self.rfile.read(length)
+            data = json.loads(raw.decode('utf-8'))
+            if not isinstance(data, dict):
+                raise ValueError('Request body must be a JSON object')
+            return data
+
+        def do_GET(self) -> None:
+            path = self.path.split('?', 1)[0]
+            if path == '/health':
+                alive = client.is_alive()
+                self._send_json(
+                    200 if alive else 503,
+                    {
+                        'ok': alive,
+                        'runtime': 'codex-app-server',
+                        'mode': args.mode,
+                        'instanceId': args.instance_id,
+                    },
+                )
+                return
+            if path == '/.well-known/agent-card.json':
+                self._send_json(200, agent_card)
+                return
+            if path == '/v1/threads':
+                self._send_json(200, {'data': client.list_threads()})
+                return
+            self._send_json(404, {'error': 'Not found'})
+
+        def do_POST(self) -> None:
+            path = self.path.split('?', 1)[0]
+            try:
+                body = self._read_json()
+            except (ValueError, json.JSONDecodeError) as error:
+                self._send_json(400, {'error': str(error)})
+                return
+
+            if path == '/a2a':
+                self._handle_a2a(body)
+                return
+            if path == '/v1/turns':
+                self._handle_turn(body)
+                return
+            self._send_json(404, {'error': 'Not found'})
+
+        def _handle_a2a(self, rpc: dict) -> None:
+            rpc_id = rpc.get('id')
+            method = rpc.get('method', '')
+            params = rpc.get('params') or {}
+
+            if method in ('GetTask', 'tasks/get'):
+                task_id = params.get('id') or params.get('taskId') or ''
+                task = client.get_task(task_id)
+                if not task:
+                    self._send_json(
+                        200,
+                        {
+                            'jsonrpc': '2.0',
+                            'id': rpc_id,
+                            'error': {'code': -32001, 'message': 'Task not found'},
+                        },
+                    )
+                    return
+                self._send_json(200, {'jsonrpc': '2.0', 'id': rpc_id, 'result': {'task': task}})
+                return
+
+            if method not in ('SendMessage', 'message/send'):
+                self._send_json(
+                    200,
+                    {
+                        'jsonrpc': '2.0',
+                        'id': rpc_id,
+                        'error': {'code': -32601, 'message': f'Unsupported A2A method: {method}'},
+                    },
+                )
+                return
+
+            prompt, thread_id = extract_a2a_prompt(params)
+            if not prompt:
+                self._send_json(
+                    200,
+                    {
+                        'jsonrpc': '2.0',
+                        'id': rpc_id,
+                        'error': {'code': -32602, 'message': 'A text message part is required.'},
+                    },
+                )
+                return
+
+            task_id = str(uuid.uuid4())
+            try:
+                turn_result = client.run_turn(prompt, thread_id=thread_id)
+                failed = turn_result['status'] != 'completed'
+                task = client.save_task(
+                    task_id,
+                    {
+                        'id': task_id,
+                        'contextId': turn_result['threadId'],
+                        'status': {
+                            'state': 'TASK_STATE_FAILED' if failed else 'TASK_STATE_COMPLETED',
+                            **(
+                                {'message': {'role': 'agent', 'parts': [{'text': turn_result['error']}]}}
+                                if failed and turn_result.get('error')
+                                else {}
+                            ),
+                        },
+                        'artifacts': (
+                            [
+                                {
+                                    'artifactId': f'artifact-{task_id}',
+                                    'parts': [{'text': turn_result['text']}],
+                                }
+                            ]
+                            if turn_result.get('text')
+                            else []
+                        ),
+                        'metadata': {
+                            'threadId': turn_result['threadId'],
+                            'turnId': turn_result['turnId'],
+                        },
+                    },
+                )
+                self._send_json(200, {'jsonrpc': '2.0', 'id': rpc_id, 'result': {'task': task}})
+            except Exception as error:
+                self._send_json(
+                    200,
+                    {
+                        'jsonrpc': '2.0',
+                        'id': rpc_id,
+                        'error': {'code': -32000, 'message': str(error)},
+                    },
+                )
+
+        def _handle_turn(self, body: dict) -> None:
+            prompt = str(body.get('prompt', '')).strip()
+            if not prompt:
+                self._send_json(400, {'error': 'prompt is required'})
+                return
+            thread_id = body.get('threadId')
+            stream = bool(body.get('stream', False))
+
+            if not stream:
+                try:
+                    result = client.run_turn(prompt, thread_id=thread_id)
+                    self._send_json(200, result)
+                except Exception as error:
+                    self._send_json(500, {'error': str(error)})
+                return
+
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.send_header('Cache-Control', 'no-cache')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+
+            def emit(event_name: str, payload: dict) -> None:
+                frame = f'event: {event_name}\ndata: {json.dumps(payload)}\n\n'.encode('utf-8')
+                self.wfile.write(frame)
+                self.wfile.flush()
+
+            try:
+                client.run_turn(prompt, thread_id=thread_id, on_event=emit)
+            except Exception as error:
+                try:
+                    emit('error', {'message': str(error)})
+                except Exception:
+                    pass
+
+    return BridgeHandler
+
+
+def watch_parent(parent_pid: int, server: ThreadingHTTPServer) -> None:
+    if parent_pid <= 1:
+        return
+    while True:
+        time.sleep(2)
+        if os.getppid() != parent_pid:
+            server.shutdown()
+            return
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--listen-port', type=int, required=True)
+    parser.add_argument('--mode', choices=('service', 'hybrid'), default='service')
+    parser.add_argument('--instance-name', default='Codex Agent')
+    parser.add_argument('--instance-id', default='')
+    parser.add_argument('--codex-home', required=True)
+    parser.add_argument('--workspace', default='/sandbox/workspace')
+    parser.add_argument('--parent-pid', type=int, default=0)
+    args = parser.parse_args()
+
+    client = CodexAppServerClient(args.codex_home, args.workspace)
+    server = ThreadingHTTPServer(('127.0.0.1', args.listen_port), make_handler(client, args))
+
+    def handle_signal(_signum, _frame):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+
+    if args.parent_pid:
+        threading.Thread(target=watch_parent, args=(args.parent_pid, server), daemon=True).start()
+
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        client.close()
+
+
+if __name__ == '__main__':
+    main()

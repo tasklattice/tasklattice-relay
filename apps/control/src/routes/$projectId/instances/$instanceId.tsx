@@ -30,6 +30,7 @@ import {
   InstanceDetailSkeleton,
   InstanceNotFoundState,
 } from "@/components/instances/instance-detail-states";
+import { InstanceAuditorLogTab } from "@/components/instances/instance-auditor-log-tab";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
 import { InstanceRunsTracesTab } from "@/components/instances/instance-runs-traces-tab";
@@ -281,9 +282,16 @@ function SupervisorInstanceDetail({
     },
     permissions.canInteractWithAgents,
   );
+  const logsAccess = permissions.canViewAgentLogs
+    ? { enabled: true }
+    : {
+        enabled: false,
+        disabledReason: "You do not have permission to view runtime logs.",
+      };
   const renderedTab = resolveAvailableInstanceDetailTab(
     activeTab,
     access.terminal,
+    logsAccess,
   );
 
   useEffect(() => {
@@ -442,6 +450,7 @@ function SupervisorInstanceDetail({
       <InstanceTabs
         active={renderedTab}
         instanceId={agentId}
+        logs={logsAccess}
         terminal={access.terminal}
       />
       {terminalNotice ? (
@@ -482,13 +491,19 @@ function SupervisorInstanceDetail({
       ) : null}
       {renderedTab === "runtime" ? (
         <InstanceRuntimeTab
+          canViewLogs={permissions.canViewAgentLogs}
           detail={{ ...detail, instance: visibleAgent }}
-          includeSandboxAudit={permissions.canViewSensitiveAgentAudit}
           lifecycleLoading={permissions.canViewAgentLogs && runtimeLogs.isPending}
           {...(permissions.canViewAgentLogs && runtimeLogs.error
             ? { lifecycleError: runtimeLogs.error }
             : {})}
           onRetryLifecycle={() => void runtimeLogs.refetch()}
+        />
+      ) : null}
+      {renderedTab === "logs" ? (
+        <InstanceAuditorLogTab
+          agent={visibleAgent}
+          includeSandboxAudit={permissions.canViewSensitiveAgentAudit}
         />
       ) : null}
       {renderedTab === "terminal" && terminalWorkspace.tabs.length > 0 ? (

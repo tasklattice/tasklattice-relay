@@ -9,11 +9,12 @@ import { isDeepStrictEqual } from "node:util";
 import {
   getAgentPlatformDefinition,
   type AgentPlatformId,
+  type HarnessServingMode,
   type ProvisioningStage,
   type SandboxAuditEvent,
 } from "@tali/contracts";
 import { parse, stringify } from "yaml";
-import { getAgentPlatformRuntime } from "./agent-platform.js";
+import { endpointKindForPlatform, getAgentPlatformRuntime } from "./agent-platform.js";
 import {
   agentMemoryInstructions,
   runCommand,
@@ -1187,14 +1188,32 @@ export function parseOpenShellServiceUrl(output: string): string | undefined {
   }
 }
 
+export function openShellCodexServiceProbeArguments(
+  name: string,
+  target?: OpenShellTarget,
+): string[] {
+  return openShellArguments([
+    "sandbox",
+    "exec",
+    "--name",
+    name,
+    "--",
+    "/bin/sh",
+    "-lc",
+    `curl -fsS --max-time 3 http://127.0.0.1:${nemoClawGatewayPort}/health >/dev/null`,
+  ], target);
+}
+
 export async function ensureOpenShellWebUiEndpoint(
   name: string,
   agentPlatform: AgentPlatformId,
   target?: OpenShellTarget,
+  servingMode?: HarnessServingMode,
 ): Promise<string> {
-  if (!getAgentPlatformRuntime(agentPlatform).endpointKind) {
+  const endpointKind = endpointKindForPlatform(agentPlatform, servingMode);
+  if (!endpointKind) {
     throw new Error(
-      `${agentPlatform} is a terminal-only Agent and does not publish a Web UI endpoint.`,
+      `${agentPlatform} is a terminal-only Agent and does not publish an HTTP endpoint.`,
     );
   }
   const existing = await runCommand(
@@ -1218,10 +1237,9 @@ export async function ensureOpenShellWebUiEndpoint(
 
   const expectedOrigin = openShellWebUiOrigin(name, target);
   if (new URL(endpointUrl).origin !== expectedOrigin) {
-    if (agentPlatform === "hermes" || agentPlatform === "openclaw")
-      await deleteOpenShellWebUiEndpoint(name, target);
+    await deleteOpenShellWebUiEndpoint(name, target);
     throw new Error(
-      "The OpenShell service URL does not match OPENSHELL_SERVICE_BASE_URL and OPENSHELL_WORKSPACE; Web UI access was not issued.",
+      "The OpenShell service URL does not match OPENSHELL_SERVICE_BASE_URL and OPENSHELL_WORKSPACE; endpoint access was not issued.",
     );
   }
 
@@ -1256,7 +1274,21 @@ export async function ensureOpenShellWebUiEndpoint(
     return endpointUrl;
   }
 
-  throw new Error("This Agent does not publish a Web UI endpoint.");
+  if (endpointKind === "codex-app-server") {
+    const probe = await runCommand(
+      openShellBinary(),
+      openShellCodexServiceProbeArguments(name, target),
+    );
+    if (probe.exitCode !== 0) {
+      await deleteOpenShellWebUiEndpoint(name, target);
+      throw new Error(
+        "The Codex App-Server bridge is not ready; service endpoint was not issued.",
+      );
+    }
+    return endpointUrl;
+  }
+
+  throw new Error("This Agent does not publish an HTTP endpoint.");
 }
 
 export async function issueOpenShellWebUiEndpoint(
@@ -1566,6 +1598,8 @@ export async function provisionOpenShellSandbox(
         input.instanceId,
         Boolean(projectRuntimeBridgeUrl),
         Boolean(input.durableMemoryEnabled),
+        input.servingMode,
+        input.instanceName,
       ),
       { mode: 0o600 },
     );

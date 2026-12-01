@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   agentPlatformIds,
   defaultAgentPlatformId,
+  harnessServingModes,
   instanceIdSchema,
   mapAgentPlatforms,
   type AgentPlatformId,
+  type HarnessServingMode,
   type HttpEndpoint,
   type ProvisioningStage,
   type RunnerHealth,
@@ -14,7 +16,7 @@ import {
 } from "@tali/contracts";
 import * as pty from "node-pty";
 import { z } from "zod";
-import { getAgentPlatformRuntime } from "./agent-platform.js";
+import { endpointKindForPlatform, getAgentPlatformRuntime } from "./agent-platform.js";
 import type { ProvisionInput } from "./nemoclaw.js";
 import {
   deleteOpenShellProvider,
@@ -56,6 +58,8 @@ const runtimeMemorySchema = z
 const createSandboxInputSchema = z.object({
   name: sandboxNameSchema,
   agentPlatform: agentPlatformSchema.default(defaultAgentPlatformId),
+  servingMode: z.enum(harnessServingModes).optional(),
+  instanceName: z.string().trim().min(1).max(120).optional(),
   providerName: z.string().min(1).max(80),
   model: z.string().min(1).max(200),
   inferenceEndpoint: z.string().url(),
@@ -136,6 +140,7 @@ function normalizeRuntimeTarget(
 
 export class LocalOpenShellRunner {
   private readonly states = new Map<string, RunnerSandbox>();
+  private readonly servingModes = new Map<string, HarnessServingMode>();
   private readonly activeProvisions = new Set<string>();
   private readonly provisionTasks = new Map<string, Promise<void>>();
   private readonly activeRestarts = new Set<string>();
@@ -204,6 +209,13 @@ export class LocalOpenShellRunner {
     try {
       let httpEndpoint: RunnerSandbox["httpEndpoint"];
       const platformRuntime = getAgentPlatformRuntime(input.agentPlatform);
+      const endpointKind = endpointKindForPlatform(
+        input.agentPlatform,
+        input.servingMode,
+      );
+      if (input.servingMode) {
+        this.servingModes.set(key, input.servingMode);
+      }
       if (this.mode() === "fixture") {
         const fixtureStages: ReadonlyArray<[ProvisioningStage, string]> = [
           ["PROVIDER", "Fixture provider configuration accepted."],
@@ -212,8 +224,8 @@ export class LocalOpenShellRunner {
           ["RUNTIME", "Fixture agent services starting inside the Pod."],
           [
             "ENDPOINT",
-            platformRuntime.endpointKind
-              ? "Fixture Web UI endpoint publishing."
+            endpointKind
+              ? "Fixture HTTP endpoint publishing."
               : "Fixture terminal-only interaction surface confirmed.",
           ],
         ];
@@ -225,6 +237,13 @@ export class LocalOpenShellRunner {
           await new Promise((resolve) =>
             setTimeout(resolve, fixtureDelayMs / fixtureStages.length),
           );
+        }
+        if (endpointKind === "codex-app-server") {
+          httpEndpoint = {
+            kind: endpointKind,
+            status: "READY",
+            url: `http://fixture.local/${input.name}`,
+          };
         }
         state.logs.push(
           "Fixture runtime accepted the provisioning request.",
@@ -242,36 +261,37 @@ export class LocalOpenShellRunner {
           "Initializing agent runtime services inside the Pod.",
         );
         state.logs.push(...platformRuntime.startupLogs);
-        if (platformRuntime.endpointKind) {
+        if (endpointKind) {
           try {
             this.updateProvisioningStage(
               state,
               "ENDPOINT",
-              `Publishing the ${input.agentPlatform} browser endpoint.`,
+              `Publishing the ${input.agentPlatform} HTTP endpoint.`,
             );
             httpEndpoint = {
-              kind: platformRuntime.endpointKind,
+              kind: endpointKind,
               status: "READY",
               url: await ensureOpenShellWebUiEndpoint(
                 input.name,
                 input.agentPlatform,
                 openShellTarget,
+                input.servingMode,
               ),
             };
             state.logs.push(
-              `${input.agentPlatform} browser endpoint exposed through OpenShell service routing.`,
+              `${input.agentPlatform} HTTP endpoint exposed through OpenShell service routing.`,
             );
           } catch (error) {
             httpEndpoint = {
-              kind: platformRuntime.endpointKind,
+              kind: endpointKind,
               status: "UNAVAILABLE",
               reason:
                 error instanceof Error
                   ? error.message
-                  : `Unable to expose the ${input.agentPlatform} browser endpoint.`,
+                  : `Unable to expose the ${input.agentPlatform} HTTP endpoint.`,
             };
             state.logs.push(
-              `${input.agentPlatform} Web UI unavailable: ${httpEndpoint.reason}`,
+              `${input.agentPlatform} endpoint unavailable: ${httpEndpoint.reason}`,
             );
           }
         } else {
@@ -316,6 +336,8 @@ export class LocalOpenShellRunner {
     const input: ProvisionInput = {
       name: parsedInput.name,
       agentPlatform: parsedInput.agentPlatform,
+      ...(parsedInput.servingMode ? { servingMode: parsedInput.servingMode } : {}),
+      ...(parsedInput.instanceName ? { instanceName: parsedInput.instanceName } : {}),
       providerName: parsedInput.providerName,
       model: parsedInput.model,
       inferenceEndpoint: parsedInput.inferenceEndpoint,
@@ -367,9 +389,12 @@ export class LocalOpenShellRunner {
     name: string,
     agentPlatform: AgentPlatformId = defaultAgentPlatformId,
     rawTarget?: RunnerRuntimeTarget,
+    servingMode?: HarnessServingMode,
   ): Promise<RunnerSandbox> {
     const runtimeTarget = normalizeRuntimeTarget(rawTarget);
     const key = sandboxStateKey(name, runtimeTarget);
+    const effectiveServingMode = servingMode ?? this.servingModes.get(key);
+    if (servingMode) this.servingModes.set(key, servingMode);
     const isOpenShell = this.isOpenShell();
     const openShellTarget = isOpenShell
       ? resolveOpenShellTarget(runtimeTarget)
@@ -434,30 +459,34 @@ export class LocalOpenShellRunner {
 
     const phase = observedOpenShellPhase(observed?.phase, local);
     let httpEndpoint = local?.httpEndpoint;
-    const platformRuntime = getAgentPlatformRuntime(agentPlatform);
+    const endpointKind = endpointKindForPlatform(
+      agentPlatform,
+      effectiveServingMode,
+    );
     if (
       phase === "READY" &&
-      platformRuntime.endpointKind &&
+      endpointKind &&
       httpEndpoint?.status !== "READY"
     ) {
       try {
         httpEndpoint = {
-          kind: platformRuntime.endpointKind,
+          kind: endpointKind,
           status: "READY",
           url: await ensureOpenShellWebUiEndpoint(
             name,
             agentPlatform,
             openShellTarget,
+            effectiveServingMode,
           ),
         };
       } catch (error) {
         httpEndpoint = {
-          kind: platformRuntime.endpointKind,
+          kind: endpointKind,
           status: "UNAVAILABLE",
           reason:
             error instanceof Error
               ? error.message
-              : `Unable to expose the ${agentPlatform} browser endpoint.`,
+              : `Unable to expose the ${agentPlatform} HTTP endpoint.`,
         };
       }
     }
@@ -485,8 +514,10 @@ export class LocalOpenShellRunner {
       ...(failureMessage ? { error: failureMessage } : {}),
       ...(httpEndpoint ? { httpEndpoint } : {}),
     };
-    if (phase === "NOT_FOUND") this.states.delete(key);
-    else this.states.set(key, next);
+    if (phase === "NOT_FOUND") {
+      this.states.delete(key);
+      this.servingModes.delete(key);
+    } else this.states.set(key, next);
     return next;
   }
 
