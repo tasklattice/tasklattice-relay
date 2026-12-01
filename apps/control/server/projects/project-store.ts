@@ -356,6 +356,79 @@ export class ProjectStore {
       where: { skillId_version: { skillId, version } },
     });
   }
+  async listSkillArtifacts(skillIds?: string[]) {
+    return this.db.skillArtifactRecord.findMany({
+      ...(skillIds ? { where: { skillId: { in: skillIds } } } : {}),
+      select: {
+        id: true,
+        skillId: true,
+        version: true,
+        digest: true,
+        archiveFormat: true,
+        contentType: true,
+        compressedSizeBytes: true,
+        unpackedSizeBytes: true,
+        fileCount: true,
+        sourcePath: true,
+      },
+    });
+  }
+  async saveSkillArtifact(input: {
+    skillId: string;
+    version: string;
+    digest: string;
+    archiveFormat: string;
+    contentType: string;
+    archive: Buffer;
+    compressedSizeBytes: number;
+    unpackedSizeBytes: number;
+    fileCount: number;
+    manifest: Record<string, unknown>;
+    sourcePath: string;
+  }) {
+    const id = `${input.skillId}@${input.version}`;
+    const existingByDigest = await this.db.skillArtifactRecord.findUnique({
+      where: { digest: input.digest },
+    });
+    if (
+      existingByDigest
+      && existingByDigest.skillId === input.skillId
+      && existingByDigest.version !== input.version
+    ) {
+      await this.db.skillArtifactRecord.delete({
+        where: { id: existingByDigest.id },
+      });
+    }
+    const bytes = Uint8Array.from(input.archive);
+    return this.db.skillArtifactRecord.upsert({
+      where: { skillId_version: { skillId: input.skillId, version: input.version } },
+      create: {
+        id,
+        skillId: input.skillId,
+        version: input.version,
+        digest: input.digest,
+        archiveFormat: input.archiveFormat,
+        contentType: input.contentType,
+        archive: bytes,
+        compressedSizeBytes: input.compressedSizeBytes,
+        unpackedSizeBytes: input.unpackedSizeBytes,
+        fileCount: input.fileCount,
+        manifest: input.manifest as Prisma.InputJsonValue,
+        sourcePath: input.sourcePath,
+      },
+      update: {
+        digest: input.digest,
+        archiveFormat: input.archiveFormat,
+        contentType: input.contentType,
+        archive: bytes,
+        compressedSizeBytes: input.compressedSizeBytes,
+        unpackedSizeBytes: input.unpackedSizeBytes,
+        fileCount: input.fileCount,
+        manifest: input.manifest as Prisma.InputJsonValue,
+        sourcePath: input.sourcePath,
+      },
+    });
+  }
   async saveMcpServerDefinition(server: McpServerDefinition): Promise<McpServerDefinition> {
     await this.db.mcpServerRecord.upsert({
       where: { projectId_id: { projectId: this.projectId, id: server.id } },

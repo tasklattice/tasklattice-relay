@@ -78,6 +78,28 @@ export function isRunnerRuntimeTargetRoutable(target: {
     && (target.status === "ready" || target.status === "reconciling");
 }
 
+function sameLogs(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function sameHttpEndpoint(
+  left: Agent["httpEndpoint"],
+  right: Agent["httpEndpoint"],
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const leftRecord = left as unknown as Record<string, unknown>;
+  const rightRecord = right as unknown as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord).filter((key) => leftRecord[key] !== undefined);
+  const rightKeys = Object.keys(rightRecord).filter((key) => rightRecord[key] !== undefined);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => leftRecord[key] === rightRecord[key]);
+}
+
 export function applyObservedState(
   agent: Agent,
   observed: RunnerSandbox,
@@ -96,6 +118,25 @@ export function applyObservedState(
             : observed.phase === "DESTROYING"
               ? "DESTROYING"
               : "PROVISIONING";
+  const nextProvisioningStage = observed.provisioningStage ?? agent.provisioningStage;
+  const nextLogs = observed.logs.length > 0 ? observed.logs : agent.logs;
+  const nextHttpEndpoint = observed.httpEndpoint;
+  const nextError = observed.error
+    ?? (observed.phase === "NOT_FOUND" && !transientNotFound
+      ? "The OpenShell Sandbox was not found while reconciling the Instance lifecycle."
+      : undefined);
+
+  if (
+    agent.status === status
+    && agent.runtimePhase === observed.phase
+    && agent.provisioningStage === nextProvisioningStage
+    && agent.error === nextError
+    && sameHttpEndpoint(agent.httpEndpoint, nextHttpEndpoint)
+    && sameLogs(agent.logs, nextLogs)
+  ) {
+    return agent;
+  }
+
   const {
     error: _previousError,
     httpEndpoint: _previousHttpEndpoint,
@@ -105,20 +146,13 @@ export function applyObservedState(
     ...current,
     status,
     runtimePhase: observed.phase,
-    ...(observed.provisioningStage
-      ? { provisioningStage: observed.provisioningStage }
+    ...(nextProvisioningStage
+      ? { provisioningStage: nextProvisioningStage }
       : {}),
-    logs: observed.logs.length > 0 ? observed.logs : agent.logs,
-    ...(observed.httpEndpoint ? { httpEndpoint: observed.httpEndpoint } : {}),
+    logs: nextLogs,
+    ...(nextHttpEndpoint ? { httpEndpoint: nextHttpEndpoint } : {}),
     updatedAt: new Date().toISOString(),
-    ...(observed.error
-      ? { error: observed.error }
-      : observed.phase === "NOT_FOUND" && !transientNotFound
-        ? {
-            error:
-              "The OpenShell Sandbox was not found while reconciling the Instance lifecycle.",
-          }
-        : {}),
+    ...(nextError ? { error: nextError } : {}),
   };
 }
 
@@ -584,7 +618,7 @@ export class InstanceService {
           }),
         },
         ...(memory.runtime ? { memory: memory.runtime } : {}),
-      }, agent.durableMemoryId);
+      }, agent.durableMemoryId, (agent.skillIds?.length ?? 0) > 0);
       agent = await this.store.save(applyObservedState(agent, runnerState));
       if (operationId) {
         await this.recordObservedLifecycle(operationId, runnerState);
@@ -932,12 +966,9 @@ export class InstanceService {
       return agent;
     }
     try {
-      return await this.store.save(
-        applyObservedState(
-          agent,
-          await this.getRunnerSandbox(agent),
-        ),
-      );
+      const observed = await this.getRunnerSandbox(agent);
+      const next = applyObservedState(agent, observed);
+      return next === agent ? agent : await this.store.save(next);
     } catch (error) {
       return {
         ...agent,
@@ -983,6 +1014,7 @@ export class InstanceService {
   private async createRunnerSandbox(
     input: CreateSandboxInput,
     durableMemoryId?: string,
+    hasSkills = false,
   ): Promise<RunnerSandbox> {
     const target = await this.runnerRuntimeTarget();
     const projectRuntimeBridgeToken =
@@ -990,6 +1022,7 @@ export class InstanceService {
       && (
         getAgentPlatformDefinition(input.agentPlatform).capabilities.canDelegate
         || Boolean(durableMemoryId)
+        || hasSkills
       )
       && getWorkerConfig().project_runtime_bridge.enabled
         ? signProjectRuntimeCoordinatorToken(

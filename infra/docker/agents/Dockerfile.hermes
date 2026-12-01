@@ -11,5 +11,6 @@ COPY runtime-integrations/hermes-config-backend /opt/hermes/plugins/config_backe
 RUN --mount=from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f,source=/uv,target=/usr/local/bin/uv \
     uv pip install --python /opt/fabric/bin/python --no-deps \
       "aiohttp-retry==2.9.1" "hindsight-client==0.10.1" "hindsight-embed==0.10.1"
-RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric
+RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric \
+    && rm -rf /opt/hermes/skills/* /opt/hermes/optional-skills/*
 USER node

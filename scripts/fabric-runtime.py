@@ -3,27 +3,49 @@
 from __future__ import annotations
 
 import base64
-import json
+import hashlib
 import http.client
+import io
+import json
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import time
-from urllib.parse import urlsplit
+import urllib.error
+from urllib.parse import urljoin, urlsplit
+import urllib.request
 
 CTL = '/opt/fabric/bin/fabric-agent-ctl'
 ROOT = Path('/sandbox')
 STATE = ROOT / '.tali'
 HANDLE = STATE / 'runtime.json'
 ARTIFACTS = ROOT / 'artifacts'
+SKILLS_DIR = ROOT / 'tali' / 'skills'
+SKILLS_MANIFEST = STATE / 'skills-installed.json'
 PLATFORMS = ('hermes', 'codex', 'claude', 'openclaw')
 SERVING_MODES = ('interactive', 'service', 'hybrid')
 REFERENCE = re.compile(r'openshell:resolve:env:(?:v[0-9]{1,20}|s[a-f0-9]{64})_(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|TALI_PROJECT_RUNTIME_BRIDGE_TOKEN)')
+SKILL_SLUG = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+SKILL_DIGEST = re.compile(r'^sha256:[a-f0-9]{64}$')
+MAX_SKILL_FILES = 500
+MAX_SKILL_FILE_BYTES = 5 * 1024 * 1024
+MAX_SKILL_UNPACKED_BYTES = 50 * 1024 * 1024
+MAX_SKILL_ARCHIVE_BYTES = 10 * 1024 * 1024
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, 'Redirects are disabled for Runtime Bridge requests', headers, fp)
+
+
+_BRIDGE_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def private_directory(path):
@@ -153,7 +175,194 @@ def endpoint(value, bridge=False):
     return value.rstrip('/')
 
 
-def configuration(options, instructions, environment):
+def _safe_skill_member_path(skill_name, raw_name):
+    cleaned = raw_name.replace('\\', '/').lstrip('./')
+    if not cleaned or cleaned.startswith('/') or '\x00' in cleaned:
+        raise ValueError(f'Unsafe path in Skill archive: {raw_name}')
+    parts = [part for part in cleaned.split('/') if part]
+    if any(part in ('.', '..') for part in parts):
+        raise ValueError(f'Path traversal detected in Skill archive: {raw_name}')
+    if parts and parts[0] == skill_name:
+        parts = parts[1:]
+    if not parts or parts[-1] == '.DS_Store':
+        return None
+    return Path(*parts)
+
+
+def extract_skill_bundle(skill_name, entry_type, data, destination_root):
+    if not SKILL_SLUG.fullmatch(skill_name):
+        raise ValueError(f'Invalid Skill name: {skill_name}')
+    if len(data) > MAX_SKILL_ARCHIVE_BYTES:
+        raise ValueError(f'Skill {skill_name} exceeds archive size limit')
+    target_dir = destination_root / skill_name
+    staging_dir = destination_root / f'.{skill_name}.{os.getpid()}.{secrets.token_hex(6)}'
+    staging_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+    try:
+        if entry_type == 'skill-md':
+            if len(data) > MAX_SKILL_FILE_BYTES:
+                raise ValueError(f'Skill {skill_name} SKILL.md exceeds file size limit')
+            (staging_dir / 'SKILL.md').write_bytes(data)
+        elif entry_type == 'archive':
+            file_count = 0
+            unpacked_bytes = 0
+            with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+                for member in archive.getmembers():
+                    if member.isdir():
+                        continue
+                    if not member.isfile() or member.issym() or member.islnk():
+                        raise ValueError(f'Unsupported tar entry in Skill {skill_name}: {member.name}')
+                    rel_path = _safe_skill_member_path(skill_name, member.name)
+                    if rel_path is None:
+                        continue
+                    file_count += 1
+                    if file_count > MAX_SKILL_FILES:
+                        raise ValueError(f'Skill {skill_name} exceeds file count limit')
+                    if member.size > MAX_SKILL_FILE_BYTES:
+                        raise ValueError(f'Skill {skill_name} file exceeds size limit: {member.name}')
+                    unpacked_bytes += member.size
+                    if unpacked_bytes > MAX_SKILL_UNPACKED_BYTES:
+                        raise ValueError(f'Skill {skill_name} exceeds unpacked size limit')
+                    extracted = archive.extractfile(member)
+                    if extracted is None:
+                        raise ValueError(f'Unable to read member in Skill {skill_name}: {member.name}')
+                    out_path = staging_dir / rel_path
+                    out_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    out_path.write_bytes(extracted.read())
+        else:
+            raise ValueError(f'Unsupported Skill artifact type: {entry_type}')
+        if not (staging_dir / 'SKILL.md').is_file():
+            raise ValueError(f'Skill {skill_name} is missing SKILL.md')
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        os.replace(staging_dir, target_dir)
+        return target_dir
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def _bridge_get(url, token, timeout=30):
+    request = urllib.request.Request(
+        url,
+        headers={'Authorization': f'Bearer {token}', 'Accept': '*/*'},
+        method='GET',
+    )
+    with _BRIDGE_OPENER.open(request, timeout=timeout) as response:
+        return response.status, response.read()
+
+
+def discover_materialized_skills(skills_dir=None):
+    root = skills_dir or SKILLS_DIR
+    if not root.is_dir():
+        return []
+    found = []
+    for child in sorted(root.iterdir(), key=lambda p: p.name):
+        if child.name.startswith('.') or not child.is_dir() or child.is_symlink():
+            continue
+        if SKILL_SLUG.fullmatch(child.name) and (child / 'SKILL.md').is_file():
+            found.append(child)
+    return found
+
+
+def materialize_skills(options, environment, skills_dir=None, manifest_path=None):
+    root = skills_dir or SKILLS_DIR
+    manifest = manifest_path or SKILLS_MANIFEST
+    private_directory(root)
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    if not bridge or not instance:
+        return discover_materialized_skills(root)
+    bridge = endpoint(bridge, True)
+    token = environment.get('TALI_PROJECT_RUNTIME_BRIDGE_TOKEN', '')
+    if not REFERENCE.fullmatch(token) or not token.endswith('_TALI_PROJECT_RUNTIME_BRIDGE_TOKEN'):
+        raise ValueError('Runtime Bridge requires an endpoint-bound reference')
+
+    index_url = f'{bridge}/v1/skills/coordinators/{instance}/.well-known/agent-skills/index.json'
+    try:
+        status, body = _bridge_get(index_url, token, timeout=15)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return discover_materialized_skills(root)
+        raise RuntimeError(f'Failed to fetch Skill discovery index: HTTP {exc.code}') from exc
+    if status != 200:
+        raise RuntimeError(f'Failed to fetch Skill discovery index: HTTP {status}')
+    try:
+        payload = json.loads(body.decode('utf-8'))
+    except ValueError as exc:
+        raise RuntimeError('Skill discovery index returned invalid JSON') from exc
+    entries = payload.get('skills') if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        return discover_materialized_skills(root)
+
+    bridge_origin = urlsplit(bridge)
+    expected_names = set()
+    installed_records = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError('Invalid Skill discovery entry')
+        name = entry.get('name', '')
+        digest = entry.get('digest', '')
+        entry_type = entry.get('type', 'archive')
+        raw_url = entry.get('url', '')
+        version = entry.get('version') or '1.0.0'
+        if not isinstance(name, str) or not SKILL_SLUG.fullmatch(name):
+            raise ValueError(f'Invalid Skill name in discovery index: {name}')
+        if not isinstance(digest, str) or not SKILL_DIGEST.fullmatch(digest):
+            raise ValueError(f'Invalid Skill digest in discovery index for {name}')
+        if not isinstance(raw_url, str) or not raw_url:
+            raise ValueError(f'Missing Skill artifact URL for {name}')
+        artifact_url = urljoin(f'{bridge}/', raw_url)
+        parsed_artifact = urlsplit(artifact_url)
+        if (parsed_artifact.scheme != bridge_origin.scheme
+                or parsed_artifact.netloc != bridge_origin.netloc):
+            raise ValueError(f'Skill artifact URL for {name} escapes Runtime Bridge origin')
+        art_status, data = _bridge_get(artifact_url, token, timeout=30)
+        if art_status != 200:
+            raise RuntimeError(f'Failed to download Skill {name}: HTTP {art_status}')
+        actual_digest = f'sha256:{hashlib.sha256(data).hexdigest()}'
+        if actual_digest != digest:
+            raise RuntimeError(f'Skill {name} digest mismatch: expected {digest}, got {actual_digest}')
+        installed_dir = extract_skill_bundle(name, entry_type, data, root)
+        expected_names.add(name)
+        installed_records.append({
+            'name': name,
+            'version': str(version),
+            'digest': digest,
+            'path': str(installed_dir),
+        })
+
+    for child in list(root.iterdir()):
+        if child.name.startswith('.'):
+            continue
+        if child.name not in expected_names:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink(missing_ok=True)
+
+    write_private(manifest, {'skills': installed_records})
+    return discover_materialized_skills(root)
+
+
+def mirror_skills(skill_paths, target_dir):
+    private_directory(target_dir)
+    wanted = {path.name for path in skill_paths}
+    for existing in list(target_dir.iterdir()):
+        marker = existing / '.tali-managed'
+        if existing.is_dir() and not existing.is_symlink() and marker.is_file() and existing.name not in wanted:
+            shutil.rmtree(existing)
+    for source in skill_paths:
+        dest = target_dir / source.name
+        if dest.exists() or dest.is_symlink():
+            if dest.is_dir() and not dest.is_symlink():
+                shutil.rmtree(dest)
+            else:
+                dest.unlink(missing_ok=True)
+        shutil.copytree(source, dest)
+        (dest / '.tali-managed').write_text('managed-by-tali-relay\n', encoding='utf-8')
+
+
+def configuration(options, instructions, environment, skill_paths=()):
     platform = options['platform']
     if platform not in PLATFORMS:
         raise ValueError('Unsupported Agent platform')
@@ -246,6 +455,22 @@ def configuration(options, instructions, environment):
             'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
             'env': {'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json', 'HINDSIGHT_MCP_HARNESS': platform},
         }}}
+    # Centralize Skill management in Relay:
+    # - OpenClaw ships bundled skills enabled by default, so explicitly disable
+    #   them via skills.bundled.enabled=False.
+    # - Hermes defaults bundled skills to disabled in Fabric (supports_disable=False),
+    #   so omit skills.bundled and pass only Relay-materialized directories.
+    resolved_skills = [Path(path) for path in skill_paths]
+    if platform == 'openclaw':
+        skills_config = {'bundled': {'enabled': False}}
+        if resolved_skills:
+            skills_config['directories'] = [{'folder': str(resolved_skills[0].parent)}]
+        config['skills'] = skills_config
+    elif platform == 'hermes':
+        if resolved_skills:
+            config['skills'] = {'directories': [{'folder': str(resolved_skills[0].parent)}]}
+    elif resolved_skills:
+        config['skills'] = {'paths': [str(path) for path in resolved_skills]}
     return config
 
 
@@ -376,6 +601,10 @@ def serve(options):
     private_directory(ROOT / 'tmp')
     os.environ.update(TMPDIR=str(ROOT / 'tmp'), ADAPTER_PYTHON='/opt/fabric/bin/python',
                       FABRIC_HOST_SOCKET=str(STATE / 'fabric.sock'), HERMES_CONFIG_BACKEND='tali')
+    if options['platform'] == 'hermes':
+        empty_bundled = STATE / 'empty-bundled-skills'
+        private_directory(empty_bundled)
+        os.environ['HERMES_BUNDLED_SKILLS'] = str(empty_bundled)
     telemetry = Path('/tmp/tali-run-telemetry.env')
     if telemetry.exists():
         key, value = telemetry.read_text().strip().split('=', 1)
@@ -383,7 +612,8 @@ def serve(options):
         os.environ['TALI_RUN_TELEMETRY_ENDPOINT'] = endpoint(base64.b64decode(value, validate=True).decode())
         telemetry.unlink()
     instructions = (ROOT / 'tali/AGENTS.md').read_text()
-    config = configuration(options, instructions, os.environ)
+    skill_paths = materialize_skills(options, os.environ)
+    config = configuration(options, instructions, os.environ, skill_paths=skill_paths)
     bridge = options.get('bridgeUrl')
     overlay = {}
     if bridge:
@@ -404,6 +634,8 @@ def serve(options):
         codex_home = ARTIFACTS / '.fabric/codex/tui-home'
         private_directory(codex_home)
         write_private_text(codex_home / 'config.toml', codex_tui_config(options))
+        mirror_skills(skill_paths, codex_home / 'skills')
+        mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
     elif options['platform'] == 'claude':
         claude_home = ARTIFACTS / '.fabric/claude/tui-home'
         private_directory(claude_home)
@@ -413,6 +645,8 @@ def serve(options):
         write_private(claude_home / 'launch.json', launch)
         if mcp_json is not None:
             write_private(claude_home / 'mcp.json', mcp_json)
+        mirror_skills(skill_paths, claude_home / 'skills')
+        mirror_skills(skill_paths, ROOT / 'workspace' / '.claude' / 'skills')
     if options['platform'] != 'hermes' and options.get('durableMemoryEnabled'):
         private_directory(ROOT / '.hindsight')
         write_private(ROOT / '.hindsight/coding-agent.json', {

@@ -1171,6 +1171,70 @@ export const skillCompatibilityTargets = [
   "openai",
 ] as const;
 
+export const activeSkillCompatibilityTargets = [
+  "hermes",
+  "openclaw",
+  "codex",
+  "claude-code",
+] as const;
+
+export const agentSkillsDiscoverySchemaUrl =
+  "https://schemas.agentskills.io/discovery/0.2.0/schema.json" as const;
+
+export const skillSlugSchema = z.string()
+  .trim()
+  .min(1)
+  .max(160)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Skill name must be lowercase letters, numbers, and single hyphens.");
+
+export const skillDigestSchema = z.string()
+  .trim()
+  .regex(/^sha256:[a-f0-9]{64}$/, "Skill digest must be a sha256:<64-hex> checksum.");
+
+export const agentSkillDiscoveryEntrySchema = z.object({
+  name: skillSlugSchema,
+  type: z.enum(["archive", "skill-md"]),
+  description: z.string().trim().min(1).max(1_000),
+  url: z.string().trim().min(1).max(2_000),
+  digest: skillDigestSchema,
+  version: z.string().trim().min(1).max(40).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const agentSkillsDiscoveryIndexSchema = z.object({
+  $schema: z.string().trim().url().optional(),
+  skills: z.array(agentSkillDiscoveryEntrySchema).max(500),
+});
+
+export const uploadSkillBundleSchema = z.object({
+  fileName: z.string().trim().min(1).max(240),
+  contentBase64: z.string().min(1).max(16 * 1024 * 1024),
+  version: z.string().trim().min(1).max(40).optional(),
+  category: z.enum(skillCategories).optional(),
+  trustLevel: z.enum(["TRUSTED_SOURCE", "UNSAFE"]).default("TRUSTED_SOURCE"),
+  compatibleAgents: z.array(z.enum(skillCompatibilityTargets))
+    .min(1)
+    .max(skillCompatibilityTargets.length)
+    .refine((targets) => new Set(targets).size === targets.length, {
+      message: "Compatible Agent targets must be unique.",
+    })
+    .optional(),
+  author: z.string().trim().min(1).max(120).optional(),
+});
+
+export const importSkillsFromRegistrySchema = z.object({
+  registryUrl: z.string().trim().url(),
+  skillNames: z.array(skillSlugSchema).max(100).optional(),
+  trustLevel: z.enum(["TRUSTED_SOURCE", "UNSAFE"]).default("TRUSTED_SOURCE"),
+  compatibleAgents: z.array(z.enum(skillCompatibilityTargets))
+    .min(1)
+    .max(skillCompatibilityTargets.length)
+    .refine((targets) => new Set(targets).size === targets.length, {
+      message: "Compatible Agent targets must be unique.",
+    })
+    .optional(),
+});
+
 export const skillDefinitionSchema = z.object({
   id: z.string().trim().min(1).max(160),
   name: z.string().trim().min(3).max(120),
@@ -2078,7 +2142,6 @@ export const createInstanceSchema = z.object({
     for (const field of ["mcpServerIds", "knowledgeSourceIds"] as const) {
       if (value[field]?.length) context.addIssue({ code: "custom", path: [field], message: `${getAgentPlatformDefinition(value.agentPlatform).name} currently supports native console tools only.` });
     }
-    if (value.skillIds?.some(id => id !== hindsightCodingSkillId)) context.addIssue({ code: "custom", path: ["skillIds"], message: `${getAgentPlatformDefinition(value.agentPlatform).name} currently supports only the bundled Hindsight Skill.` });
   }
   if (value.memory && value.durableMemoryId) {
     context.addIssue({
@@ -2321,6 +2384,10 @@ export type SkillTrustLevel = (typeof skillTrustLevels)[number];
 export type SkillCompatibilityTarget = (typeof skillCompatibilityTargets)[number];
 export type CreateSkillDefinitionInput = z.infer<typeof createSkillDefinitionSchema>;
 export type UpdateSkillDefinitionInput = z.infer<typeof updateSkillDefinitionSchema>;
+export type AgentSkillDiscoveryEntry = z.infer<typeof agentSkillDiscoveryEntrySchema>;
+export type AgentSkillsDiscoveryIndex = z.infer<typeof agentSkillsDiscoveryIndexSchema>;
+export type UploadSkillBundleInput = z.infer<typeof uploadSkillBundleSchema>;
+export type ImportSkillsFromRegistryInput = z.infer<typeof importSkillsFromRegistrySchema>;
 export type McpServerDefinition = z.infer<typeof mcpServerDefinitionSchema>;
 export type McpServerConnection = z.infer<typeof mcpServerConnectionSchema>;
 export type McpToolDefinition = z.infer<typeof mcpToolDefinitionSchema>;

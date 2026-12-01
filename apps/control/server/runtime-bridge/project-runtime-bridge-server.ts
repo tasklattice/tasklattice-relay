@@ -137,6 +137,25 @@ async function relay(response: Response, target: express.Response): Promise<void
   target.send(body);
 }
 
+async function relayBinary(response: Response, target: express.Response): Promise<void> {
+  const body = Buffer.from(await response.arrayBuffer());
+  target.status(response.status);
+  const contentType = response.headers.get("content-type");
+  if (contentType) target.setHeader("content-type", contentType);
+  const contentDisposition = response.headers.get("content-disposition");
+  if (contentDisposition) target.setHeader("content-disposition", contentDisposition);
+  const digest = response.headers.get("digest");
+  if (digest) target.setHeader("digest", digest);
+  target.send(body);
+}
+
+function skillsControlPath(
+  coordinatorInstanceId: string,
+  suffix: string,
+): string {
+  return `/api/v1/runtime-bridge/coordinators/${encodeURIComponent(coordinatorInstanceId)}/skills/${suffix}`;
+}
+
 function bridgeAgentUrl(
   request: express.Request,
   coordinatorInstanceId: string,
@@ -403,6 +422,54 @@ app.post("/v1/hermes/vector-databases/:databaseId/search", async (request, respo
 });
 
 const agentBase = "/v1/a2a/coordinators/:coordinatorInstanceId/agents/:agentId";
+for (const skillIndexPath of [
+  "/v1/skills/coordinators/:coordinatorInstanceId/.well-known/agent-skills/index.json",
+  "/v1/skills/coordinators/:coordinatorInstanceId/index.json",
+]) {
+  app.get(skillIndexPath, async (request, response, next) => {
+    try {
+      const coordinatorInstanceId = z.string().regex(/^[a-zA-Z0-9_-]+$/).parse(
+        request.params.coordinatorInstanceId,
+      );
+      await relay(
+        await controlRequest(
+          skillsControlPath(coordinatorInstanceId, ".well-known/agent-skills/index.json"),
+          coordinatorToken(request),
+        ),
+        response,
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+}
+
+app.get(
+  "/v1/skills/coordinators/:coordinatorInstanceId/:skillName/versions/:version/artifact",
+  async (request, response, next) => {
+    try {
+      const coordinatorInstanceId = z.string().regex(/^[a-zA-Z0-9_-]+$/).parse(
+        request.params.coordinatorInstanceId,
+      );
+      const skillName = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).parse(
+        request.params.skillName,
+      );
+      const version = z.string().min(1).max(40).parse(request.params.version);
+      await relayBinary(
+        await controlRequest(
+          skillsControlPath(
+            coordinatorInstanceId,
+            `${encodeURIComponent(skillName)}/versions/${encodeURIComponent(version)}/artifact`,
+          ),
+          coordinatorToken(request),
+        ),
+        response,
+      );
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 for (const cardPath of [
   `${agentBase}/.well-known/agent-card.json`,
   `${agentBase}/.well-known/agent.json`,

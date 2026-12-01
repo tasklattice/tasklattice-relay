@@ -404,7 +404,7 @@ export function CreateInstanceSheet({
         runtime: "openshell",
         systemPrompt: currentSystemPrompt,
         specializationId,
-        skillIds: value.agentPlatform !== "hermes" ? [] : selectedIds(reviewSkills),
+        skillIds: selectedIds(reviewSkills),
         mcpServerIds: value.agentPlatform !== "hermes" ? [] : selectedIds(selectedMcps),
         knowledgeSourceIds: value.agentPlatform === "hermes" && embeddingModelReady
           ? selectedIds(selectedKnowledgeSources)

@@ -1,21 +1,33 @@
 import { developmentResourceCatalog } from "./development-resource-catalog";
-import { hindsightCodingSkillId } from "@tali/contracts";
+import {
+  activeSkillCompatibilityTargets,
+  agentSkillsDiscoveryIndexSchema,
+  agentSkillsDiscoverySchemaUrl,
+  hindsightCodingSkillId,
+  importSkillsFromRegistrySchema,
+  uploadSkillBundleSchema,
+} from "@tali/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   hasValidatedEmbeddingModel,
+  type AgentSkillDiscoveryEntry,
+  type AgentSkillsDiscoveryIndex,
   type CreateVectorFolderInput,
   type CreateKnowledgeSourceDefinitionInput,
   type CreateMcpServerDefinitionInput,
   type CreateSkillDefinitionInput,
+  type ImportSkillsFromRegistryInput,
   type ResourceCatalog,
   type ResourceKind,
   type KnowledgeSourceDefinition,
   type UpsertVectorChunksInput,
   type McpServerDefinition,
+  type SkillCompatibilityTarget,
   type SkillDefinition,
   type UpdateKnowledgeSourceDefinitionInput,
   type UpdateMcpServerDefinitionInput,
   type UpdateSkillDefinitionInput,
+  type UploadSkillBundleInput,
   type VectorDatabaseOverview,
   type VectorDeletionImpact,
   type VectorDocument,
@@ -28,6 +40,15 @@ import {
   type UpdateVectorDocumentInput,
   type UpdateVectorFolderInput,
 } from "@tali/contracts";
+import {
+  extractSkillMarkdownFromArchive,
+  packageUploadedSkill,
+  resolveWellKnownIndexUrl,
+  sha256Digest,
+  SkillBundleValidationError,
+  SKILL_BUNDLE_LIMITS,
+  type PackagedSkillBundle,
+} from "./skill-bundle";
 import { controlJobQueue } from "../jobs/control-job-queue";
 import {
   LiteLLMClient,
@@ -124,12 +145,16 @@ export class ResourceCatalogService {
     });
   }
 
-  async verifySkillArtifact(id: string): Promise<SkillDefinition> {
+  async verifySkillArtifact(id: string, requestedVersion?: string): Promise<SkillDefinition> {
     const skill = id === hindsightCodingSkillId
       ? developmentResourceCatalog.skills.find(skill => skill.id === id)
       : await this.store.getSkillDefinition(id);
     if (!skill) throw new Error("Skill was not found.");
-    const artifact = await this.store.getSkillArtifact(skill.id, skill.version);
+    const version = requestedVersion ?? skill.version;
+    if (requestedVersion && requestedVersion !== skill.version) {
+      throw new Error(`Skill version ${requestedVersion} was not found.`);
+    }
+    const artifact = await this.store.getSkillArtifact(skill.id, version);
     if (!artifact) throw new Error("Skill artifact was not found.");
     const digest =
       `sha256:${createHash("sha256").update(artifact.archive).digest("hex")}`;
@@ -139,8 +164,8 @@ export class ResourceCatalogService {
     return skill;
   }
 
-  async skillArtifact(id: string) {
-    const skill = await this.verifySkillArtifact(id);
+  async skillArtifact(id: string, version?: string) {
+    const skill = await this.verifySkillArtifact(id, version);
     const artifact = await this.store.getSkillArtifact(skill.id, skill.version);
     if (!artifact) throw new Error("Skill artifact was not found.");
     return {
@@ -148,6 +173,268 @@ export class ResourceCatalogService {
       contentType: artifact.contentType,
       digest: artifact.digest,
       fileName: `${skill.id}-${skill.version}.tar.gz`,
+      version: skill.version,
+      skill,
+    };
+  }
+
+  async skillMarkdown(id: string, version?: string): Promise<{ markdown: string; digest: string; version: string }> {
+    const artifact = await this.skillArtifact(id, version);
+    return {
+      markdown: extractSkillMarkdownFromArchive(artifact.archive),
+      digest: artifact.digest,
+      version: artifact.version,
+    };
+  }
+
+  async skillDiscoveryIndex(options: {
+    basePath: string;
+    skillIds?: string[];
+  }): Promise<AgentSkillsDiscoveryIndex> {
+    const catalog = await this.catalog();
+    const filter = options.skillIds ? new Set(options.skillIds) : undefined;
+    const candidates = filter
+      ? catalog.skills.filter((skill) => filter.has(skill.id))
+      : catalog.skills;
+    const artifacts = await this.store.listSkillArtifacts(
+      candidates.map((skill) => skill.id),
+    );
+    const artifactByKey = new Map(
+      artifacts.map((artifact) => [`${artifact.skillId}@${artifact.version}`, artifact]),
+    );
+    const base = options.basePath.replace(/\/+$/, "");
+    const skills: AgentSkillDiscoveryEntry[] = [];
+    for (const skill of candidates) {
+      const artifact = artifactByKey.get(`${skill.id}@${skill.version}`);
+      if (!artifact || artifact.digest !== skill.digest) continue;
+      if (!/^sha256:[a-f0-9]{64}$/.test(artifact.digest)) continue;
+      skills.push({
+        name: skill.id,
+        type: "archive",
+        version: skill.version,
+        description: skill.description,
+        url: `${base}/${encodeURIComponent(skill.id)}/versions/${encodeURIComponent(skill.version)}/artifact`,
+        digest: artifact.digest as `sha256:${string}`,
+        metadata: {
+          title: skill.name,
+          category: skill.category,
+          trustLevel: skill.trustLevel,
+          author: skill.author,
+          compatibleAgents: skill.compatibleAgents,
+          fileCount: artifact.fileCount,
+          compressedSizeBytes: artifact.compressedSizeBytes,
+        },
+      });
+    }
+    return {
+      $schema: agentSkillsDiscoverySchemaUrl,
+      skills,
+    };
+  }
+
+  private buildSkillDefinitionFromBundle(
+    packaged: PackagedSkillBundle,
+    options: {
+      endpoint: string;
+      trustLevel: SkillDefinition["trustLevel"];
+      compatibleAgents?: SkillCompatibilityTarget[];
+      category?: SkillDefinition["category"];
+      author?: string;
+      owner: string;
+    },
+  ): SkillDefinition {
+    const description = packaged.frontmatter.description.length >= 10
+      ? packaged.frontmatter.description
+      : `${packaged.frontmatter.description} Agent Skill bundle.`;
+    const displayName = packaged.skillId
+      .split("-")
+      .map((part) => (part ? part[0]!.toUpperCase() + part.slice(1) : ""))
+      .join(" ");
+    const normalizedName = displayName.length >= 3 ? displayName : `${displayName} Skill`;
+    const bodyExcerpt = packaged.frontmatter.body
+      .replace(/^#+\s*/gm, "")
+      .trim()
+      .slice(0, 3_800);
+    const usageGuide = bodyExcerpt.length >= 10
+      ? bodyExcerpt
+      : `Installed into the Agent workspace as ${packaged.skillId}/SKILL.md (${packaged.version}).`;
+    return {
+      id: packaged.skillId,
+      name: normalizedName.slice(0, 120),
+      description: description.slice(0, 500),
+      problemStatement: description.slice(0, 1_000),
+      useCases: [`Use ${packaged.skillId} when ${description.slice(0, 180)}`],
+      usageGuide,
+      author: options.author ?? packaged.frontmatter.author ?? options.owner,
+      category: options.category ?? packaged.frontmatter.category ?? "Developer Tools",
+      trustLevel: options.trustLevel,
+      compatibleAgents: options.compatibleAgents ?? [...activeSkillCompatibilityTargets],
+      version: packaged.version,
+      endpoint: options.endpoint,
+      digest: packaged.digest,
+      owner: options.owner,
+      permissions: 0,
+      status: "PUBLISHED",
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  private async persistPackagedSkill(
+    packaged: PackagedSkillBundle,
+    options: {
+      endpoint: string;
+      sourcePath: string;
+      trustLevel: SkillDefinition["trustLevel"];
+      compatibleAgents?: SkillCompatibilityTarget[];
+      category?: SkillDefinition["category"];
+      author?: string;
+      owner: string;
+    },
+  ): Promise<SkillDefinition> {
+    if (packaged.skillId === hindsightCodingSkillId) {
+      throw new SkillBundleValidationError(
+        `Built-in Skill ${hindsightCodingSkillId} cannot be overwritten.`,
+      );
+    }
+    await this.store.saveSkillArtifact({
+      skillId: packaged.skillId,
+      version: packaged.version,
+      digest: packaged.digest,
+      archiveFormat: packaged.archiveFormat,
+      contentType: packaged.contentType,
+      archive: packaged.archive,
+      compressedSizeBytes: packaged.compressedSizeBytes,
+      unpackedSizeBytes: packaged.unpackedSizeBytes,
+      fileCount: packaged.fileCount,
+      manifest: {
+        schemaVersion: 1,
+        files: packaged.files,
+        frontmatter: {
+          name: packaged.frontmatter.name,
+          description: packaged.frontmatter.description,
+          version: packaged.version,
+        },
+      },
+      sourcePath: options.sourcePath,
+    });
+    const definition = this.buildSkillDefinitionFromBundle(packaged, options);
+    return this.store.saveSkillDefinition(definition);
+  }
+
+  async uploadSkillBundle(
+    rawInput: UploadSkillBundleInput,
+    options: { owner?: string; artifactBaseUrl?: string } = {},
+  ): Promise<SkillDefinition> {
+    const input = uploadSkillBundleSchema.parse(rawInput);
+    const content = Buffer.from(input.contentBase64, "base64");
+    if (!content.length) {
+      throw new SkillBundleValidationError("Uploaded Skill file is empty.");
+    }
+    const packaged = packageUploadedSkill({
+      fileName: input.fileName,
+      content,
+      ...(input.version ? { versionOverride: input.version } : {}),
+    });
+    const base = (options.artifactBaseUrl ?? `https://relay.local/api/v1/projects/${encodeURIComponent(this.store.projectId)}/skills`).replace(/\/+$/, "");
+    const endpoint = `${base}/${encodeURIComponent(packaged.skillId)}/versions/${encodeURIComponent(packaged.version)}/artifact`;
+    return this.persistPackagedSkill(packaged, {
+      endpoint,
+      sourcePath: `upload:${input.fileName}`,
+      trustLevel: input.trustLevel,
+      ...(input.compatibleAgents ? { compatibleAgents: input.compatibleAgents } : {}),
+      ...(input.category ? { category: input.category } : {}),
+      ...(input.author ? { author: input.author } : {}),
+      owner: options.owner ?? "Project Developer",
+    });
+  }
+
+  async importSkillsFromRegistry(
+    rawInput: ImportSkillsFromRegistryInput,
+    options: {
+      owner?: string;
+      fetcher?: typeof fetch;
+    } = {},
+  ): Promise<{
+    registryUrl: string;
+    imported: SkillDefinition[];
+    skipped: Array<{ name: string; reason: string }>;
+  }> {
+    const input = importSkillsFromRegistrySchema.parse(rawInput);
+    const indexUrl = resolveWellKnownIndexUrl(input.registryUrl);
+    const doFetch = options.fetcher ?? fetch;
+    const indexResponse = await doFetch(indexUrl.toString(), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!indexResponse.ok) {
+      throw new SkillBundleValidationError(
+        `Failed to fetch Skill Registry index (${indexResponse.status} ${indexResponse.statusText}).`,
+      );
+    }
+    const parsedIndex = agentSkillsDiscoveryIndexSchema.parse(await indexResponse.json());
+    const wanted = input.skillNames?.length ? new Set(input.skillNames) : undefined;
+    const selected = wanted
+      ? parsedIndex.skills.filter((entry) => wanted.has(entry.name))
+      : parsedIndex.skills;
+    if (!selected.length) {
+      throw new SkillBundleValidationError("No matching skills were found in the registry index.");
+    }
+
+    const imported: SkillDefinition[] = [];
+    const skipped: Array<{ name: string; reason: string }> = [];
+    for (const entry of selected) {
+      try {
+        const artifactUrl = new URL(entry.url, indexUrl);
+        if (artifactUrl.protocol !== "http:" && artifactUrl.protocol !== "https:") {
+          throw new SkillBundleValidationError("Skill artifact URL must use http or https.");
+        }
+        const artifactResponse = await doFetch(artifactUrl.toString(), {
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!artifactResponse.ok) {
+          throw new SkillBundleValidationError(
+            `Artifact download failed (HTTP ${artifactResponse.status}).`,
+          );
+        }
+        const bytes = Buffer.from(await artifactResponse.arrayBuffer());
+        if (bytes.byteLength > SKILL_BUNDLE_LIMITS.maxArchiveSizeBytes) {
+          throw new SkillBundleValidationError("Downloaded Skill artifact exceeds 10 MiB limit.");
+        }
+        const actualDigest = sha256Digest(bytes);
+        if (actualDigest !== entry.digest) {
+          throw new SkillBundleValidationError(
+            `Digest mismatch for ${entry.name}: expected ${entry.digest}, got ${actualDigest}.`,
+          );
+        }
+        const packaged = packageUploadedSkill({
+          fileName: entry.type === "skill-md" ? "SKILL.md" : `${entry.name}.tar.gz`,
+          content: bytes,
+          ...(entry.version ? { versionOverride: entry.version } : {}),
+        });
+        if (packaged.skillId !== entry.name) {
+          throw new SkillBundleValidationError(
+            `SKILL.md name '${packaged.skillId}' does not match index entry '${entry.name}'.`,
+          );
+        }
+        const saved = await this.persistPackagedSkill(packaged, {
+          endpoint: artifactUrl.toString(),
+          sourcePath: `registry:${indexUrl.toString()}`,
+          trustLevel: input.trustLevel,
+          ...(input.compatibleAgents ? { compatibleAgents: input.compatibleAgents } : {}),
+          owner: options.owner ?? "Project Developer",
+        });
+        imported.push(saved);
+      } catch (error) {
+        skipped.push({
+          name: entry.name,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return {
+      registryUrl: indexUrl.toString(),
+      imported,
+      skipped,
     };
   }
 

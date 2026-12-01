@@ -20,19 +20,19 @@ describe("Instance list column preferences", () => {
   it("keeps supported columns once and in the product-defined order", () => {
     expect(
       parseHiddenInstanceColumns(
-        JSON.stringify(["updatedAt", "unknown", "version", "updatedAt"]),
+        JSON.stringify(["version", "unknown", "updatedAt", "version"]),
       ),
-    ).toEqual(["version", "updatedAt"]);
+    ).toEqual(["updatedAt", "version"]);
   });
 
   it("toggles a column without disturbing the stable column order", () => {
-    expect(toggleHiddenInstanceColumn(["updatedAt"], "version")).toEqual([
-      "version",
+    expect(toggleHiddenInstanceColumn(["version"], "updatedAt")).toEqual([
       "updatedAt",
+      "version",
     ]);
     expect(
-      toggleHiddenInstanceColumn(["version", "updatedAt"], "version"),
-    ).toEqual(["updatedAt"]);
+      toggleHiddenInstanceColumn(["updatedAt", "version"], "updatedAt"),
+    ).toEqual(["version"]);
   });
 
   it("removes hidden tracks while retaining the identity and actions tracks", () => {
@@ -40,8 +40,8 @@ describe("Instance list column preferences", () => {
     const hidden = instanceListGridTemplate(["version", "updatedAt"]);
 
     expect(visible).toContain("minmax(13rem,1.3fr)");
-    expect(visible).toContain("minmax(7.5rem,.65fr)");
-    expect(hidden).not.toContain("minmax(7.5rem,.65fr)");
+    expect(visible).toContain("minmax(6rem,.55fr)");
+    expect(hidden).not.toContain("minmax(6rem,.55fr)");
     expect(hidden.endsWith("3rem")).toBe(true);
   });
 });

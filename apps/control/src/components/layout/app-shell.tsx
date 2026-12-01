@@ -11,7 +11,6 @@ import {
   Database,
   FileClock,
   FileLock2,
-  LayoutDashboard,
   Plug,
   ShieldCheck,
   Sparkles,
@@ -84,7 +83,6 @@ type ProjectRoute =
 type NavItemDefinition = {
   icon: LucideIcon;
   labelKey:
-    | "overview"
     | "instances"
     | "memory"
     | "agentGarden"
@@ -110,7 +108,6 @@ export const navGroups: NavGroupDefinition[] = [
   {
     labelKey: "home",
     items: [
-      { icon: LayoutDashboard, labelKey: "overview", to: "/$projectId", exact: true },
       { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
       { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
     ],

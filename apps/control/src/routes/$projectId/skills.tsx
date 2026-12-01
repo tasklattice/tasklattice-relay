@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
+  activeSkillCompatibilityTargets,
   skillCategories,
-  skillCompatibilityTargets,
   skillTrustLevels,
   type CreateSkillDefinitionInput,
   type SkillCompatibilityTarget,
@@ -12,18 +12,21 @@ import {
   type SkillTrustLevel,
 } from "@tali/contracts";
 import {
+  Check,
   ChevronDown,
   CircleHelp,
   Cloud,
+  Copy,
   Database,
   Download,
+  Globe,
   Pencil,
-  Plus,
   Search,
   Package,
   Shield,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { formatPlatformDate } from "@/lib/platform-preferences";
@@ -112,8 +115,23 @@ function toggleFilter<T extends string>(current: T[], value: T): T[] {
     : [...current, value];
 }
 
+function hasVerifiedArtifact(skill: SkillDefinition | undefined): boolean {
+  return Boolean(skill && /^sha256:[a-f0-9]{64}$/.test(skill.digest));
+}
+
+function bufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
 function SkillCatalog() {
   const { t } = useTranslation("skills");
+  const { projectId } = Route.useParams();
   const sourceLabels = useMemo(() => ({
     BUILT_IN: t("assurance.source.builtIn"),
     TRUSTED_SOURCE: t("assurance.source.markedTrusted"),
@@ -133,10 +151,27 @@ function SkillCatalog() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [sort, setSort] = useState<SkillSort>("name");
   const [formOpen, setFormOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
+  const [copiedDiscovery, setCopiedDiscovery] = useState(false);
+
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadVersion, setUploadVersion] = useState("");
+  const [uploadCategory, setUploadCategory] = useState<SkillDefinition["category"]>("Developer Tools");
+  const [uploadTrustLevel, setUploadTrustLevel] = useState<"TRUSTED_SOURCE" | "UNSAFE">("TRUSTED_SOURCE");
+  const [uploadCompatibleAgents, setUploadCompatibleAgents] = useState<SkillCompatibilityTarget[]>([...activeSkillCompatibilityTargets]);
+  const [uploadError, setUploadError] = useState("");
+
+  const [registryUrl, setRegistryUrl] = useState("");
+  const [registryFilter, setRegistryFilter] = useState("");
+  const [registryTrustLevel, setRegistryTrustLevel] = useState<"TRUSTED_SOURCE" | "UNSAFE">("TRUSTED_SOURCE");
+  const [importError, setImportError] = useState("");
+
+  const discoveryPath = `/api/v1/projects/${encodeURIComponent(projectId)}/skills/.well-known/agent-skills/index.json`;
 
   const visible = useMemo(
     () => {
@@ -180,7 +215,7 @@ function SkillCatalog() {
   );
   const compatibilityOptions = useMemo(
     () =>
-      skillCompatibilityTargets.map((target) => ({
+      activeSkillCompatibilityTargets.map((target) => ({
         target,
         count: items.filter((skill) => skill.compatibleAgents.includes(target)).length,
       })),
@@ -198,8 +233,63 @@ function SkillCatalog() {
       await queryClient.invalidateQueries({ queryKey: scope.key("resource-catalog") });
     },
   });
+  const uploadSkill = useMutation({
+    mutationFn: async () => {
+      if (!uploadFile) throw new Error("Choose a SKILL.md or .tar.gz file to upload.");
+      if (!uploadCompatibleAgents.length) throw new Error("Select at least one compatible Harness.");
+      const contentBase64 = bufferToBase64(await uploadFile.arrayBuffer());
+      return api.uploadSkillBundle({
+        fileName: uploadFile.name,
+        contentBase64,
+        ...(uploadVersion.trim() ? { version: uploadVersion.trim() } : {}),
+        category: uploadCategory,
+        trustLevel: uploadTrustLevel,
+        compatibleAgents: uploadCompatibleAgents,
+      });
+    },
+    onSuccess: async (skill) => {
+      setSelectedId(skill.id);
+      setUploadOpen(false);
+      setUploadFile(null);
+      setUploadVersion("");
+      setUploadError("");
+      setNotice(`Uploaded ${skill.id}@${skill.version} (${skill.digest.slice(0, 19)}…).`);
+      await queryClient.invalidateQueries({ queryKey: scope.key("resource-catalog") });
+    },
+    onError: (error) => {
+      setUploadError(error instanceof Error ? error.message : "Upload failed.");
+    },
+  });
+  const importRegistry = useMutation({
+    mutationFn: async () => {
+      if (!registryUrl.trim()) throw new Error("Enter a Well-Known Skill Registry URL.");
+      const skillNames = registryFilter
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      return api.importSkillsFromRegistry({
+        registryUrl: registryUrl.trim(),
+        ...(skillNames.length ? { skillNames } : {}),
+        trustLevel: registryTrustLevel,
+        compatibleAgents: [...activeSkillCompatibilityTargets],
+      });
+    },
+    onSuccess: async (result) => {
+      setImportOpen(false);
+      setImportError("");
+      setRegistryFilter("");
+      const summary = result.skipped.length
+        ? `Imported ${result.imported.length} Skill(s); ${result.skipped.length} skipped.`
+        : `Imported ${result.imported.length} Skill(s) from ${result.registryUrl}.`;
+      setNotice(summary);
+      await queryClient.invalidateQueries({ queryKey: scope.key("resource-catalog") });
+    },
+    onError: (error) => {
+      setImportError(error instanceof Error ? error.message : "Import failed.");
+    },
+  });
   const downloadSkill = useMutation({
-    mutationFn: (skill: SkillDefinition) => api.downloadSkillArtifact(skill.id),
+    mutationFn: (skill: SkillDefinition) => api.downloadSkillArtifact(skill.id, skill.version),
     onSuccess: ({ blob, fileName }) => {
       downloadBlob(blob, fileName);
       setNotice(`Downloaded ${fileName}.`);
@@ -216,14 +306,6 @@ function SkillCatalog() {
     },
   });
 
-  const openCreate = () => {
-    saveSkill.reset();
-    setEditingId(null);
-    setDraft(emptyDraft);
-    setFormError("");
-    setFormOpen(true);
-    setNotice("");
-  };
   const openEdit = () => {
     if (!selected) return;
     setDetailOpen(false);
@@ -284,8 +366,33 @@ function SkillCatalog() {
           },
     });
   };
+  const openUpload = () => {
+    uploadSkill.reset();
+    setUploadFile(null);
+    setUploadVersion("");
+    setUploadCategory("Developer Tools");
+    setUploadTrustLevel("TRUSTED_SOURCE");
+    setUploadCompatibleAgents([...activeSkillCompatibilityTargets]);
+    setUploadError("");
+    setUploadOpen(true);
+    setNotice("");
+  };
+  const openImport = () => {
+    importRegistry.reset();
+    setImportError("");
+    setImportOpen(true);
+    setNotice("");
+  };
+  const copyDiscoveryUrl = () => {
+    const fullUrl = typeof window === "undefined"
+      ? discoveryPath
+      : `${window.location.origin}${discoveryPath}`;
+    void navigator.clipboard?.writeText(fullUrl);
+    setCopiedDiscovery(true);
+    window.setTimeout(() => setCopiedDiscovery(false), 1800);
+  };
   const downloadSelected = () => {
-    if (!selected || !selected.endpoint.startsWith("tali+postgresql:")) return;
+    if (!hasVerifiedArtifact(selected) || !selected) return;
     setNotice("");
     downloadSkill.reset();
     downloadSkill.mutate(selected);
@@ -301,7 +408,20 @@ function SkillCatalog() {
     <div className="space-y-6">
       <PageHeader
         title="Skills"
-        actions={<Button className="h-11" onClick={openCreate}><Plus /> Register Skill</Button>}
+        actions={(
+          <div className="flex items-center gap-2">
+            <Button variant="outline" className="h-9" onClick={copyDiscoveryUrl} title={discoveryPath}>
+              {copiedDiscovery ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+              {copiedDiscovery ? "Copied index URL" : "Well-Known Index"}
+            </Button>
+            <Button variant="outline" className="h-9" onClick={openImport}>
+              <Globe className="size-4" /> Import Registry
+            </Button>
+            <Button className="h-9" onClick={openUpload}>
+              <Upload className="size-4" /> Upload Skill
+            </Button>
+          </div>
+        )}
       />
 
       {catalog.error ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive">{catalog.error.message}</p> : null}
@@ -309,23 +429,23 @@ function SkillCatalog() {
 
       {notice ? <p role="status" className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-sm">{notice}</p> : null}
 
-      <div className="flex flex-col gap-3 border-b py-4 sm:flex-row sm:items-end">
+      <div className="flex flex-col gap-3 border-b py-3.5 sm:flex-row sm:items-center">
         <label className="relative min-w-0 flex-1 sm:max-w-xl">
           <span className="sr-only">Search Skills, categories, or owners</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="Search skills"
-            className="h-11 pl-9"
+            className="h-9 pl-9"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search Skills, categories, or owners…"
           />
         </label>
-        <span className="ml-auto hidden pb-3 text-xs tabular-nums text-muted-foreground md:block">
+        <span className="ml-auto hidden text-xs tabular-nums text-muted-foreground md:block">
           Showing {visible.length} of {items.length} Skills
         </span>
         <Select value={sort} onValueChange={(value) => setSort(value as SkillSort)}>
-          <SelectTrigger className="h-11 w-full sm:w-48" aria-label="Sort Skills">
+          <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Sort Skills">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -468,7 +588,7 @@ function SkillCatalog() {
               className="w-full"
               disabled={
                 downloadSkill.isPending
-                || !selected?.endpoint.startsWith("tali+postgresql:")
+                || !hasVerifiedArtifact(selected)
               }
               onClick={downloadSelected}
             >
@@ -532,10 +652,10 @@ function SkillCatalog() {
               { label: "Content digest", value: selected.digest, mono: true },
             ]} />
             <div className="border-l-2 border-border bg-muted/30 px-4 py-3 text-sm leading-6">
-              {selected.endpoint.startsWith("tali+postgresql:") ? (
-                <p className="flex gap-3"><Database className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Stored package</strong>The stored Skill archive is available for download.</span></p>
+              {hasVerifiedArtifact(selected) ? (
+                <p className="flex gap-3"><Database className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Verified Skill bundle</strong>Published via Well-Known Discovery and materialized into Harness sandboxes before launch.</span></p>
               ) : (
-                <p className="flex gap-3"><Cloud className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Remote package</strong>The package remains external until it is imported into the artifact store.</span></p>
+                <p className="flex gap-3"><Cloud className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Metadata only</strong>Upload a SKILL.md or .tar.gz bundle to enable sandbox deployment.</span></p>
               )}
             </div>
             {notice ? <p role="status" className="border-l-2 border-primary bg-primary/5 p-3 text-sm">{notice}</p> : null}
@@ -631,7 +751,7 @@ function SkillCatalog() {
             <fieldset className="space-y-2">
               <legend className="flex items-center gap-1 text-sm font-medium">Agent compatibility <RequiredMark /></legend>
               <div className="flex flex-wrap gap-2">
-                {skillCompatibilityTargets.map((target) => {
+                {activeSkillCompatibilityTargets.map((target) => {
                   const active = draft.compatibleAgents.includes(target);
                   return (
                     <button
@@ -657,6 +777,190 @@ function SkillCatalog() {
             </fieldset>
           </SkillFormSection>
           {formError || saveSkill.error ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive">{formError || saveSkill.error?.message}</p> : null}
+        </form>
+      </EntitySheet>
+
+      <EntitySheet
+        open={uploadOpen}
+        onOpenChange={(open) => {
+          if (!uploadSkill.isPending) {
+            setUploadOpen(open);
+            if (!open) setUploadError("");
+          }
+        }}
+        eyebrow="Agent Skills Open Spec"
+        title="Upload Skill"
+        description="Upload a SKILL.md file or .tar.gz archive. Name and description are parsed from YAML frontmatter and verified by SHA-256."
+        width="md"
+        footer={(
+          <>
+            <Button variant="outline" disabled={uploadSkill.isPending} onClick={() => setUploadOpen(false)}>Cancel</Button>
+            <Button
+              type="submit"
+              form="upload-skill-form"
+              disabled={uploadSkill.isPending || !uploadFile}
+            >
+              {uploadSkill.isPending ? "Uploading…" : "Upload & Publish"}
+            </Button>
+          </>
+        )}
+      >
+        <form
+          id="upload-skill-form"
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setUploadError("");
+            uploadSkill.mutate();
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="upload-skill-file" required>Skill package</Label>
+            <Input
+              id="upload-skill-file"
+              type="file"
+              accept=".md,.tar.gz,.tgz,application/gzip,text/markdown"
+              className="h-11 pt-2"
+              onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Accepts a standalone <code className="font-mono">SKILL.md</code> or a <code className="font-mono">.tar.gz</code> containing <code className="font-mono">&lt;name&gt;/SKILL.md</code> and optional <code className="font-mono">scripts/</code>, <code className="font-mono">references/</code>, <code className="font-mono">assets/</code>.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="upload-skill-version">Version override</Label>
+              <Input
+                id="upload-skill-version"
+                className="h-10"
+                value={uploadVersion}
+                onChange={(event) => setUploadVersion(event.target.value)}
+                placeholder="From frontmatter or 1.0.0"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="upload-skill-category">Category</Label>
+              <select
+                id="upload-skill-category"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={uploadCategory}
+                onChange={(event) => setUploadCategory(event.target.value as SkillDefinition["category"])}
+              >
+                {skillCategories.map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="upload-skill-trust">{t("assurance.sourceLabel")}</Label>
+            <select
+              id="upload-skill-trust"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={uploadTrustLevel}
+              onChange={(event) => setUploadTrustLevel(event.target.value as "TRUSTED_SOURCE" | "UNSAFE")}
+            >
+              <option value="TRUSTED_SOURCE">{sourceLabels.TRUSTED_SOURCE}</option>
+              <option value="UNSAFE">{sourceLabels.UNSAFE}</option>
+            </select>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="flex items-center gap-1 text-sm font-medium">Compatible Harnesses <RequiredMark /></legend>
+            <div className="flex flex-wrap gap-2">
+              {activeSkillCompatibilityTargets.map((target) => {
+                const active = uploadCompatibleAgents.includes(target);
+                return (
+                  <button
+                    key={target}
+                    type="button"
+                    aria-pressed={active}
+                    className={
+                      active
+                        ? "min-h-9 rounded-md border border-primary/25 bg-primary/10 px-3 py-1.5 text-sm font-medium text-link outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                        : "min-h-9 rounded-md border border-input bg-background px-3 py-1.5 text-sm text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
+                    }
+                    onClick={() => setUploadCompatibleAgents(toggleFilter(uploadCompatibleAgents, target))}
+                  >
+                    {compatibilityLabels[target]}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          {uploadError ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive">{uploadError}</p> : null}
+        </form>
+      </EntitySheet>
+
+      <EntitySheet
+        open={importOpen}
+        onOpenChange={(open) => {
+          if (!importRegistry.isPending) {
+            setImportOpen(open);
+            if (!open) setImportError("");
+          }
+        }}
+        eyebrow="Well-Known Discovery (agentskills.io)"
+        title="Import from Skill Registry"
+        description="Fetch /.well-known/agent-skills/index.json, verify every artifact SHA-256 digest, and cache verified bundles into this Project."
+        width="md"
+        footer={(
+          <>
+            <Button variant="outline" disabled={importRegistry.isPending} onClick={() => setImportOpen(false)}>Cancel</Button>
+            <Button
+              type="submit"
+              form="import-registry-form"
+              disabled={importRegistry.isPending || !registryUrl.trim()}
+            >
+              {importRegistry.isPending ? "Importing…" : "Import Skills"}
+            </Button>
+          </>
+        )}
+      >
+        <form
+          id="import-registry-form"
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setImportError("");
+            importRegistry.mutate();
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="registry-url" required>Registry URL or index.json</Label>
+            <Input
+              id="registry-url"
+              type="url"
+              required
+              className="h-10 font-mono text-xs"
+              value={registryUrl}
+              onChange={(event) => setRegistryUrl(event.target.value)}
+              placeholder="https://skills.example.com/.well-known/agent-skills/index.json"
+            />
+            <p className="text-xs text-muted-foreground">
+              Passing a domain root automatically resolves <code className="font-mono">/.well-known/agent-skills/index.json</code>.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="registry-filter">Skill names (optional)</Label>
+            <Input
+              id="registry-filter"
+              className="h-10 font-mono text-xs"
+              value={registryFilter}
+              onChange={(event) => setRegistryFilter(event.target.value)}
+              placeholder="kubernetes-expert, helm-chart-developer (blank = all)"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="registry-trust">{t("assurance.sourceLabel")}</Label>
+            <select
+              id="registry-trust"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={registryTrustLevel}
+              onChange={(event) => setRegistryTrustLevel(event.target.value as "TRUSTED_SOURCE" | "UNSAFE")}
+            >
+              <option value="TRUSTED_SOURCE">{sourceLabels.TRUSTED_SOURCE}</option>
+              <option value="UNSAFE">{sourceLabels.UNSAFE}</option>
+            </select>
+          </div>
+          {importError ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive">{importError}</p> : null}
         </form>
       </EntitySheet>
     </div>

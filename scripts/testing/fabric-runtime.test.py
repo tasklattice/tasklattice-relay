@@ -172,6 +172,141 @@ class FabricConfigurationTests(unittest.TestCase):
             self.assertEqual(victim.read_text(), 'unchanged')
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
+    def test_hermes_and_openclaw_always_disable_bundled_skills_and_mount_relay_folder(self):
+        # OpenClaw defaults bundled skills to enabled, so Relay explicitly disables them.
+        openclaw_empty = runtime.configuration(
+            {**self.options, 'platform': 'openclaw'},
+            'Instructions',
+            self.environment,
+        )
+        self.assertEqual(openclaw_empty['skills'], {'bundled': {'enabled': False}})
+
+        openclaw_with_skills = runtime.configuration(
+            {**self.options, 'platform': 'openclaw'},
+            'Instructions',
+            self.environment,
+            skill_paths=[Path('/sandbox/tali/skills/k8s-helper')],
+        )
+        self.assertEqual(
+            openclaw_with_skills['skills'],
+            {
+                'bundled': {'enabled': False},
+                'directories': [{'folder': '/sandbox/tali/skills'}],
+            },
+        )
+
+        # Hermes defaults bundled skills to disabled in Fabric (supports_disable=False).
+        hermes_empty = runtime.configuration(
+            {**self.options, 'platform': 'hermes'},
+            'Instructions',
+            self.environment,
+        )
+        self.assertNotIn('skills', hermes_empty)
+
+        hermes_with_skills = runtime.configuration(
+            {**self.options, 'platform': 'hermes'},
+            'Instructions',
+            self.environment,
+            skill_paths=[Path('/sandbox/tali/skills/k8s-helper')],
+        )
+        self.assertEqual(
+            hermes_with_skills['skills'],
+            {'directories': [{'folder': '/sandbox/tali/skills'}]},
+        )
+
+        for platform in ('codex', 'claude'):
+            empty_cfg = runtime.configuration(
+                {**self.options, 'platform': platform},
+                'Instructions',
+                self.environment,
+            )
+            self.assertNotIn('skills', empty_cfg)
+            with_skills = runtime.configuration(
+                {**self.options, 'platform': platform},
+                'Instructions',
+                self.environment,
+                skill_paths=[Path('/sandbox/tali/skills/k8s-helper')],
+            )
+            self.assertEqual(with_skills['skills'], {'paths': ['/sandbox/tali/skills/k8s-helper']})
+
+    def test_materialize_skills_fetches_well_known_index_verifies_digest_and_extracts(self):
+        import gzip
+        import hashlib
+        import io
+        import tarfile
+
+        skill_md = b'---\nname: smoke-skill\ndescription: Smoke test skill.\n---\n\n# Smoke\n'
+        tar_buf = io.BytesIO()
+        with tarfile.open(fileobj=tar_buf, mode='w') as archive:
+            info = tarfile.TarInfo('smoke-skill/SKILL.md')
+            info.size = len(skill_md)
+            archive.addfile(info, io.BytesIO(skill_md))
+        gz_bytes = gzip.compress(tar_buf.getvalue(), mtime=0)
+        digest = f'sha256:{hashlib.sha256(gz_bytes).hexdigest()}'
+        index_payload = json.dumps({
+            '$schema': 'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
+            'skills': [{
+                'name': 'smoke-skill',
+                'type': 'archive',
+                'version': '1.0.0',
+                'description': 'Smoke test skill.',
+                'url': '/v1/skills/coordinators/instance-a/smoke-skill/versions/1.0.0/artifact',
+                'digest': digest,
+            }],
+        }).encode('utf-8')
+
+        def fake_bridge_get(url, token, timeout=30):
+            if url.endswith('/.well-known/agent-skills/index.json'):
+                return 200, index_payload
+            if url.endswith('/smoke-skill/versions/1.0.0/artifact'):
+                return 200, gz_bytes
+            raise AssertionError(f'Unexpected URL: {url}')
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            skills_dir = root / 'skills'
+            manifest = root / 'skills-installed.json'
+            mirror_dir = root / 'codex-home-skills'
+            with patch.object(runtime, '_bridge_get', side_effect=fake_bridge_get):
+                found = runtime.materialize_skills(
+                    self.options,
+                    self.environment,
+                    skills_dir=skills_dir,
+                    manifest_path=manifest,
+                )
+            self.assertEqual([p.name for p in found], ['smoke-skill'])
+            self.assertEqual((skills_dir / 'smoke-skill' / 'SKILL.md').read_bytes(), skill_md)
+            recorded = json.loads(manifest.read_text())
+            self.assertEqual(recorded['skills'][0]['digest'], digest)
+
+            runtime.mirror_skills(found, mirror_dir)
+            self.assertEqual((mirror_dir / 'smoke-skill' / 'SKILL.md').read_bytes(), skill_md)
+            self.assertTrue((mirror_dir / 'smoke-skill' / '.tali-managed').is_file())
+
+            # Digest tampering must fail closed.
+            bad_index = json.dumps({
+                'skills': [{
+                    'name': 'smoke-skill',
+                    'type': 'archive',
+                    'version': '1.0.0',
+                    'description': 'Smoke test skill.',
+                    'url': '/v1/skills/coordinators/instance-a/smoke-skill/versions/1.0.0/artifact',
+                    'digest': 'sha256:' + ('0' * 64),
+                }],
+            }).encode('utf-8')
+            with patch.object(
+                runtime,
+                '_bridge_get',
+                side_effect=lambda url, token, timeout=30: (200, bad_index) if url.endswith('index.json') else (200, gz_bytes),
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'digest mismatch'):
+                    runtime.materialize_skills(
+                        self.options,
+                        self.environment,
+                        skills_dir=skills_dir,
+                        manifest_path=manifest,
+                    )
+
 
 if __name__ == '__main__':
     unittest.main()

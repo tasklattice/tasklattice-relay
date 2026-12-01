@@ -438,6 +438,18 @@ export function projectRouteAdmissionPolicy(
     if (tail.length === 2 && method === "DELETE") return policy("PROJECT", [requirement("CAP_ACCESS_POLICY_DELETE", "AccessPolicy")], policyId);
   }
 
+  if (tail[0] === "skills") {
+    if (method === "GET" && tail.length === 5 && tail[2] === "versions" && tail[4] === "artifact" && tail[1]) {
+      return policy("PROJECT", [requirement("CAP_SKILL_ARTIFACT_DOWNLOAD", "SkillArtifact")], tail[1]);
+    }
+    if (method === "GET" && tail.length >= 2) {
+      return policy("PROJECT", [requirement("CAP_SKILL_VIEW", "Skill")], tail[1]);
+    }
+    if (method === "POST" && tail.length === 2 && (tail[1] === "upload" || tail[1] === "import")) {
+      return policy("PROJECT", [requirement("CAP_SKILL_CREATE", "Skill")]);
+    }
+  }
+
   if (tail[0] === "catalog") {
     if (tail.length === 1 && method === "GET") {
       return policy("PROJECT", [

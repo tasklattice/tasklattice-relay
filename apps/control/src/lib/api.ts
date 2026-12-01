@@ -35,7 +35,10 @@ import type {
   CreateModelDeploymentInput,
   CreateProviderConnectionInput,
   CreateSandboxPolicyInput,
+  AgentSkillsDiscoveryIndex,
   CreateSkillDefinitionInput,
+  ImportSkillsFromRegistryInput,
+  UploadSkillBundleInput,
   ResourceCatalog,
   ResourceKind,
   VectorDatabaseDefinition,
@@ -414,6 +417,22 @@ export const api = {
       `/api/v1/agent-garden/agents/${encodeURIComponent(id)}`,
       { method: "DELETE" },
     ),
+  getSkillDiscoveryIndex: () =>
+    request<AgentSkillsDiscoveryIndex>("/api/v1/skills/.well-known/agent-skills/index.json"),
+  uploadSkillBundle: (input: UploadSkillBundleInput) =>
+    request<SkillDefinition>("/api/v1/skills/upload", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  importSkillsFromRegistry: (input: ImportSkillsFromRegistryInput) =>
+    request<{
+      registryUrl: string;
+      imported: SkillDefinition[];
+      skipped: Array<{ name: string; reason: string }>;
+    }>("/api/v1/skills/import", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   createSkill: (input: CreateSkillDefinitionInput) =>
     request<SkillDefinition>("/api/v1/catalog/skills", {
       method: "POST",
@@ -432,10 +451,12 @@ export const api = {
         body: "{}",
       },
     ),
-  downloadSkillArtifact: (id: string) =>
+  downloadSkillArtifact: (id: string, version?: string) =>
     requestBinary(
-      `/api/v1/catalog/skills/${encodeURIComponent(id)}/archive`,
-      `${id}.tar.gz`,
+      version
+        ? `/api/v1/skills/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/artifact`
+        : `/api/v1/catalog/skills/${encodeURIComponent(id)}/archive`,
+      `${id}${version ? `-${version}` : ""}.tar.gz`,
     ),
   createMcpServer: (input: CreateMcpServerDefinitionInput) =>
     request<McpServerDefinition>("/api/v1/catalog/mcp-servers", {

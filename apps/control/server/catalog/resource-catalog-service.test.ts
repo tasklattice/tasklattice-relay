@@ -303,6 +303,120 @@ describe("ResourceCatalogService", () => {
     );
   });
 
+  it("uploads a real SKILL.md, serves Well-Known Discovery index, and imports with digest verification", async () => {
+    const store = createTestStore();
+    const artifacts = new Map<string, {
+      id: string;
+      skillId: string;
+      version: string;
+      digest: string;
+      archiveFormat: string;
+      contentType: string;
+      archive: Uint8Array;
+      compressedSizeBytes: number;
+      unpackedSizeBytes: number;
+      fileCount: number;
+      manifest: Record<string, unknown>;
+      sourcePath: string;
+      createdAt: Date;
+    }>();
+    vi.spyOn(store, "saveSkillArtifact").mockImplementation(async (input) => {
+      const record = {
+        id: `${input.skillId}@${input.version}`,
+        ...input,
+        archive: new Uint8Array(input.archive),
+        createdAt: new Date(),
+      };
+      artifacts.set(`${input.skillId}@${input.version}`, record);
+      return record as never;
+    });
+    vi.spyOn(store, "getSkillArtifact").mockImplementation(
+      ((skillId: string, version: string) =>
+        Promise.resolve(artifacts.get(`${skillId}@${version}`) ?? null)) as never,
+    );
+    vi.spyOn(store, "listSkillArtifacts").mockImplementation(async (skillIds) =>
+      [...artifacts.values()].filter((item) => !skillIds || skillIds.includes(item.skillId)) as never,
+    );
+
+    const service = new ResourceCatalogService(store);
+    const skillMd = `---\nname: cluster-health-check\ndescription: Inspect Kubernetes node and pod readiness across namespaces.\nversion: 1.0.0\n---\n\n# Cluster Health Check\n\nCheck pods and events.\n`;
+    const uploaded = await service.uploadSkillBundle(
+      {
+        fileName: "SKILL.md",
+        contentBase64: Buffer.from(skillMd, "utf8").toString("base64"),
+        trustLevel: "TRUSTED_SOURCE",
+      },
+      {
+        owner: "Platform Ops",
+        artifactBaseUrl: "https://relay.example.com/api/v1/projects/proj-1/skills",
+      },
+    );
+
+    expect(uploaded.id).toBe("cluster-health-check");
+    expect(uploaded.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
+
+    const index = await service.skillDiscoveryIndex({
+      basePath: "https://relay.example.com/api/v1/projects/proj-1/skills",
+      skillIds: ["cluster-health-check"],
+    });
+    expect(index.$schema).toBe("https://schemas.agentskills.io/discovery/0.2.0/schema.json");
+    expect(index.skills).toHaveLength(1);
+    expect(index.skills[0]).toMatchObject({
+      name: "cluster-health-check",
+      type: "archive",
+      version: "1.0.0",
+      digest: uploaded.digest,
+    });
+
+    const remoteMd = `---\nname: log-triage\ndescription: Correlate application error logs with recent rollouts.\nversion: 2.0.0\n---\n\n# Log Triage\n`;
+    const remoteBytes = Buffer.from(remoteMd, "utf8");
+    const remoteDigest = `sha256:${createHash("sha256").update(remoteBytes).digest("hex")}`;
+    const imported = await service.importSkillsFromRegistry(
+      {
+        registryUrl: "https://skills.remote.example",
+        trustLevel: "TRUSTED_SOURCE",
+      },
+      {
+        owner: "Platform Ops",
+        fetcher: (async (url: string | URL) => {
+          const href = String(url);
+          if (href === "https://skills.remote.example/.well-known/agent-skills/index.json") {
+            return new Response(
+              JSON.stringify({
+                $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+                skills: [
+                  {
+                    name: "log-triage",
+                    type: "skill-md",
+                    version: "2.0.0",
+                    description: "Correlate application error logs with recent rollouts.",
+                    url: "/.well-known/agent-skills/log-triage/SKILL.md",
+                    digest: remoteDigest,
+                  },
+                  {
+                    name: "tampered-skill",
+                    type: "skill-md",
+                    version: "1.0.0",
+                    description: "Tampered digest entry.",
+                    url: "/.well-known/agent-skills/tampered-skill/SKILL.md",
+                    digest: `sha256:${"0".repeat(64)}`,
+                  },
+                ],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response(remoteBytes, { status: 200 });
+        }) as typeof fetch,
+      },
+    );
+
+    expect(imported.imported.map((item) => item.id)).toEqual(["log-triage"]);
+    expect(imported.skipped).toHaveLength(1);
+    expect(imported.skipped[0]?.name).toBe("tampered-skill");
+    expect(imported.skipped[0]?.reason).toMatch(/Digest mismatch/i);
+  });
+
   it("registers with LiteLLM, snapshots tools, and binds the Project Team", async () => {
     const { service, store, litellm } = serviceWithAdapter();
     const created = await service.createMcpServer(connection);
