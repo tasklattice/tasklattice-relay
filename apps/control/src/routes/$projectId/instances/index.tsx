@@ -67,9 +67,9 @@ function isProjectAgentSource(sourceType: string): boolean {
 }
 
 function productFormLabel(form: RuntimeInventoryItem["classification"]["form"]): string {
-  if (form === "INTERACTIVE") return "Interactive Agent";
-  if (form === "SERVICE") return "Service Agent";
-  return "Hybrid Agent";
+  if (form === "INTERACTIVE") return "Interactive";
+  if (form === "SERVICE") return "Service";
+  return "Hybrid";
 }
 
 function collaborationRoleLabel(
@@ -181,8 +181,8 @@ function ColumnVisibilityMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="h-11 px-3" aria-label="Customize Instance columns">
-          <Columns3Cog className="size-4" />
+        <Button type="button" variant="outline" className="h-9 px-3 text-xs" aria-label="Customize Instance columns">
+          <Columns3Cog className="size-3.5" />
           <span className="hidden sm:inline">Columns</span>
         </Button>
       </DropdownMenuTrigger>
@@ -363,7 +363,7 @@ function ManagedA2aInstanceRow({
     ><Eye className="size-[18px]" /></Link>
   );
   return (
-    <div style={gridStyle} className="group relative grid min-h-[5.25rem] grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-3 text-sm transition-colors hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]">
+    <div style={gridStyle} className="group relative grid min-h-16 grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-2.5 text-sm transition-colors hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]">
       <Link
         to="/$projectId/instances/$instanceId"
         params={{ projectId, instanceId: instance.id }}
@@ -430,7 +430,7 @@ function ExpertAgentRuntimeRow({
   const projectId = useCurrentProjectId();
   const hidden = new Set(hiddenColumns);
   return (
-    <div style={gridStyle} className="group relative grid min-h-[5.25rem] grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-3 text-sm transition-colors last:border-b-0 hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]">
+    <div style={gridStyle} className="group relative grid min-h-16 grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-2.5 text-sm transition-colors last:border-b-0 hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]">
       <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: inventory.sourceId }} aria-label={`View ${inventory.name} runtime details`} className="absolute inset-0 z-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px]" />
       <span className="pointer-events-none relative z-10 col-span-3 flex min-w-0 items-center gap-3 xl:col-span-1">
         <span className="grid size-10 shrink-0 place-items-center rounded-md border bg-muted/35 text-muted-foreground transition-colors group-hover:border-primary/30 group-hover:bg-primary/5 group-hover:text-link"><Bot className="size-5" /></span>
@@ -562,7 +562,7 @@ function Instances() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Instances" actions={canCreateSupervisor ? <Button asChild className="h-11"><Link to="/$projectId/instances" params={{ projectId }} search={{ create: "instance" }}><Plus />Create interactive Agent</Link></Button> : undefined} />
+      <PageHeader title="Instances" actions={canCreateSupervisor ? <Button asChild className="h-9"><Link to="/$projectId/instances" params={{ projectId }} search={{ create: "instance" }}><Plus />Create Instance</Link></Button> : undefined} />
 
       {search.created ? <CreationNotice onClose={() => void navigate({ to: "/$projectId/instances", params: { projectId }, search: {}, replace: true })} /> : null}
       {search.retainedMemory || retainedMemory ? (
@@ -580,21 +580,21 @@ function Instances() {
 
       <TooltipProvider>
       <Card variant="data">
-        <CardHeader className="border-b">
-          <div className="flex flex-wrap items-center gap-3">
+        <CardHeader className="border-b py-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <label className="w-full sm:w-72">
               <span className="sr-only">Search instances</span>
-              <InputGroup className="h-11 rounded-md">
-                <InputGroupAddon><Search className="size-4" /></InputGroupAddon>
+              <InputGroup className="h-9 rounded-md">
+                <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
                 <InputGroupInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search instances" />
               </InputGroup>
             </label>
             <Select value={status} onValueChange={(value) => setStatus(value as (typeof statusFilters)[number])}>
-              <SelectTrigger size="lg" aria-label="Filter Instances by status" className="w-[calc(100%-3.5rem)] sm:w-44"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Filter Instances by status" className="h-9 w-[calc(100%-3.5rem)] sm:w-40"><SelectValue /></SelectTrigger>
               <SelectContent>{statusFilters.map((value) => <SelectItem key={value} value={value}>{value === "ALL" ? "All statuses" : value.charAt(0) + value.slice(1).toLowerCase()}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={source} onValueChange={(value) => setSource(value as (typeof sourceFilters)[number])}>
-              <SelectTrigger size="lg" aria-label="Filter Instances by source" className="w-full sm:w-48"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Filter Instances by source" className="h-9 w-full sm:w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All sources</SelectItem>
                 <SelectItem value="WORKSPACE_INSTANCE">Workspace</SelectItem>
@@ -602,7 +602,7 @@ function Instances() {
                 <SelectItem value="PROJECT_AGENT">Agent Developer</SelectItem>
               </SelectContent>
             </Select>
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex items-center gap-2">
               <span className="hidden text-xs tabular-nums text-muted-foreground sm:block">{loading ? "Loading Instances…" : `${visibleInstances} of ${totalInstances} Instances`}</span>
               <ColumnVisibilityMenu
                 hiddenColumns={hiddenColumns}
@@ -610,8 +610,8 @@ function Instances() {
                 onToggle={(column) => persistHiddenColumns(toggleHiddenInstanceColumn(hiddenColumns, column))}
               />
               <ActionTooltip label={inventory.isFetching || agents.isFetching || garden.isFetching ? "Refreshing Runtime Inventory" : "Refresh Runtime Inventory"}>
-                <Button type="button" variant="outline" size="icon" className="size-11" disabled={inventory.isFetching || agents.isFetching || garden.isFetching} aria-label="Refresh Runtime Inventory" onClick={() => void Promise.all([inventory.refetch(), agents.refetch(), garden.refetch()])}>
-                  {inventory.isFetching || agents.isFetching || garden.isFetching ? <Spinner /> : <RefreshCw className="size-4" />}
+                <Button type="button" variant="outline" size="icon" className="size-9" disabled={inventory.isFetching || agents.isFetching || garden.isFetching} aria-label="Refresh Runtime Inventory" onClick={() => void Promise.all([inventory.refetch(), agents.refetch(), garden.refetch()])}>
+                  {inventory.isFetching || agents.isFetching || garden.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />}
                 </Button>
               </ActionTooltip>
             </div>
@@ -650,7 +650,7 @@ function Instances() {
                 const platform = getAgentPlatformPresentation(agent.agentPlatform);
                 return (
                   <div key={inventoryItem.id} style={gridStyle} className={cn(
-                    "group relative grid min-h-[5.25rem] grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-3 text-sm transition-colors last:border-b-0 hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]",
+                    "group relative grid min-h-16 grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3 border-b px-4 py-2.5 text-sm transition-colors last:border-b-0 hover:bg-muted/30 xl:grid-cols-[var(--instance-grid-columns)]",
                     search.created === agent.id && "bg-primary/5 shadow-[inset_3px_0_0_var(--primary)]",
                   )}>
                     <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: agent.id }} aria-label={`View details for ${agent.name}`} className="absolute inset-0 z-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px]" />
@@ -694,7 +694,7 @@ function Instances() {
                     search={{ create: "instance" }}
                   >
                     <Plus />
-                    Create interactive Agent
+                    Create Instance
                   </Link>
                 </Button>
               ) : undefined}

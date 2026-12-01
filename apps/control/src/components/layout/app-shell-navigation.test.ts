@@ -12,7 +12,7 @@ import {
 } from "./app-shell";
 
 describe("Project control-plane navigation", () => {
-  it("uses one Agent Garden and one Capacities group across the Project shell", () => {
+  it("uses one Agent Garden and one Capabilities group across the Project shell", () => {
     expect(navGroups.map((group) => group.labelKey)).toEqual([
       "home",
       "capabilities",
@@ -20,7 +20,7 @@ describe("Project control-plane navigation", () => {
       "evidence",
     ]);
     expect(navGroups.map((group) => group.items.map((item) => item.labelKey))).toEqual([
-      ["instances", "memory"],
+      ["overview", "instances", "memory"],
       ["agentGarden", "skills", "mcpConnections", "vectorDatabases"],
       ["accessPolicies", "runtimePolicies"],
       ["traces", "auditLogs", "cost"],
@@ -30,6 +30,7 @@ describe("Project control-plane navigation", () => {
 
   it("keeps Memory first-class for administrators and capability-scoped for developers", () => {
     expect(navGroups[0]!.items.map((item) => item.labelKey)).toEqual([
+      "overview",
       "instances",
       "memory",
     ]);
@@ -67,7 +68,7 @@ describe("Project control-plane navigation", () => {
     expect(navGroups.map((group) => group.items.map((item) =>
       t(`navigation.items.${item.labelKey}`),
     ))).toEqual([
-      ["实例", "记忆"],
+      ["概览", "实例", "记忆"],
       ["Agent Garden", "技能", "MCP 连接", "向量数据库"],
       ["访问策略", "运行时策略"],
       ["追踪记录", "审计日志", "成本"],
@@ -75,8 +76,11 @@ describe("Project control-plane navigation", () => {
   });
 
   it("gives Instances and Memory their own active states", () => {
-    const instances = navGroups[0]!.items[0]!;
-    const memory = navGroups[0]!.items[1]!;
+    const overview = navGroups[0]!.items[0]!;
+    const instances = navGroups[0]!.items[1]!;
+    const memory = navGroups[0]!.items[2]!;
+    expect(itemIsActive(overview, "/p-hr", "p-hr")).toBe(true);
+    expect(itemIsActive(overview, "/p-hr/instances", "p-hr")).toBe(false);
     expect(itemIsActive(instances, "/p-hr/instances", "p-hr")).toBe(true);
     expect(itemIsActive(instances, "/p-hr/instances/runtime-1", "p-hr")).toBe(true);
     expect(itemIsActive(instances, "/p-hr/memory", "p-hr")).toBe(false);
@@ -85,8 +89,8 @@ describe("Project control-plane navigation", () => {
   });
 
   it("hides Memory when the Project rollout flag is disabled", () => {
-    const memory = navGroups[0]!.items[1]!;
-    const instances = navGroups[0]!.items[0]!;
+    const memory = navGroups[0]!.items[2]!;
+    const instances = navGroups[0]!.items[1]!;
     expect(navigationItemAvailable(memory, {
       canViewAuditLogs: true,
       durableMemoryEnabled: false,

@@ -29,7 +29,7 @@ export function AppSidebarBrandLink({
     <a
       href={href}
       onClick={() => setOpenMobile(false)}
-      className="flex min-h-11 min-w-0 items-center gap-3 px-2 focus-visible:outline-2 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-11 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+      className="flex h-14 min-w-0 items-center gap-2.5 px-3.5 focus-visible:outline-2 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-full group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
       aria-label={t("brandHome")}
     >
       <BrandLogo compact={compact} />
@@ -55,7 +55,7 @@ export function AppSidebarUtilityFooter({
   const helpActive = pathname.replace(/\/$/, "") === `/${encodeURIComponent(projectId)}/help`;
 
   return (
-    <SidebarFooter className="border-t border-sidebar-border px-3 py-3">
+    <SidebarFooter className="gap-1.5 border-t border-sidebar-border px-2.5 py-2.5">
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
@@ -76,7 +76,7 @@ export function AppSidebarUtilityFooter({
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      <div className="mt-2 border-t border-sidebar-border pt-3">
+      <div className="border-t border-sidebar-border pt-2">
         <AccountMenu
           collapsed={collapsed}
           onLogout={logout}

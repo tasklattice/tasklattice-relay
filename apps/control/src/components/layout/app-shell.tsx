@@ -7,10 +7,12 @@ import {
   BrainCircuit,
   CheckCircle2,
   CircleDollarSign,
-  FileLock2,
+  Compass,
+  Database,
   FileClock,
-  Network,
-  ServerCog,
+  FileLock2,
+  LayoutDashboard,
+  Plug,
   ShieldCheck,
   Sparkles,
   Waypoints,
@@ -82,6 +84,7 @@ type ProjectRoute =
 type NavItemDefinition = {
   icon: LucideIcon;
   labelKey:
+    | "overview"
     | "instances"
     | "memory"
     | "agentGarden"
@@ -107,6 +110,7 @@ export const navGroups: NavGroupDefinition[] = [
   {
     labelKey: "home",
     items: [
+      { icon: LayoutDashboard, labelKey: "overview", to: "/$projectId", exact: true },
       { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
       { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
     ],
@@ -114,10 +118,10 @@ export const navGroups: NavGroupDefinition[] = [
   {
     labelKey: "capabilities",
     items: [
-      { icon: Bot, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
+      { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
       { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
-      { icon: ServerCog, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
-      { icon: Network, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
+      { icon: Plug, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
+      { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
     ],
   },
   {
@@ -146,7 +150,7 @@ export const developerNavGroups: NavGroupDefinition[] = [
     labelKey: "develop",
     items: [
       { icon: Bot, labelKey: "agents", to: "/$projectId/agents", exact: true },
-      { icon: Bot, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
+      { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
     ],
   },
   {
@@ -160,8 +164,8 @@ export const developerNavGroups: NavGroupDefinition[] = [
     labelKey: "capabilities",
     items: [
       { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
-      { icon: ServerCog, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
-      { icon: Network, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
+      { icon: Plug, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
+      { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
       { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
     ],
   },
@@ -276,24 +280,28 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
         mobileDescription={t("navigation.description")}
         mobileTitle={t("navigation.title")}
       >
-        <SidebarHeader className="gap-2 border-b border-sidebar-border px-3 pb-3 pt-2.5">
-          <AppSidebarBrandLink
-            compact={!isMobile && state === "collapsed"}
-            projectId={projectId}
-          />
-          <ProjectSwitcher
-            collapsed={!isMobile && state === "collapsed"}
-            onProjectSettingsOpen={() => setOpenMobile(false)}
-            onProjectSwitchSuccess={(projectName) => {
-              setOpenMobile(false);
-              setToastProject(projectName);
-            }}
-          />
+        <SidebarHeader className="gap-0 p-0">
+          <div className="border-b border-sidebar-border">
+            <AppSidebarBrandLink
+              compact={!isMobile && state === "collapsed"}
+              projectId={projectId}
+            />
+          </div>
+          <div className="border-b border-sidebar-border px-2.5 py-2.5 group-data-[collapsible=icon]:px-2">
+            <ProjectSwitcher
+              collapsed={!isMobile && state === "collapsed"}
+              onProjectSettingsOpen={() => setOpenMobile(false)}
+              onProjectSwitchSuccess={(projectName) => {
+                setOpenMobile(false);
+                setToastProject(projectName);
+              }}
+            />
+          </div>
         </SidebarHeader>
         <SidebarContent>
           <nav
             aria-label={t("navigation.title")}
-            className="flex flex-col gap-5 py-4 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
+            className="flex flex-col gap-3.5 py-3 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
           >
             {currentProject ? visibleNavGroups.map((group) => (
               <SidebarGroup key={group.labelKey}>

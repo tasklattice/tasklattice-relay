@@ -20,9 +20,9 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-const SIDEBAR_WIDTH = "17.5rem";
-const SIDEBAR_WIDTH_MOBILE = "20rem";
-const SIDEBAR_WIDTH_ICON = "4.5rem";
+const SIDEBAR_WIDTH = "15rem";
+const SIDEBAR_WIDTH_MOBILE = "18.5rem";
+const SIDEBAR_WIDTH_ICON = "3.75rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 
 type SidebarContextValue = {
@@ -223,7 +223,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"section">) 
 }
 
 function SidebarGroupLabel({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sidebar-group-label" className={cn("flex h-7 shrink-0 items-center px-3 text-[10px] font-medium tracking-[0.045em] text-[var(--sidebar-muted)] transition-[margin,opacity] duration-200 group-data-[collapsible=icon]:-mt-7 group-data-[collapsible=icon]:opacity-0", className)} {...props} />;
+  return <div data-slot="sidebar-group-label" className={cn("flex h-6 shrink-0 items-center px-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--sidebar-muted)]/85 transition-[margin,opacity] duration-200 group-data-[collapsible=icon]:-mt-6 group-data-[collapsible=icon]:opacity-0", className)} {...props} />;
 }
 
 function SidebarGroupContent({ className, ...props }: React.ComponentProps<"div">) {
@@ -239,9 +239,9 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-[var(--sidebar-item-radius)] px-3 text-left text-[13px] font-medium text-[var(--sidebar-muted)] outline-none transition-[background-color,color,box-shadow] duration-150 hover:bg-[var(--sidebar-hover)] hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar disabled:pointer-events-none disabled:opacity-40 data-active:bg-[var(--sidebar-active)] data-active:text-[var(--sidebar-active-foreground)] data-active:shadow-[var(--sidebar-active-shadow)] group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0! group-data-[collapsible=icon]:[&>span]:hidden [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-[var(--sidebar-muted)] data-active:[&_svg]:text-[var(--sidebar-active-icon)] [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex h-8.5 w-full items-center gap-2.5 overflow-hidden rounded-[var(--sidebar-item-radius)] px-2.5 text-left text-[13px] font-medium text-sidebar-foreground/80 outline-none transition-[background-color,color] duration-150 hover:bg-[var(--sidebar-hover)] hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar disabled:pointer-events-none disabled:opacity-40 data-active:bg-[var(--sidebar-active)] data-active:font-semibold data-active:text-[var(--sidebar-active-foreground)] group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0! group-data-[collapsible=icon]:[&>span]:hidden [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-[var(--sidebar-muted)] group-hover/menu-button:[&_svg]:text-sidebar-foreground data-active:[&_svg]:text-[var(--sidebar-active-icon)] [&>span:last-child]:truncate",
   {
-    variants: { size: { default: "h-9", lg: "h-10" } },
+    variants: { size: { default: "h-8.5", lg: "h-9.5" } },
     defaultVariants: { size: "default" },
   },
 );

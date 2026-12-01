@@ -4,7 +4,6 @@ import { ArrowLeftRight, Bell, ChevronDown, CircleUserRound, LogOut } from "luci
 import { useTranslation } from "react-i18next";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
-import { useAccessContext } from "@/components/auth/access-context-provider";
 import type { AuthUser } from "@/components/auth/auth-provider";
 import {
   DropdownMenu,
@@ -52,14 +51,11 @@ export function AccountMenu({
   user,
 }: AccountMenuProps) {
   const { t } = useTranslation("sidebar");
-  const { active } = useAccessContext();
   const displayName = user?.displayName || user?.username || t("account.user");
   const accountLabel = user?.hasPassword
     ? t("account.localAccount")
     : t("account.ssoAccount");
-  const activeAccessLabel = active
-    ? `${active.roleLabel} · ${active.resourceName}`
-    : accountLabel;
+  const secondaryLabel = user?.email || user?.username || accountLabel;
   const notifications = useQuery({
     queryKey: notificationsQueryKey,
     queryFn: getNotifications,
@@ -86,8 +82,8 @@ export function AccountMenu({
                 <strong className="block truncate text-xs">
                   {displayName}
                 </strong>
-                <span className="block truncate text-[10px] text-sidebar-foreground/55">
-                  {activeAccessLabel}
+                <span className="block truncate text-[11px] text-sidebar-foreground/60">
+                  {secondaryLabel}
                 </span>
               </span>
               <ChevronDown className="size-3.5 text-sidebar-foreground/55 transition-transform group-data-[state=open]:rotate-180" />

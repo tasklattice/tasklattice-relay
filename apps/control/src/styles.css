@@ -187,7 +187,7 @@
   --sidebar-active: var(--primary-surface);
   --sidebar-active-foreground: var(--accent-foreground);
   --sidebar-active-icon: var(--link);
-  --sidebar-active-shadow: inset 3px 0 0 var(--primary);
+  --sidebar-active-shadow: none;
   --sidebar-item-radius: var(--radius-control);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -302,7 +302,7 @@
   --sidebar-active: var(--primary-surface);
   --sidebar-active-foreground: var(--accent-foreground);
   --sidebar-active-icon: var(--link);
-  --sidebar-active-shadow: inset 3px 0 0 var(--primary);
+  --sidebar-active-shadow: none;
   --sidebar-item-radius: var(--radius-control);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
