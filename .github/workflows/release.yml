@@ -96,16 +96,6 @@ jobs:
             target: control
             architecture: arm64
             runner: ubuntu-24.04-arm
-          - image: tali-openshell-runner
-            dockerfile: infra/docker/Dockerfile
-            target: runner
-            architecture: amd64
-            runner: ubuntu-24.04
-          - image: tali-openshell-runner
-            dockerfile: infra/docker/Dockerfile
-            target: runner
-            architecture: arm64
-            runner: ubuntu-24.04-arm
           - image: tali-expert-agent-runtime
             dockerfile: infra/docker/Dockerfile
             target: expert-agent-runtime
@@ -195,7 +185,6 @@ jobs:
       matrix:
         image:
           - tali-control
-          - tali-openshell-runner
           - tali-expert-agent-runtime
           - demo-test
     steps:
@@ -372,7 +361,6 @@ jobs:
 
           built_images=(
             "${registry}/tali-control:${version}"
-            "${registry}/tali-openshell-runner:${version}"
             "${registry}/tali-expert-agent-runtime:${version}"
             "${registry}/demo-test:${version}"
             "${registry}/tali-agent-hermes:${version}"

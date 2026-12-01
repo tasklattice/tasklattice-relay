@@ -9,9 +9,6 @@ images:
   control:
     tag: dev
     pullPolicy: IfNotPresent
-  runner:
-    tag: dev
-    pullPolicy: IfNotPresent
   expertAgentRuntime:
     tag: dev
     pullPolicy: IfNotPresent

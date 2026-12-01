@@ -1,9 +1,13 @@
-import { createStructuredLogger, serializeError } from "../../../../../../../observability/structured-logger";
-import { WebSocket } from "ws";
+import { parseTerminalClientMessage } from "@tali/contracts";
+import { getLocalOpenShellRunner } from "@tali/runner";
 import { defineWebSocketHandler } from "nitro";
+import type { IPty } from "node-pty";
 import type { InstanceService } from "../../../../../../../instances/instance-service";
+import {
+  createStructuredLogger,
+  serializeError,
+} from "../../../../../../../observability/structured-logger";
 import { getInstanceServiceForProject } from "../../../../../../../services";
-import { BufferedTerminalInput } from "../../../../../../../terminal/buffered-terminal-input";
 import {
   consumeTerminalSession,
   type TerminalSessionRecord,
@@ -15,7 +19,9 @@ interface TerminalPeerContext {
 }
 
 interface TerminalConnection {
-  input: BufferedTerminalInput;
+  terminal?: IPty;
+  pendingMessages: string[];
+  closed: boolean;
   timeout: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -30,6 +36,15 @@ function clearConnectionTimeout(connection: TerminalConnection): void {
   connection.timeout = undefined;
 }
 
+function dispatchTerminalMessage(terminal: IPty, raw: string): void {
+  const message = parseTerminalClientMessage(raw);
+  if (message.type === "resize") {
+    terminal.resize(message.cols, message.rows);
+  } else if (message.type === "input") {
+    terminal.write(message.data);
+  }
+}
+
 export default defineWebSocketHandler({
   async upgrade(request) {
     const url = new URL(request.url);
@@ -37,11 +52,13 @@ export default defineWebSocketHandler({
     const sessionId = segments.at(-2) ?? "";
     const token = url.searchParams.get("token") ?? "";
     const session = consumeTerminalSession(sessionId, token);
-    if (!session)
+    if (!session) {
       throw new Response("Invalid terminal session.", { status: 401 });
+    }
     const projectId = decodeURIComponent(url.pathname.split("/")[4] ?? "");
-    if (projectId !== session.projectId)
+    if (projectId !== session.projectId) {
       throw new Response("Invalid project context.", { status: 401 });
+    }
     // Browser WebSocket clients cannot attach the Bearer header used by the
     // JSON API. The short-lived, single-use terminal token was issued only
     // after the caller passed Project authorization, so it is the capability
@@ -49,87 +66,131 @@ export default defineWebSocketHandler({
     // than trying to authenticate the WebSocket as a second HTTP request.
     const service = getInstanceServiceForProject(session.projectId);
     const agent = await service.get(session.agentId);
-    if (!agent || agent.status !== "READY")
+    if (!agent || agent.status !== "READY") {
       throw new Response(
         "Terminal is available only when the Agent is healthy and running.",
         { status: 409 },
       );
+    }
     return { context: { service, session } };
   },
   async open(peer) {
     const { service, session } = peer.context as unknown as TerminalPeerContext;
     const connectionId = peer.id.slice(0, 8);
     logger.log("info", "terminal.connecting", {
-      connectionId, sandboxName: session.sandboxName,
+      connectionId,
+      sandboxName: session.sandboxName,
     });
     const connection: TerminalConnection = {
-      input: new BufferedTerminalInput(),
+      pendingMessages: [],
+      closed: false,
       timeout: undefined,
     };
     connections.set(peer.id, connection);
     connection.timeout = setTimeout(() => {
       if (connections.get(peer.id) !== connection) return;
+      connection.closed = true;
       connections.delete(peer.id);
-      logger.log("error", "terminal.connect_timeout", { connectionId, timeoutMs: connectTimeoutMs });
+      logger.log("error", "terminal.connect_timeout", {
+        connectionId,
+        timeoutMs: connectTimeoutMs,
+      });
       peer.send(
         "\r\nUnable to open the runtime terminal before the connection timeout.\r\n",
       );
       peer.close(1011, "Runtime terminal connection timed out");
-      connection.input.close();
+      try {
+        connection.terminal?.kill();
+      } catch {
+        // PTY may already have exited.
+      }
     }, connectTimeoutMs);
 
     try {
-      const [upstreamUrl, headers] = await Promise.all([
-        service.runner.terminalWebSocketUrl(
-          session.sandboxName,
-          session.agentPlatform,
-          await service.runnerRuntimeTarget(),
-        ),
-        service.runner.authorizationHeaders(),
-      ]);
-      if (connections.get(peer.id) !== connection) return;
+      const target = await service.runnerRuntimeTarget();
+      const terminal = await getLocalOpenShellRunner().spawnTerminal(
+        session.sandboxName,
+        session.agentPlatform,
+        target,
+      );
+      if (connection.closed || connections.get(peer.id) !== connection) {
+        try {
+          terminal.kill();
+        } catch {
+          // Ignore cleanup errors.
+        }
+        return;
+      }
 
-      const upstream = new WebSocket(upstreamUrl, { headers });
-      connection.input.attach(upstream);
-      upstream.on("open", () => {
-        logger.log("info", "terminal.connected", { connectionId });
-        connection.input.flush();
+      connection.terminal = terminal;
+      logger.log("info", "terminal.connected", { connectionId });
+
+      let receivedOutput = false;
+      terminal.onData((data) => {
+        if (!receivedOutput) {
+          receivedOutput = true;
+          clearConnectionTimeout(connection);
+        }
+        if (!connection.closed) {
+          peer.send(data);
+        }
       });
-      upstream.once("message", () => clearConnectionTimeout(connection));
-      upstream.on("message", (data) => peer.send(data));
-      upstream.on("close", (code, reason) => {
+
+      terminal.onExit(({ exitCode }) => {
         clearConnectionTimeout(connection);
-        logger.log(code === 1000 || code === 1001 || code === 1005 ? "info" : "warning",
-          "terminal.upstream_closed", { connectionId, code });
-        peer.close(
-          code === 1005 || code === 1006 ? 1011 : code,
-          reason.toString(),
-        );
+        connection.closed = true;
+        connections.delete(peer.id);
+        logger.log(exitCode === 0 ? "info" : "warning", "terminal.exited", {
+          connectionId,
+          exitCode,
+        });
+        peer.close(1000, `Terminal exited ${exitCode}`);
       });
-      upstream.on("error", (error) => {
-        clearConnectionTimeout(connection);
-        logger.log("error", "terminal.upstream_failed", { connectionId, ...serializeError(error) });
-        peer.close(1011, "Runtime terminal unavailable");
-      });
+
+      peer.send(
+        `Connected to OpenShell runtime ${session.sandboxName}\r\n` +
+          `Opening the ${session.agentPlatform} TUI inside the Sandbox…\r\n`,
+      );
+      clearConnectionTimeout(connection);
+
+      for (const raw of connection.pendingMessages.splice(0)) {
+        dispatchTerminalMessage(terminal, raw);
+      }
     } catch (error) {
       if (connections.get(peer.id) !== connection) return;
       clearConnectionTimeout(connection);
+      connection.closed = true;
       connections.delete(peer.id);
-      connection.input.close();
-      logger.log("error", "terminal.connect_failed", { connectionId, ...serializeError(error) });
+      logger.log("error", "terminal.connect_failed", {
+        connectionId,
+        ...serializeError(error),
+      });
+      peer.send(
+        `Unable to allocate Agent terminal: ${error instanceof Error ? error.message : "unknown error"}\r\n`,
+      );
       peer.close(1011, "Runtime terminal unavailable");
     }
   },
   message(peer, message) {
     const connection = connections.get(peer.id);
-    if (!connection) return;
-    connection.input.write(message.text());
+    if (!connection || connection.closed) return;
+    const raw = message.text();
+    if (!connection.terminal) {
+      connection.pendingMessages.push(raw);
+      return;
+    }
+    dispatchTerminalMessage(connection.terminal, raw);
   },
   close(peer) {
     const connection = connections.get(peer.id);
     if (!connection) return;
+    connection.closed = true;
     clearConnectionTimeout(connection);
     connections.delete(peer.id);
-    connection.input.close();
+    try {
+      connection.terminal?.kill();
+    } catch {
+      // PTY may already have exited on its own.
+    }
   },
 });

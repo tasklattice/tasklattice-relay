@@ -88,7 +88,7 @@ export function deleteDevelopmentRelease(scope, execute = runCommand, log = cons
 
   // Keep Agent Sandbox's controller running until its custom resources finish
   // deletion. Stop every process that could recreate tenant resources first.
-  const producers = new Set(["control", "control-worker", "runner"]);
+  const producers = new Set(["control", "control-worker"]);
   const stopped = deployments.filter(resource => resource.metadata.namespace === scope.namespace
     && belongsToRelease(resource, scope) && producers.has(resource.metadata.labels?.["app.kubernetes.io/component"]));
   for (const deployment of stopped) {

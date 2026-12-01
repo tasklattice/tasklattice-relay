@@ -370,7 +370,7 @@ initial_platform_administrator_email = {{ required "auth.local.email is required
 initial_platform_administrator_password = {{ (include "tali.credential" "initialPlatformAdministratorPassword") | toJson }}
 
 [runner]
-url = {{ printf "http://%s:9090" (include "tali.componentName" (dict "root" . "component" "runner")) | toJson }}
+url = "http://embedded.tali.local"
 token = {{ (include "tali.credential" "runnerToken") | toJson }}
 
 [litellm]

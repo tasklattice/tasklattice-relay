@@ -5,6 +5,7 @@ export default defineConfig({
     emptyOutDir: false,
     outDir: ".output/workers",
     rollupOptions: {
+      external: ["node-pty"],
       output: {
         entryFileNames: "control-worker.mjs",
       },
@@ -13,6 +14,6 @@ export default defineConfig({
     target: "node22",
   },
   ssr: {
-    noExternal: ["@tali/contracts"],
+    noExternal: ["@tali/contracts", "@tali/runner"],
   },
 });

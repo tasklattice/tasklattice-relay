@@ -10,7 +10,6 @@ export function parseControlReleaseTag(tag) {
 }
 export const releaseImages = {
   control: { image: "tali-control", target: "control" },
-  runner: { image: "tali-openshell-runner", target: "runner" },
   expertAgentRuntime: { image: "tali-expert-agent-runtime", target: "expert-agent-runtime" },
   exampleMcp: { image: "demo-test", target: "demo-test" },
   hermesSandbox: { image: "tali-agent-hermes", agent: "hermes" },
@@ -37,8 +36,7 @@ export function affectedImages(paths) {
   const affected = new Set(["control"]); // embedded versioned chart always changes
   for (const path of paths) {
     let keys;
-    if (path.startsWith("apps/control/") || path.startsWith("charts/") || path.startsWith("docs/") || path.startsWith("artifacts/")) keys = ["control"];
-    else if (path.startsWith("apps/runner/")) keys = ["runner"];
+    if (path.startsWith("apps/control/") || path.startsWith("apps/runner/") || path.startsWith("charts/") || path.startsWith("docs/") || path.startsWith("artifacts/")) keys = ["control"];
     else if (path.startsWith("apps/expert-agent-runtime/")) keys = ["control", "expertAgentRuntime", "exampleMcp"];
     else if (path.startsWith("apps/example-mcp-server/")) keys = ["exampleMcp"];
     else keys = all; // lockfiles, contracts, Dockerfiles, scripts, workflow, upstream pins

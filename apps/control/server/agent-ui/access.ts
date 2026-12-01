@@ -1,5 +1,9 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable } from "node:stream";
 import type { Instance } from "@tali/contracts";
+import { resolveWebUiGatewayTarget } from "@tali/runner";
 import { requireAuth, type PlatformPrincipal } from "../auth/auth";
 import { ProjectAdmissionService } from "../authorization/admission-control";
 import { prisma } from "../db/prisma";
@@ -9,7 +13,6 @@ import { projectRoleFromBuiltinRole } from "../projects/project-access";
 import { getInstanceServiceForProject } from "../services";
 import { requestOrigin } from "../http/request-origin";
 import { problemResponse } from "../http/responses";
-import { loadPlatformRuntimeConfiguration } from "../platform/platform-runtime-config";
 
 export const sessionLifetimeMs = 5 * 60_000;
 export const maximumSessionLifetimeMs = 60 * 60_000;
@@ -50,18 +53,56 @@ export async function authorizeInstance(principal: PlatformPrincipal, projectId:
   return { service, instance };
 }
 
-export async function runnerRequest(sandboxName: string, namespace: string, path: string, init: RequestInit = {}) {
-  const runtime = await loadPlatformRuntimeConfiguration();
-  const headers = new Headers(init.headers);
-  headers.set("authorization", `Bearer ${runtime.runner.token}`);
-  headers.set("x-tali-runtime-target", namespace);
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), 15_000);
-  try {
-    return await fetch(`${runtime.runner.url.replace(/\/$/, "")}/v1/sandboxes/${encodeURIComponent(sandboxName)}/web-ui${path}`, {
-      ...init, headers, redirect: "manual", signal: init.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal,
-    });
-  } finally { clearTimeout(timer); }
+export async function runnerRequest(sandboxName: string, namespace: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const { gatewayEndpoint, hostHeader } = resolveWebUiGatewayTarget(sandboxName, namespace);
+  const upstream = new URL(gatewayEndpoint);
+  const headers: Record<string, string> = {};
+  new Headers(init.headers).forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+  // Route directly to the Project OpenShell Gateway with the Sandbox's
+  // virtual Host header instead of bouncing through a standalone Runner pod.
+  headers.host = hostHeader;
+  headers["accept-encoding"] = "identity";
+
+  return await new Promise<Response>((resolve, reject) => {
+    const req = (upstream.protocol === "https:" ? httpsRequest : httpRequest)(
+      upstream,
+      { method: init.method ?? "GET", path, headers },
+      (res) => {
+        const responseHeaders = new Headers();
+        for (const [key, value] of Object.entries(res.headers)) {
+          if (value === undefined) continue;
+          if (Array.isArray(value)) {
+            for (const entry of value) responseHeaders.append(key, entry);
+          } else {
+            responseHeaders.set(key, value);
+          }
+        }
+        const status = res.statusCode ?? 502;
+        const emptyBody = status === 204 || status === 304 || (init.method ?? "GET").toUpperCase() === "HEAD";
+        const body = emptyBody ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
+        if (emptyBody) res.resume();
+        resolve(new Response(body, { status, headers: responseHeaders }));
+      },
+    );
+    req.setTimeout(120_000, () => req.destroy(new Error("Agent Web UI request timed out.")));
+    req.on("error", reject);
+    if (init.signal) {
+      if (init.signal.aborted) {
+        req.destroy(new Error("Request aborted."));
+        return;
+      }
+      init.signal.addEventListener("abort", () => req.destroy(new Error("Request aborted.")), { once: true });
+    }
+    if (init.body instanceof ReadableStream) {
+      Readable.fromWeb(init.body as import("node:stream/web").ReadableStream).pipe(req);
+    } else if (typeof init.body === "string" || init.body instanceof Uint8Array || Buffer.isBuffer(init.body)) {
+      req.end(init.body);
+    } else {
+      req.end();
+    }
+  });
 }
 
 export async function createAgentUiSession(request: Request, projectId: string, instanceId: string, navigation = false) {

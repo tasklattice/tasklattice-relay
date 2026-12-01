@@ -39,6 +39,7 @@ spec:
       annotations:
         checksum/worker-config: {{ include "tali.workerConfig" . | sha256sum }}
         checksum/control-config: {{ include "tali.controlConfigChecksum" . }}
+        checksum/runner-secret: {{ include "tali.runnerSecretChecksum" . }}
         {{- if .Values.hindsight.enabled }}
         checksum/hindsight-secret: {{ include "tali.hindsightSecretChecksum" . }}
         {{- end }}
@@ -103,10 +104,14 @@ spec:
             - node
             - apps/control/.output/workers/control-worker.mjs
           env:
+            - name: HOME
+              value: /tmp
             - name: TALI_WORKER_CONFIG
               value: /etc/tali-worker/worker.toml
             - name: TALI_CONFIG
               value: /etc/tali/control.toml
+            - name: TALI_RUNNER_CONFIG
+              value: /etc/tali-runner/runner.json
             - name: NODE_EXTRA_CA_CERTS
               value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
           ports:
@@ -141,6 +146,9 @@ spec:
             - name: control-config
               mountPath: /etc/tali
               readOnly: true
+            - name: runner-config
+              mountPath: /etc/tali-runner
+              readOnly: true
       volumes:
         - name: worker-config
           secret:
@@ -150,10 +158,16 @@ spec:
                 path: worker.toml
         - name: tmp
           emptyDir:
-            sizeLimit: 32Mi
+            sizeLimit: 64Mi
         - name: control-config
           secret:
             secretName: {{ include "tali.secretName" (dict "root" . "component" "control") }}
             items:
               - key: control.toml
                 path: control.toml
+        - name: runner-config
+          secret:
+            secretName: {{ include "tali.secretName" (dict "root" . "component" "runner") }}
+            items:
+              - key: runner.json
+                path: runner.json

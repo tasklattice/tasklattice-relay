@@ -45,10 +45,6 @@ images:
     repository: tali-control
     tag: ""
     pullPolicy: IfNotPresent
-  runner:
-    repository: tali-openshell-runner
-    tag: ""
-    pullPolicy: IfNotPresent
   expertAgentRuntime:
     repository: tali-expert-agent-runtime
     tag: ""

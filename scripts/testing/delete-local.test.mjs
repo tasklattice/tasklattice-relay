@@ -103,7 +103,7 @@ test("full dev deletion waits for Workers, cleans tenants before the controller,
   const at = predicate => calls.findIndex(predicate);
   const deleted = calls.filter(({ args }) => args[0] === "delete");
   const stopped = calls.filter(({ args }) => args[0] === "scale").map(({ args }) => args[2]);
-  assert.deepEqual(stopped, ["tali-relay-control", "tali-relay-control-worker", "tali-relay-runner"]);
+  assert.deepEqual(stopped, ["tali-relay-control", "tali-relay-control-worker"]);
   const podWait = at(({ args }) => args[0] === "wait" && args[2].startsWith("pod/"));
   const sandboxDelete = at(({ args }) => args[0] === "delete" && args[1] === "sandboxes.agents.x-k8s.io");
   const gatewayDelete = at(({ command, args }) => command === "helm" && args[0] === "uninstall" && args[1] === "openshell");

@@ -64,8 +64,10 @@ if (smokeProxy) {
 function runnerConfig(collection) { return JSON.parse(releaseSecret(collection)["runner.json"]); }
 assert.equal(runnerConfig(defaults).openshell.projectTargetRouting, true);
 assert.equal(runnerConfig(defaults).openshell.gatewayEndpoint, undefined);
-const runnerEnv = defaults.find((o) => o.kind === "Deployment" && o.metadata.labels["app.kubernetes.io/component"] === "runner").spec.template.spec.containers[0].env;
-assert.deepEqual(runnerEnv, [{ name: "TALI_RUNNER_CONFIG", value: "/etc/tali-runner/runner.json" }]);
+const controlEnv = defaults.find((o) => o.kind === "Deployment" && o.metadata.labels["app.kubernetes.io/component"] === "control").spec.template.spec.containers[0].env;
+assert(controlEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.value === "/etc/tali-runner/runner.json"));
+const workerEnv = defaults.find((o) => o.kind === "Deployment" && o.metadata.labels["app.kubernetes.io/component"] === "control-worker").spec.template.spec.containers[0].env;
+assert(workerEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.value === "/etc/tali-runner/runner.json"));
 const defaultConfig = controlConfig(defaults);
 assert.equal(new URL(defaultConfig.database.url).hostname, `${releaseName}-postgresql.${releaseNamespace}.svc.cluster.local`);
 assert.equal(workerConfig(defaults).project_openshell.enabled, true);
@@ -341,10 +343,6 @@ const arbitraryReleaseNamespace = "tali-arbitrary-release-validation";
 const arbitraryReleaseObjects = parseObjects(
   renderNamedChart(arbitraryReleaseName, arbitraryReleaseNamespace),
 );
-const arbitraryRunner = arbitraryReleaseObjects.find(
-  (object) => object.kind === "Deployment"
-    && object.metadata?.labels?.["app.kubernetes.io/component"] === "runner",
-)?.spec.template.spec.containers.find((container) => container.name === "runner");
 assert.equal(runnerConfig(arbitraryReleaseObjects).openshell.gatewayEndpointTemplate,
   "http://openshell-{namespace}.{namespace}.svc.cluster.local:8080");
 
@@ -402,7 +400,6 @@ for (const [kind, name, wave] of [
   ["Service", `${releaseName}-litellm`, "10"],
   ["Service", `${releaseName}-keycloak`, "10"],
   ["Service", `${releaseName}-control`, "10"],
-  ["Service", `${releaseName}-runner`, "10"],
   ["Service", `${releaseName}-example-mcp`, "10"],
   ["Service", `${releaseName}-docling`, "10"],
   ["Service", `${releaseName}-hindsight-api`, "10"],
@@ -412,7 +409,6 @@ for (const [kind, name, wave] of [
   ["Deployment", `${releaseName}-keycloak`, "30"],
   ["Deployment", `${releaseName}-control`, "40"],
   ["Deployment", controlWorkerName, "40"],
-  ["Deployment", `${releaseName}-runner`, "40"],
   ["Deployment", `${releaseName}-example-mcp`, "40"],
   ["Deployment", `${releaseName}-docling`, "30"],
   ["Deployment", `${releaseName}-hindsight-api`, "40"],
@@ -729,7 +725,7 @@ const localConfig = controlConfig(localObjects);
 assert.deepEqual(localConfig.server.public_urls, ["http://localhost:38080"]);
 assert.equal(localConfig.server.trust_proxy_headers, false);
 assert.equal(localConfig.server.internal_url, `http://${releaseName}-control.${releaseNamespace}.svc.cluster.local:38080`);
-assert.equal(localConfig.runner.url, `http://${releaseName}-runner:9090`);
+assert.equal(localConfig.runner.url, "http://embedded.tali.local");
 assert.equal(localConfig.litellm.url, `http://${releaseName}-litellm.${releaseNamespace}.svc.cluster.local:4000`);
 assert.equal(localConfig.runtime_namespaces.enabled, true);
 assert.equal(localConfig.runtime_namespaces.cluster_id, "in-cluster");
@@ -987,7 +983,7 @@ function podAnnotations(collection, kind, name) {
 }
 
 const checksumComparisons = [
-  ["Deployment", `${releaseName}-runner`, "checksum/runner-secret", false],
+  ["Deployment", `${releaseName}-control`, "checksum/runner-secret", false],
   ["Deployment", `${releaseName}-litellm`, "checksum/litellm-secret", false],
   [
     "StatefulSet",

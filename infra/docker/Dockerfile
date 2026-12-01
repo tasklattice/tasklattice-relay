@@ -51,14 +51,14 @@ COPY scripts/validate-prisma-migrations.mjs ./scripts/validate-prisma-migrations
 # not build Runner/demo applications or any of their container images.
 FROM build-source AS expert-runtime-build
 RUN npm run build --workspace @tali/contracts \
-    && npm run build --workspace @tali/expert-agent-runtime
+    && npm run build --workspace @tali/expert-agent-runtime \
+    && npm run build --workspace @tali/runner
 
 FROM expert-runtime-build AS control-build
 RUN npm run build --workspace @tali/control
 
 FROM control-build AS build
-RUN npm run build --workspace @tali/runner \
-    && npm run build --workspace @tali/example-mcp-server
+RUN npm run build --workspace @tali/example-mcp-server
 
 FROM dependencies AS production-dependencies
 RUN npm prune --omit=dev
@@ -73,10 +73,11 @@ ENV NODE_ENV=production \
     HELM_DATA_HOME=/tmp/helm/data
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl poppler-utils \
+    && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client poppler-utils tar \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=helm-cli /usr/local/bin/helm /usr/local/bin/helm
+COPY --from=openshell-cli /usr/local/bin/openshell /usr/local/bin/openshell
 COPY package.json package-lock.json ./
 COPY apps/control/package.json apps/control/package.json
 COPY --from=control-build /app/apps/control/prisma ./apps/control/prisma
@@ -114,22 +115,6 @@ USER node
 EXPOSE 3000
 ENTRYPOINT ["node", "apps/example-mcp-server/dist/index.js"]
 CMD ["mcp"]
-
-FROM node:22-bookworm-slim AS runner
-ENV NODE_ENV=production
-WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssh-client tar \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=openshell-cli /usr/local/bin/openshell /usr/local/bin/openshell
-COPY --from=production-dependencies /app/node_modules ./node_modules
-COPY packages/contracts/package.json ./packages/contracts/package.json
-COPY --from=build /app/packages/contracts/dist ./packages/contracts/dist
-COPY --from=build /app/apps/runner/dist ./apps/runner/dist
-COPY apps/runner/package.json ./apps/runner/package.json
-USER node
-EXPOSE 9090
-CMD ["node", "apps/runner/dist/index.js"]
 
 FROM node:22-bookworm-slim AS expert-agent-runtime
 ENV NODE_ENV=production \

@@ -331,10 +331,10 @@ test("an OCP image-source switch updates both rollout checksums, and opt-out res
   const settings = ["openshift.enabled=true", "openshift.runtimeImages.enabled=true"];
   const first = render(settings);
   const second = render([...settings, "openshift.imageSourceNamespace=next-images"]);
-  for (const component of ["control-worker", "runner"]) {
+  for (const component of ["control", "control-worker"]) {
     const annotations = resources => resources.find(r => r.kind === "Deployment" &&
       r.metadata.labels["app.kubernetes.io/component"] === component).spec.template.metadata.annotations;
-    const checksum = component === "runner" ? "checksum/runner-secret" : "checksum/worker-config";
+    const checksum = component === "control" ? "checksum/runner-secret" : "checksum/worker-config";
     assert.notEqual(annotations(first)[checksum], annotations(second)[checksum]);
   }
   assertSharedRuntime(second, "image-registry.openshift-image-registry.svc:5000/next-images", runtimeConfiguration(render()));

@@ -7,10 +7,10 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   ssr: {
-    // Candidate evaluation reuses the exact production runtime engines. Bundle
-    // the workspace source into Control so pre-publication execution cannot
-    // drift from the separately deployed runtime image.
-    noExternal: ["@tali/expert-agent-runtime"],
+    // Candidate evaluation and OpenShell runtime execution run in-process
+    // inside Control so there is no separate runner service hop.
+    noExternal: ["@tali/expert-agent-runtime", "@tali/runner"],
+    external: ["node-pty"],
   },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

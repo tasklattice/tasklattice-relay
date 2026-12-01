@@ -2,19 +2,21 @@
 
 TaskLattice Relay is a Project-scoped Kubernetes control plane for operating AI
 Agents. It manages model Providers and routing, Instance-bound access and
-runtime policies, Agent resources, and observability around
-OpenShell sandboxes. OpenShell is the fixed runtime; Hermes is the default
-Supervisor implementation, with Pi and Codex also supported.
+runtime policies, Agent resources, durable memory, and observability around
+OpenShell sandboxes. OpenShell is the fixed sandbox security boundary; Agents
+run inside sandboxes through unified **Fabric adapters**, with **Hermes** as the
+default Supervisor implementation alongside **OpenClaw**, **Claude Code**,
+**Codex**, and **Pi**.
 
 TaskLattice is the open-source project name; Relay is this module. User-facing
 copy uses **TaskLattice Relay**, while code, package scopes, environment
 variables, images, and Kubernetes resources use the shorter **TALI** / `tali`
 prefix.
 
-The `v0.1.x` release line is an early preview. The Provider-to-Sandbox path is
-implemented end to end. The Traces workbench currently demonstrates the
-intended interaction model with fixture data; it is not yet connected to an
-OpenTelemetry collector or persistent trace store.
+The Provider-to-Sandbox path, Project-scoped OpenShell isolation, Durable
+Memory, and Cost/Usage views are implemented end to end. The Traces workbench
+currently demonstrates the intended interaction model with fixture data unless
+connected to an OpenTelemetry collector.
 
 Control Plane runtime settings use a single TOML file; see
 [Control Plane configuration](docs/control-configuration.md).
@@ -25,49 +27,84 @@ entry. See [Work collaboration MVP](docs/work-collaboration-mvp.md) for startup,
 acceptance evidence, and the current model-only runtime limitations.
 
 ```text
-Browser (TanStack Start + shadcn/ui)
-                  |
-                  | REST + WebSocket
-                  v
-TaskLattice Relay Control API ---- LiteLLM ---- Provider API
-          |        |                    ^
-          |        | metadata           | embedding requests
-          |        v                    |
-          |  shared PostgreSQL <---- Control Worker ---- Docling Serve
-          |  (control data, jobs,       durable ingestion   layout/OCR/chunking
-          |   LiteLLM, and pgvector)
-          v
-TaskLattice Relay OpenShell Runner
-          |
-          | request-scoped Project Runtime Target
-          +---- Project Namespace A: OpenShell Gateway ---- Agent Sandbox CR
-          |                                              `---- Sandbox Pod + PVC
-          `---- Project Namespace B: OpenShell Gateway ---- Agent Sandbox CR
-                                                         `---- Sandbox Pod + PVC
+Browser (TanStack Start + shadcn/ui + xterm.js)
+  |  REST / WebSocket (UI, TUI drawer, and /<projectId>/<instanceId>/ui/ proxy)
+  v
++-----------------------------------------------------------------------------+
+| Control Plane Namespace (`tali`)                                            |
+|                                                                             |
+|  Control API (embedded OpenShell runtime, direct PTY & Web UI proxy)        |
+|    |      |      \                                                          |
+|    |      |       +------------> LiteLLM -------------------> Provider API  |
+|    |      | metadata               ^                                        |
+|    |      v                        | embeddings / keys / spend              |
+|    |  PostgreSQL <------ Control Worker ------> Docling Serve (OCR/chunk)   |
+|    |  (control, jobs,      |       |                                        |
+|    |   LiteLLM, pgvector,  |       +----------> Hindsight API               |
+|    |   hindsight)          |                    (Durable Memory)            |
+|    |                       |                                                |
+|    |                       | Helm reconcile (per-Project OpenShell chart)   |
++----|-----------------------|------------------------------------------------+
+     | direct OpenShell CLI  | provisions namespace, Gateway, & Runtime Bridge
+     | & Gateway proxy       | + embedded Sandbox provision/delete
+     v                       v
++-----------------------------------------------------------------------------+
+| Project Runtime Namespace (`tp-<projectId>`, 1 per Project)                 |
+|                                                                             |
+|  OpenShell Gateway <-----> Project Runtime Bridge (LiteLLM/MCP/Memory/A2A)  |
+|    |                                                                        |
+|    | creates Sandbox CR (reconciled by Agent Sandbox Controller)            |
+|    v                                                                        |
+|  Per-Instance Sandbox Pair:                                                 |
+|    - os-supervisor-<uuid> Pod  (OpenShell policy, egress audit, & tunnels)  |
+|    - Sandbox Pod (`tali-agent-*`) + Workspace PVC (`/sandbox`)              |
+|        `-> fabric-runtime.py -> fabric-agent-ctl -> Fabric Adapter          |
+|            (Hermes / OpenClaw / Claude Code / Codex / Pi)                   |
++-----------------------------------------------------------------------------+
 ```
+
+### Runtime layering
+
+Each Agent Instance runs across three decoupled layers:
+
+1. **Agent Sandbox Controller (`agents.x-k8s.io/v1beta1`)** — Kubernetes workload
+   and storage orchestration (translates `Sandbox` CRs into Sandbox Pods and
+   persistent `/sandbox` PVCs).
+2. **OpenShell (Project Gateway + per-Instance `os-supervisor` Pod)** — The
+   security boundary and transport shell: per-Project isolation, fail-closed
+   egress policy & audit stream, secretless credential resolution
+   (`openshell:resolve:env:...`), and tunneled TUI/Web UI access.
+3. **Fabric (`tali-agent-*` images)** — The unified in-sandbox Agent driver:
+   `scripts/fabric-runtime.py` starts `fabric-agent-ctl serve` and adapts Relay
+   settings (Model Routing, `AGENTS.md`, Durable Memory, Skills, MCP) to each
+   Agent's native CLI or Web UI runtime.
 
 ## Core capabilities
 
 - Project-scoped membership, quotas, configuration, and resource ownership.
-- One Kubernetes Namespace and OpenShell Gateway per Project on the pinned
-  OpenShell 0.1.10 runtime, routed by one central Runner.
+- One Kubernetes Namespace, OpenShell Gateway, and Runtime Bridge per Project on
+  the pinned OpenShell 0.1.10 runtime, driven directly by the embedded OpenShell
+  runtime inside Control and Control Worker (no separate Runner Deployment).
 - Provider registration, model discovery, LiteLLM-backed Model Routings,
   per-Instance virtual keys, spend attribution, and cost views.
 - Direct, many-to-many Instance bindings to reusable Access Policies, with
-  independently selected OpenShell Runtime Policies.
-- Hermes Instances with browser UI and terminal access, plus Pi and Codex consoles
-  with headless invocation and persistent workspace files.
-- Agent Garden registration and Agent-to-Agent connections, plus Skills, MCP
-  Servers, and built-in or externally managed Vector Databases.
-- Project audit logs and a preview Trace workbench for Agent, model, tool, MCP,
-  and external-system interactions.
+  independently selected OpenShell Runtime Policies and live egress audit logs.
+- Five first-party Fabric Agent runtimes: **Hermes** and **OpenClaw** with
+  browser Web UI and terminal access, plus **Claude Code**, **Codex**, and
+  **Pi** with multi-tab xterm.js TUI consoles, headless invocation, and
+  persistent workspace files.
+- Project Durable Memory powered by Hindsight alongside Instance-native memory.
+- Agent Garden registration and Agent-to-Agent (A2A) connections, plus Skills,
+  MCP Servers, and built-in or externally managed Vector Databases.
+- Project audit logs and a Trace workbench for Agent, model, tool, MCP, and
+  external-system interactions.
 
 ## Install the latest Release
 
 The default installation target is the
 [latest published GitHub Release](https://github.com/tasklattice/tasklattice-relay/releases/latest).
 Set `VERSION` to that Release version without its leading `v`. The Chart and
-all seven first-party images then use that versioned tag; TaskLattice Relay does
+all eight first-party images then use that versioned tag; TaskLattice Relay does
 not deploy the floating `latest` image tag.
 
 Download the self-contained Chart attached to the Release:
@@ -121,44 +158,47 @@ Requirements:
 - Credentials or an endpoint for at least one supported model Provider.
 - At least 4 CPU and 8 GiB memory for a practical single-Instance deployment.
 
-Verify the installation:
+Verify the control-plane installation (per-Project OpenShell Gateways and
+Runtime Bridges are reconciled dynamically into each Project's `tp-<projectId>`
+namespace when Projects are initialized):
 
 ```sh
 kubectl -n tali rollout status deployment/tali-relay-control --timeout=300s
 kubectl -n tali rollout status deployment/tali-relay-control-worker --timeout=300s
-kubectl -n tali rollout status deployment/tali-relay-runner --timeout=300s
 kubectl -n tali rollout status deployment/tali-relay-litellm --timeout=300s
 kubectl -n tali rollout status deployment/tali-relay-docling --timeout=1800s
+kubectl -n tali rollout status deployment/tali-relay-hindsight-api --timeout=300s
 kubectl -n tali rollout status statefulset/tali-relay-postgresql --timeout=300s
-kubectl -n tali rollout status statefulset/tali-relay-openshell --timeout=300s
-kubectl -n tali rollout status deployment/agent-sandbox-controller --timeout=300s
 kubectl -n tali get pods,services,pvc
 ```
 
+If you used the bundled Agent Sandbox controller (`agentSandbox.enabled=true`),
+also check `deployment/agent-sandbox-controller`.
+
 ## Images and versions
 
-TaskLattice Relay publishes seven first-party images. A packaged Release Chart sets
+TaskLattice Relay publishes eight first-party images. A packaged Release Chart sets
 its `appVersion` to the Release version, and every empty first-party image tag
 resolves to that exact value.
 
-| Component                | Released image or version                                       | Purpose                                            |
-| ------------------------ | --------------------------------------------------------------- | -------------------------------------------------- |
-| TaskLattice Relay control      | `ghcr.io/tasklattice/tali-control:<release>`                   | UI, REST/WebSocket API, and PostgreSQL control data |
-| Runtime runner           | `ghcr.io/tasklattice/tali-openshell-runner:<release>`          | OpenShell sandbox lifecycle and terminal relay     |
-| LiteLLM                  | `ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1`             | Model gateway, virtual keys, and spend attribution; published by [tasklattice-litellm-guard](https://github.com/tasklattice/tasklattice-litellm-guard) at a pinned tag |
-| Demo test runtime        | `ghcr.io/tasklattice/demo-test:<release>`                       | Multi-mode MCP and managed A2A example runtime      |
-| Hermes sandbox           | `ghcr.io/tasklattice/tali-agent-hermes:<release>`   | Default Supervisor sandbox                         |
-| Pi sandbox               | `ghcr.io/tasklattice/tali-agent-pi:<release>` | Pi Fabric console sandbox |
-| Codex sandbox | `ghcr.io/tasklattice/tali-agent-codex:<release>` | Codex Fabric console sandbox |
-| Claude Code sandbox | `ghcr.io/tasklattice/tali-agent-claude:<release>` | Claude Code Fabric console sandbox |
-| OpenClaw sandbox | `ghcr.io/tasklattice/tali-agent-openclaw:<release>` | OpenClaw Fabric Web UI & TUI sandbox |
-| Expert runtime           | `ghcr.io/tasklattice/tali-expert-agent-runtime:<release>` | Managed specialist runtime |
-| PostgreSQL + pgvector    | `pgvector/pgvector:0.8.6-pg17`                                  | Control data, LiteLLM data, and knowledge vectors  |
-| Docling Serve            | `ghcr.io/docling-project/docling-serve-cpu:v1.29.0`              | Layout-aware parsing, table extraction, and OCR    |
-| OpenShell gateway        | `quay.io/ai-openshell/gateway:0.1.10`                      | Policy enforcement, audit, exec, and HTTP routing  |
-| OpenShell supervisor     | `quay.io/ai-openshell/supervisor:0.1.10`                   | Supervisor injected into Agent sandboxes           |
-| OpenShell trusted runtime | `quay.io/ai-openshell/sandbox:0.1.10` | Injected Sandbox runtime boundary |
-| Agent Sandbox controller | `registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.2` | Sandbox CR, Pod, and workspace PVC lifecycle       |
+| Component                 | Released image or version                                       | Purpose                                            |
+| ------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
+| TaskLattice Relay control | `ghcr.io/tasklattice/tali-control:<release>`                    | UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime |
+| Expert runtime            | `ghcr.io/tasklattice/tali-expert-agent-runtime:<release>`       | Managed specialist runtime                         |
+| Demo test runtime         | `ghcr.io/tasklattice/demo-test:<release>`                       | Multi-mode MCP and managed A2A example runtime     |
+| Hermes agent              | `ghcr.io/tasklattice/tali-agent-hermes:<release>`               | Default Supervisor sandbox (Web UI + TUI)          |
+| OpenClaw agent            | `ghcr.io/tasklattice/tali-agent-openclaw:<release>`             | OpenClaw Fabric sandbox (Web UI + TUI)             |
+| Claude Code agent         | `ghcr.io/tasklattice/tali-agent-claude:<release>`               | Claude Code Fabric console sandbox                 |
+| Codex agent               | `ghcr.io/tasklattice/tali-agent-codex:<release>`                | Codex Fabric console sandbox                       |
+| Pi agent                  | `ghcr.io/tasklattice/tali-agent-pi:<release>`                   | Pi Fabric console sandbox                          |
+| LiteLLM                   | `ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1`              | Model gateway, virtual keys, and spend attribution; published by [tasklattice-litellm-guard](https://github.com/tasklattice/tasklattice-litellm-guard) at a pinned tag |
+| PostgreSQL + pgvector     | `pgvector/pgvector:0.8.6-pg17`                                  | Control data, LiteLLM data, memory, and knowledge vectors |
+| Docling Serve             | `ghcr.io/docling-project/docling-serve-cpu:v1.29.0`             | Layout-aware parsing, table extraction, and OCR    |
+| Hindsight API             | `ghcr.io/vectorize-io/hindsight-api:1.1.0-slim`                 | Project Durable Memory recall and retain service   |
+| OpenShell gateway         | `quay.io/ai-openshell/gateway:0.1.10`                           | Per-Project policy enforcement, audit, exec, and HTTP routing |
+| OpenShell supervisor      | `quay.io/ai-openshell/supervisor:0.1.10`                        | Per-Instance supervisor paired with Agent sandboxes |
+| OpenShell trusted runtime | `quay.io/ai-openshell/sandbox:0.1.10`                           | Injected Sandbox runtime boundary                  |
+| Agent Sandbox controller  | `registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.2` | Sandbox CR, Pod, and workspace PVC lifecycle       |
 
 Local development uses the same published LiteLLM `1.106.4-guard.1` image as
 the release Chart. `npm run images:build:dev:litellm` pulls the pinned image;
@@ -228,37 +268,38 @@ After signing in:
 3. Review the automatically configured `Default` Access Policy. It is Active
    and intentionally has no MCP allow rules, so a new Project starts from a
    deny-all baseline. Add narrower policies when the Instance needs tools.
-4. Create an Instance, choose Hermes, Pi or Codex, select an Agent Role and one
-   or more Active Access Policies, and keep the built-in Unrestricted Runtime
-   Policy for the first validation run. The Instance uses the Project's READY
-   default Model Routing.
-5. Wait for the Instance to reach `READY`. Hermes publishes their
-   Agent UI and terminal; Pi opens its Fabric console. Both support
-   `tali-fabric invoke` for headless use.
+4. Create an Instance, choose **Hermes**, **OpenClaw**, **Claude Code**,
+   **Codex**, or **Pi**, select an Agent Role and one or more Active Access
+   Policies, and keep the built-in Unrestricted Runtime Policy for the first
+   validation run. The Instance uses the Project's READY default Model Routing.
+5. Wait for the Instance to reach `READY`. Hermes and OpenClaw publish their
+   same-origin Agent Web UI and terminal; Claude Code, Codex, and Pi open
+   directly into the multi-tab Fabric TUI console (`Ctrl+\`` toggles the bottom
+   terminal drawer from any tab).
 
 A successful Instance reaches `READY` and enables its platform-supported
-interaction surface. Pi uses a terminal console; conversation sessions are
-in memory and workspace files persist on its PVC. Each Instance receives an isolated LiteLLM virtual key and an
-OpenShell Sandbox with its own workspace PVC.
+interaction surface. Each Instance receives an isolated LiteLLM virtual key and
+an OpenShell Sandbox with its own workspace PVC inside its Project namespace.
 
 ## Persistence and uninstall
 
-The control plane and LiteLLM share one PostgreSQL database instance. Control
-data is isolated in the compatibility `tasklattice` schema while LiteLLM retains its `public`
-schema. OpenShell gateway data and Agent workspaces use their own PVCs.
+The control plane, LiteLLM, and Hindsight share one PostgreSQL database
+instance. Control data is isolated in the compatibility `tasklattice` schema
+while LiteLLM retains its `public` schema. Per-Project OpenShell gateways and
+Agent workspaces use their own PVCs inside their `tp-<projectId>` namespaces.
 Restarting Pods does not reset that state. A control init container applies
 Prisma SQL migrations before each rollout.
 
 Delete active Instances and back up required data before uninstalling:
 
 ```sh
-kubectl -n tali get sandboxes,pvc
-helm uninstall tali --namespace tali
+kubectl get sandboxes,pvc -A -l tali.ai/managed=true
+helm uninstall tali-relay --namespace tali
 ```
 
-StatefulSet claim-template PVCs, dynamically created workspace PVCs, Sandbox
-resources, and CRDs may remain after Helm uninstall. Review them explicitly
-before removal.
+StatefulSet claim-template PVCs, dynamically created workspace PVCs, per-Project
+namespaces, Sandbox resources, and CRDs may remain after Helm uninstall. Review
+them explicitly before removal.
 
 Additional design documentation:
 

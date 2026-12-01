@@ -20,6 +20,7 @@ spec:
         {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 8 }}
       annotations:
         checksum/control-config: {{ include "tali.controlConfigChecksum" . }}
+        checksum/runner-secret: {{ include "tali.runnerSecretChecksum" . }}
         {{- if .Values.hindsight.enabled }}
         checksum/hindsight-secret: {{ include "tali.hindsightSecretChecksum" . }}
         {{- end }}
@@ -111,8 +112,12 @@ spec:
           env:
             - name: PORT
               value: "8080"
+            - name: HOME
+              value: /tmp
             - name: TALI_CONFIG
               value: /etc/tali/control.toml
+            - name: TALI_RUNNER_CONFIG
+              value: /etc/tali-runner/runner.json
             - name: TALI_ACCESS_LOG_ENABLED
               value: {{ .Values.control.accessLog.enabled | quote }}
             - name: POD_NAMESPACE
@@ -146,16 +151,25 @@ spec:
             - name: control-config
               mountPath: /etc/tali
               readOnly: true
+            - name: runner-config
+              mountPath: /etc/tali-runner
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir:
-            sizeLimit: 32Mi
+            sizeLimit: 64Mi
         - name: control-config
           secret:
             secretName: {{ include "tali.secretName" (dict "root" . "component" "control") }}
             items:
               - key: control.toml
                 path: control.toml
+        - name: runner-config
+          secret:
+            secretName: {{ include "tali.secretName" (dict "root" . "component" "runner") }}
+            items:
+              - key: runner.json
+                path: runner.json
 ---
 apiVersion: v1
 kind: Service

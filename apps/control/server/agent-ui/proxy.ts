@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
+import { resolveWebUiGatewayTarget } from "@tali/runner";
 import { requestOrigin } from "../http/request-origin";
-import { loadPlatformRuntimeConfiguration } from "../platform/platform-runtime-config";
 import { hermesCredentials, maximumSessionLifetimeMs, runnerRequest, sessionLifetimeMs, upstreamSecret, validateAgentUiSession } from "./access";
 import { prisma } from "../db/prisma";
 import { agentDocumentPolicy, injectAgentDocument } from "./document";
@@ -169,16 +169,16 @@ const agentWebSocketHooks: Partial<Hooks> = {
     const record = await validateAgentUiSession(route.id, route.credential);
     // CSP gives the native Agent document an opaque origin. A capability is still mandatory.
     if (request.headers.get("origin") !== "null") throw new Response("Invalid Agent document origin.", { status: 403 });
-    const runtime = await loadPlatformRuntimeConfiguration();
-    return { context: { route, record, runtime } };
+    return { context: { route, record } };
   },
   open(peer) {
     try {
-      const { route, record, runtime } = peer.context as unknown as { route: ReturnType<typeof parseAgentUiPath>; record: Awaited<ReturnType<typeof validateAgentUiSession>>; runtime: Awaited<ReturnType<typeof loadPlatformRuntimeConfiguration>> };
+      const { route, record } = peer.context as unknown as { route: ReturnType<typeof parseAgentUiPath>; record: Awaited<ReturnType<typeof validateAgentUiSession>> };
       if (connections.size >= 128 || [...connections.values()].filter((c) => c.sessionId === record.id).length >= 8) { peer.close(4429, "Connection limit"); return; }
       let path = route.path;
       const secret = upstreamSecret(record);
-      const headers: Record<string, string> = { authorization: `Bearer ${runtime.runner.token}`, "x-tali-runtime-target": record.namespace };
+      const { gatewayEndpoint, hostHeader } = resolveWebUiGatewayTarget(record.sandboxName, record.namespace);
+      const headers: Record<string, string> = { host: hostHeader };
       if (record.platform === "hermes") {
         const credentials = hermesCredentials(record);
         headers.cookie = credentials.cookie;
@@ -188,7 +188,7 @@ const agentWebSocketHooks: Partial<Hooks> = {
         upstreamPath.searchParams.set("token", credentials.token);
         path = upstreamPath.pathname + upstreamPath.search;
       }
-      const url = `${runtime.runner.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/sandboxes/${encodeURIComponent(record.sandboxName)}/web-ui${path}`;
+      const url = `${gatewayEndpoint.replace(/^http/, "ws").replace(/\/$/, "")}${path}`;
       const socket = new WebSocket(url, { headers, maxPayload: 8 * 1024 * 1024, handshakeTimeout: 15_000 });
       const connection: Connection = { socket, connected: record.platform !== "openclaw", platform: record.platform, secret, sessionId: record.id, queue: [], queuedBytes: 0,
         timer: setInterval(() => { void validateAgentUiSession(route.id, route.credential).catch(() => { peer.close(4401, "Agent access expired"); socket.close(); }); }, 10_000) };

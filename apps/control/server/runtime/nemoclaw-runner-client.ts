@@ -2,11 +2,24 @@ import type {
   AgentPlatformId,
   HttpEndpoint,
   RunnerHealth,
+  RunnerRuntimeTarget,
   RunnerSandbox,
   SandboxAuditEvent,
-  RunnerRuntimeTarget,
 } from "@tali/contracts";
+import { getLocalOpenShellRunner } from "@tali/runner";
 import { loadPlatformRuntimeConfiguration } from "../platform/platform-runtime-config";
+
+export const EMBEDDED_RUNNER_URL = "http://embedded.tali.local";
+
+export function isEmbeddedRunnerUrl(url?: string | null): boolean {
+  if (!url) return true;
+  const normalized = url.trim().replace(/\/+$/, "");
+  return (
+    normalized === "" ||
+    normalized === EMBEDDED_RUNNER_URL ||
+    normalized.startsWith("embedded://")
+  );
+}
 
 export interface CreateSandboxInput {
   name: string;
@@ -68,26 +81,27 @@ export class NemoClawRunnerClient implements RunnerClient {
     private readonly tokenOverride?: string,
   ) {}
 
-  private async connection(): Promise<{ baseUrl: string; token: string }> {
-    const runtime = this.baseUrlOverride !== undefined && this.tokenOverride !== undefined
-      ? undefined
-      : await loadPlatformRuntimeConfiguration();
-    const baseUrl = (this.baseUrlOverride ?? runtime?.runner.url ?? "").replace(/\/$/, "");
-    const token = this.tokenOverride ?? runtime?.runner.token ?? "";
+  private useRemoteProbe(): boolean {
+    return (
+      this.baseUrlOverride !== undefined &&
+      !isEmbeddedRunnerUrl(this.baseUrlOverride)
+    );
+  }
+
+  private async requestRemote<T>(
+    path: string,
+    init?: RequestInit,
+    timeoutMs = 15_000,
+  ): Promise<T> {
+    const baseUrl = (this.baseUrlOverride ?? "").replace(/\/$/, "");
+    const token =
+      this.tokenOverride ??
+      (await loadPlatformRuntimeConfiguration()).runner.token;
     if (!baseUrl || !token) {
       throw new Error(
         "Runner is not configured. Validate and save Runtime Connections in Platform Setting.",
       );
     }
-    return { baseUrl, token };
-  }
-
-  private async request<T>(
-    path: string,
-    init?: RequestInit,
-    timeoutMs = 15_000,
-  ): Promise<T> {
-    const { baseUrl, token } = await this.connection();
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers: {
@@ -112,13 +126,16 @@ export class NemoClawRunnerClient implements RunnerClient {
     input: CreateSandboxInput,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox> {
-    return this.request<RunnerSandbox>("/v1/sandboxes", {
-      method: "POST",
-      body: JSON.stringify({
-        ...input,
-        ...(runtimeTarget ? { runtimeTarget } : {}),
-      }),
-    });
+    if (this.useRemoteProbe()) {
+      return this.requestRemote<RunnerSandbox>("/v1/sandboxes", {
+        method: "POST",
+        body: JSON.stringify({
+          ...input,
+          ...(runtimeTarget ? { runtimeTarget } : {}),
+        }),
+      });
+    }
+    return getLocalOpenShellRunner().createSandbox(input, runtimeTarget);
   }
 
   getSandbox(
@@ -126,10 +143,17 @@ export class NemoClawRunnerClient implements RunnerClient {
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox> {
-    const query = new URLSearchParams({ agentPlatform });
-    if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
-    return this.request<RunnerSandbox>(
-      `/v1/sandboxes/${encodeURIComponent(name)}?${query}`,
+    if (this.useRemoteProbe()) {
+      const query = new URLSearchParams({ agentPlatform });
+      if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
+      return this.requestRemote<RunnerSandbox>(
+        `/v1/sandboxes/${encodeURIComponent(name)}?${query}`,
+      );
+    }
+    return getLocalOpenShellRunner().getSandbox(
+      name,
+      agentPlatform,
+      runtimeTarget,
     );
   }
 
@@ -139,10 +163,18 @@ export class NemoClawRunnerClient implements RunnerClient {
     subject: string,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<HttpEndpoint> {
-    const query = new URLSearchParams({ agentPlatform, subject });
-    if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
-    return this.request<HttpEndpoint>(
-      `/v1/sandboxes/${encodeURIComponent(name)}/interaction?${query}`,
+    if (this.useRemoteProbe()) {
+      const query = new URLSearchParams({ agentPlatform, subject });
+      if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
+      return this.requestRemote<HttpEndpoint>(
+        `/v1/sandboxes/${encodeURIComponent(name)}/interaction?${query}`,
+      );
+    }
+    return getLocalOpenShellRunner().getSandboxInteraction(
+      name,
+      agentPlatform,
+      subject,
+      runtimeTarget,
     );
   }
 
@@ -150,13 +182,16 @@ export class NemoClawRunnerClient implements RunnerClient {
     name: string,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<SandboxAuditEvent[]> {
-    const query = new URLSearchParams();
-    if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
-    return (
-      await this.request<{ data: SandboxAuditEvent[] }>(
-        `/v1/sandboxes/${encodeURIComponent(name)}/audit${query.size ? `?${query}` : ""}`,
-      )
-    ).data;
+    if (this.useRemoteProbe()) {
+      const query = new URLSearchParams();
+      if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
+      return (
+        await this.requestRemote<{ data: SandboxAuditEvent[] }>(
+          `/v1/sandboxes/${encodeURIComponent(name)}/audit${query.size ? `?${query}` : ""}`,
+        )
+      ).data;
+    }
+    return getLocalOpenShellRunner().getSandboxAudit(name, runtimeTarget);
   }
 
   destroySandbox(
@@ -164,17 +199,27 @@ export class NemoClawRunnerClient implements RunnerClient {
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox> {
-    const query = new URLSearchParams({ agentPlatform });
-    if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
-    return this.request<RunnerSandbox>(
-      `/v1/sandboxes/${encodeURIComponent(name)}?${query}`,
-      { method: "DELETE" },
-      90_000,
+    if (this.useRemoteProbe()) {
+      const query = new URLSearchParams({ agentPlatform });
+      if (runtimeTarget) query.set("runtimeTarget", runtimeTarget.namespace);
+      return this.requestRemote<RunnerSandbox>(
+        `/v1/sandboxes/${encodeURIComponent(name)}?${query}`,
+        { method: "DELETE" },
+        90_000,
+      );
+    }
+    return getLocalOpenShellRunner().destroySandbox(
+      name,
+      agentPlatform,
+      runtimeTarget,
     );
   }
 
   getHealth(): Promise<RunnerHealth> {
-    return this.request<RunnerHealth>("/health");
+    if (this.useRemoteProbe()) {
+      return this.requestRemote<RunnerHealth>("/health");
+    }
+    return getLocalOpenShellRunner().getHealth();
   }
 
   async terminalWebSocketUrl(
@@ -182,18 +227,17 @@ export class NemoClawRunnerClient implements RunnerClient {
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<string> {
-    const { baseUrl } = await this.connection();
-    const url = new URL(baseUrl);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const url = new URL(EMBEDDED_RUNNER_URL);
+    url.protocol = "ws:";
     url.pathname = `/v1/sandboxes/${encodeURIComponent(name)}/terminal`;
     url.searchParams.set("agentPlatform", agentPlatform);
-    if (runtimeTarget)
+    if (runtimeTarget) {
       url.searchParams.set("runtimeTarget", runtimeTarget.namespace);
+    }
     return url.toString();
   }
 
   async authorizationHeaders(): Promise<Record<string, string>> {
-    const { token } = await this.connection();
-    return { authorization: `Bearer ${token}` };
+    return {};
   }
 }
