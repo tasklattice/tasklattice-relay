@@ -1,6 +1,6 @@
 import { runTelemetryEventSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse } from "../../../http/responses";
+import { errorResponse, jsonResponse, problemResponse } from "../../../http/responses";
 import { ProjectStore } from "../../../projects/project-store";
 import { RunService } from "../../../runs/run-service";
 import {
@@ -15,9 +15,10 @@ export default defineHandler(async (event) => {
     if (!token) throw new Error("Run telemetry authentication required.");
     claims = verifyRunTelemetryToken(token);
   } catch (error) {
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Unauthorized." },
-      { status: 401 },
+    return problemResponse(
+      401,
+      error instanceof Error ? error.message : "Run telemetry authentication required.",
+      { code: "authentication_required" },
     );
   }
   try {

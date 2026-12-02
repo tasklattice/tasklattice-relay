@@ -385,6 +385,10 @@
   a {
     text-underline-offset: 0.18em;
   }
+  strong,
+  b {
+    font-weight: 600;
+  }
   code,
   kbd,
   samp,

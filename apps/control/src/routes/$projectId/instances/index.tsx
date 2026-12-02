@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   agentPlatformIds,
   type Instance as Agent,
@@ -12,14 +12,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   Bot,
   Boxes,
-  Check,
   Columns3Cog,
-  Copy,
   Eye,
   Globe2,
   Info,
@@ -49,9 +44,22 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";
+import {
+  ResourceActionTooltip,
+  ResourceCopyableId,
+  ResourceSortableHeader,
+  ResourceTable,
+  ResourceTableShell,
+  ResourceTimestamp,
+  resourceTableBodyClass,
+  resourceTableCellClass,
+  resourceTableHeaderCellClass,
+  resourceTableHeaderRowClass,
+  resourceTableRowClass,
+  type ResourceSortDirection,
+} from "@/components/shared/resource-table";
 import { RuntimeStatusBadge, StatusBadge } from "@/components/shared/status";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -64,11 +72,10 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { cn } from "@/lib/utils";
-import { formatPlatformDateTime, getPlatformTimezone } from "@/lib/platform-preferences";
+import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { useAccessContext } from "@/components/auth/access-context-provider";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
@@ -105,7 +112,7 @@ const sourceFilters = [
 ] as const;
 
 type SortField = "name" | "status" | "createdAt" | "updatedAt";
-type SortDirection = "asc" | "desc";
+type SortDirection = ResourceSortDirection;
 
 function isProjectAgentSource(sourceType: string): boolean {
   return sourceType === "PROJECT_AGENT";
@@ -135,89 +142,12 @@ function a2aRoleLabel(item: RuntimeInventoryItem): string {
   return "A2A disabled";
 }
 
-function formatEc2Timestamp(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  const timeZone = getPlatformTimezone();
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    timeZone,
-  }).formatToParts(date);
-  const byType = new Map(parts.map((part) => [part.type, part.value]));
-  const hour = byType.get("hour") === "24" ? "00" : (byType.get("hour") ?? "00");
-  return `${byType.get("year")}-${byType.get("month")}-${byType.get("day")} ${hour}:${byType.get("minute")}:${byType.get("second")}`;
-}
-
-function formatCompactAge(value: string | null | undefined): string {
-  if (!value) return "";
-  const timestamp = new Date(value).getTime();
-  if (Number.isNaN(timestamp)) return "";
-  const elapsedMs = Math.max(0, Date.now() - timestamp);
-  const seconds = Math.floor(elapsedMs / 1000);
-  if (seconds < 60) return "<1m ago";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ${minutes % 60}m ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ${hours % 24}h ago`;
-}
-
 function InstanceTimestamp({ value }: { value: string | null | undefined }) {
-  if (!value) {
-    return <span className="text-xs text-muted-foreground">—</span>;
-  }
-  const formatted = formatEc2Timestamp(value);
-  const age = formatCompactAge(value);
-  const timezone = getPlatformTimezone();
-  return (
-    <time
-      dateTime={value}
-      title={`${formatPlatformDateTime(value)} (${timezone})`}
-      className="block whitespace-nowrap"
-    >
-      <span className="block font-mono text-xs tabular-nums text-foreground">
-        {formatted}
-      </span>
-      {age ? (
-        <span className="block text-[11px] tabular-nums text-muted-foreground">
-          {age}
-        </span>
-      ) : null}
-    </time>
-  );
+  return <ResourceTimestamp value={value} />;
 }
 
 function InstanceIdCell({ id }: { id: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(id);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5">
-      <code className="truncate font-mono text-xs text-foreground/90" title={id}>
-        {id}
-      </code>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={`Copy Instance ID ${id}`}
-        title={copied ? "Copied" : `Copy ${id}`}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2"
-      >
-        {copied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-      </button>
-    </span>
-  );
+  return <ResourceCopyableId id={id} label="Agent ID" />;
 }
 
 function RuntimePerson({
@@ -228,7 +158,7 @@ function RuntimePerson({
   unavailable?: string;
 }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-2">
+    <span className="inline-flex max-w-[8.5rem] items-center gap-2">
       <AccountAvatar identity={identity ?? undefined} className="size-6 shrink-0" />
       <span
         className="truncate text-xs font-medium text-foreground"
@@ -240,35 +170,7 @@ function RuntimePerson({
   );
 }
 
-function SortableHeader({
-  label,
-  field,
-  activeField,
-  direction,
-  onSort,
-}: {
-  label: string;
-  field: SortField;
-  activeField: SortField;
-  direction: SortDirection;
-  onSort: (field: SortField) => void;
-}) {
-  const active = activeField === field;
-  const Icon = !active ? ArrowUpDown : direction === "asc" ? ArrowUp : ArrowDown;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(field)}
-      className={cn(
-        "inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider transition-colors hover:text-foreground focus-visible:outline-2",
-        active ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      <span>{label}</span>
-      <Icon className={cn("size-3", active ? "opacity-100" : "opacity-50")} />
-    </button>
-  );
-}
+const SortableHeader = ResourceSortableHeader<SortField>;
 
 function RuntimeInventoryDetail({
   item,
@@ -423,14 +325,7 @@ function ManagedA2aLifecycleStatus({ instance }: { instance: A2aAgentInstance })
   return <StatusBadge label="Provisioning" tone="info" pulse />;
 }
 
-function ActionTooltip({ children, label }: { children: ReactElement; label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild><span className="inline-flex">{children}</span></TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6}>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
+const ActionTooltip = ResourceActionTooltip;
 
 function PrimaryInstanceAction({ canInteract, instance }: { canInteract: boolean; instance: Agent }) {
   const projectId = useCurrentProjectId();
@@ -666,7 +561,7 @@ function Instances() {
       <PageHeader
         title="Agents"
         actions={canCreateSupervisor ? (
-          <Button asChild className="h-9">
+          <Button asChild>
             <Link to="/$projectId/instances" params={{ projectId }} search={{ create: "instance" }}>
               <Plus />Create Agent
             </Link>
@@ -697,83 +592,81 @@ function Instances() {
         </p>
       ) : null}
 
-      <TooltipProvider>
-        <Card variant="data">
-          <CardHeader className="border-b py-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className="w-full sm:w-72">
-                <span className="sr-only">Search instances</span>
-                <InputGroup className="h-9 rounded-md">
-                  <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
-                  <InputGroupInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by name, ID, harness, or owner…" />
-                </InputGroup>
-              </label>
-              <Select value={status} onValueChange={(value) => setStatus(value as (typeof statusFilters)[number])}>
-                <SelectTrigger aria-label="Filter Instances by status" className="h-9 w-[calc(100%-3.5rem)] sm:w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusFilters.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value === "ALL" ? "All states" : value.charAt(0) + value.slice(1).toLowerCase()}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={source} onValueChange={(value) => setSource(value as (typeof sourceFilters)[number])}>
-                <SelectTrigger aria-label="Filter Instances by source" className="h-9 w-full sm:w-44">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All sources</SelectItem>
-                  <SelectItem value="WORKSPACE_INSTANCE">Workspace</SelectItem>
-                  <SelectItem value="MANAGED_A2A">Agent Garden</SelectItem>
-                  <SelectItem value="PROJECT_AGENT">Agent Studio</SelectItem>
-                </SelectContent>
-              </Select>
-              <div className="ml-auto flex items-center gap-2">
-                <span className="hidden text-xs tabular-nums text-muted-foreground sm:block">
-                  {loading ? "Loading…" : `${visibleInstances} of ${totalInstances} agents`}
-                </span>
-                <ColumnVisibilityMenu
-                  hiddenColumns={hiddenColumns}
-                  onReset={() => persistHiddenColumns([...defaultHiddenInstanceColumns])}
-                  onToggle={(column) => persistHiddenColumns(toggleHiddenInstanceColumn(hiddenColumns, column))}
-                />
-                <ActionTooltip label={inventory.isFetching || agents.isFetching || garden.isFetching ? "Refreshing" : "Refresh"}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="size-9"
-                    disabled={inventory.isFetching || agents.isFetching || garden.isFetching}
-                    aria-label="Refresh Runtime Inventory"
-                    onClick={() => void Promise.all([inventory.refetch(), agents.refetch(), garden.refetch()])}
-                  >
-                    {inventory.isFetching || agents.isFetching || garden.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />}
-                  </Button>
-                </ActionTooltip>
-              </div>
+      <ResourceTableShell
+        toolbar={(
+          <>
+            <label className="w-full sm:w-72">
+              <span className="sr-only">Search agents</span>
+              <InputGroup className="h-9 rounded-md">
+                <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
+                <InputGroupInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by name, ID, harness, or owner…" />
+              </InputGroup>
+            </label>
+            <Select value={status} onValueChange={(value) => setStatus(value as (typeof statusFilters)[number])}>
+              <SelectTrigger aria-label="Filter Agents by status" className="h-9 w-[calc(100%-3.5rem)] sm:w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {statusFilters.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value === "ALL" ? "All states" : value.charAt(0) + value.slice(1).toLowerCase()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={source} onValueChange={(value) => setSource(value as (typeof sourceFilters)[number])}>
+              <SelectTrigger aria-label="Filter Agents by source" className="h-9 w-full sm:w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All sources</SelectItem>
+                <SelectItem value="WORKSPACE_INSTANCE">Workspace</SelectItem>
+                <SelectItem value="MANAGED_A2A">Agent Garden</SelectItem>
+                <SelectItem value="PROJECT_AGENT">Agent Studio</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden text-xs tabular-nums text-muted-foreground sm:block">
+                {loading ? "Loading…" : `${visibleInstances} of ${totalInstances} agents`}
+              </span>
+              <ColumnVisibilityMenu
+                hiddenColumns={hiddenColumns}
+                onReset={() => persistHiddenColumns([...defaultHiddenInstanceColumns])}
+                onToggle={(column) => persistHiddenColumns(toggleHiddenInstanceColumn(hiddenColumns, column))}
+              />
+              <ActionTooltip label={inventory.isFetching || agents.isFetching || garden.isFetching ? "Refreshing" : "Refresh"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  disabled={inventory.isFetching || agents.isFetching || garden.isFetching}
+                  aria-label="Refresh Runtime Inventory"
+                  onClick={() => void Promise.all([inventory.refetch(), agents.refetch(), garden.refetch()])}
+                >
+                  {inventory.isFetching || agents.isFetching || garden.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />}
+                </Button>
+              </ActionTooltip>
             </div>
-          </CardHeader>
-          <CardContent className="px-0">
+          </>
+        )}
+      >
             {loading ? (
               <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-                <Spinner />Loading Instances…
+                <Spinner />Loading Agents…
               </div>
             ) : loadError && !totalInstances ? (
               <EmptyState
                 icon={Boxes}
-                title="Unable to load Instances"
+                title="Unable to load Agents"
                 description="Retry to load the current runtime inventory."
                 action={<Button variant="outline" onClick={() => void Promise.all([inventory.refetch(), agents.refetch(), garden.refetch()])}><RefreshCw />Retry</Button>}
               />
             ) : visibleInstances ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[880px] border-collapse text-left text-sm">
+              <ResourceTable minWidthClassName="min-w-0">
                   <thead>
-                    <tr className="border-b bg-muted/30">
-                      <th scope="col" className="px-4 py-2.5">
+                    <tr className={resourceTableHeaderRowClass}>
+                      <th scope="col" className={cn(resourceTableHeaderCellClass, "pl-4")}>
                         <SortableHeader label="Name" field="name" activeField={sortField} direction={sortDirection} onSort={toggleSort} />
                       </th>
                       {visibleColumns.map((column) => (
@@ -781,7 +674,8 @@ function Instances() {
                           key={column.id}
                           scope="col"
                           className={cn(
-                            "px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap",
+                            resourceTableHeaderCellClass,
+                            "px-2.5",
                             column.id === "access" && "text-right",
                           )}
                         >
@@ -796,12 +690,12 @@ function Instances() {
                           )}
                         </th>
                       ))}
-                      <th scope="col" className="w-12 px-3 py-2.5 text-right">
+                      <th scope="col" className="w-10 px-2.5 py-2.5 text-right">
                         <span className="sr-only">Actions</span>
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/70">
+                  <tbody className={resourceTableBodyClass}>
                     {visibleInventory.map((inventoryItem) => {
                       if (isProjectAgentSource(inventoryItem.sourceType)) {
                         return (
@@ -820,25 +714,25 @@ function Instances() {
                                 </Link>
                               </div>
                             </td>
-                            {isVisible("instanceId") ? <td className="px-3.5 py-2.5"><InstanceIdCell id={inventoryItem.sourceId} /></td> : null}
-                            {isVisible("status") ? <td className="px-3.5 py-2.5 whitespace-nowrap"><RuntimeStatusBadge status={inventoryItem.status} /></td> : null}
+                            {isVisible("instanceId") ? <td className="px-2.5 py-2.5"><InstanceIdCell id={inventoryItem.sourceId} /></td> : null}
+                            {isVisible("status") ? <td className="px-2.5 py-2.5 whitespace-nowrap"><RuntimeStatusBadge status={inventoryItem.status} /></td> : null}
                             {isVisible("type") ? (
-                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
                                 <span className="block text-xs font-medium text-foreground">Agent Developer</span>
                                 <span className="block text-[11px] text-muted-foreground">{productFormLabel(inventoryItem.classification.form)}</span>
                               </td>
                             ) : null}
-                            {isVisible("createdAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={inventoryItem.createdAt} /></td> : null}
-                            {isVisible("updatedAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={inventoryItem.updatedAt} /></td> : null}
-                            {isVisible("ownedBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
+                            {isVisible("createdAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={inventoryItem.createdAt} /></td> : null}
+                            {isVisible("updatedAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={inventoryItem.updatedAt} /></td> : null}
+                            {isVisible("ownedBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
                             {isVisible("source") ? (
-                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
                                 <span className="block text-xs font-medium">Agent Developer</span>
                                 <span className="block text-[11px] text-muted-foreground">{a2aRoleLabel(inventoryItem)}</span>
                               </td>
                             ) : null}
                             {isVisible("runtime") ? (
-                              <td className="px-3.5 py-2.5">
+                              <td className="px-2.5 py-2.5">
                                 <span className="block text-xs font-medium">{inventoryItem.runtime.label}</span>
                                 <span className="block max-w-[12rem] truncate font-mono text-[11px] text-muted-foreground">{inventoryItem.runtime.workloadName ?? inventoryItem.runtime.namespace ?? "—"}</span>
                               </td>
@@ -848,9 +742,9 @@ function Instances() {
                                 {inventoryItem.activeVersion ? `v${inventoryItem.activeVersion.versionNumber}` : "—"}
                               </td>
                             ) : null}
-                            {isVisible("createdBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
+                            {isVisible("createdBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
                             {isVisible("access") ? (
-                              <td className="px-3.5 py-2.5 text-right">
+                              <td className="px-2.5 py-2.5 text-right">
                                 <ActionTooltip label="View runtime details">
                                   <Button asChild variant="outline" size="icon" className="size-8">
                                     <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: inventoryItem.sourceId }} aria-label={`View ${inventoryItem.name} runtime details`}>
@@ -900,25 +794,25 @@ function Instances() {
                                 </Link>
                               </div>
                             </td>
-                            {isVisible("instanceId") ? <td className="px-3.5 py-2.5"><InstanceIdCell id={instance.id} /></td> : null}
-                            {isVisible("status") ? <td className="px-3.5 py-2.5 whitespace-nowrap"><ManagedA2aLifecycleStatus instance={instance} /></td> : null}
+                            {isVisible("instanceId") ? <td className="px-2.5 py-2.5"><InstanceIdCell id={instance.id} /></td> : null}
+                            {isVisible("status") ? <td className="px-2.5 py-2.5 whitespace-nowrap"><ManagedA2aLifecycleStatus instance={instance} /></td> : null}
                             {isVisible("type") ? (
-                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
                                 <span className="block text-xs font-medium text-foreground">Agent Garden</span>
                                 <span className="block text-[11px] text-muted-foreground">{productFormLabel(inventoryItem.classification.form)} · A2A</span>
                               </td>
                             ) : null}
-                            {isVisible("createdAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={instance.createdAt} /></td> : null}
-                            {isVisible("updatedAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={instance.updatedAt} /></td> : null}
-                            {isVisible("ownedBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
+                            {isVisible("createdAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={instance.createdAt} /></td> : null}
+                            {isVisible("updatedAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={instance.updatedAt} /></td> : null}
+                            {isVisible("ownedBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
                             {isVisible("source") ? (
-                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
                                 <span className="block text-xs font-medium">Agent Garden</span>
                                 <span className="block text-[11px] text-muted-foreground">{a2aRoleLabel(inventoryItem)}</span>
                               </td>
                             ) : null}
                             {isVisible("runtime") ? (
-                              <td className="px-3.5 py-2.5">
+                              <td className="px-2.5 py-2.5">
                                 <span className="block text-xs font-medium">
                                   {instance.runtime === "kubernetes" ? "Kubernetes" : "External Bridge"}
                                 </span>
@@ -930,9 +824,9 @@ function Instances() {
                               </td>
                             ) : null}
                             {isVisible("version") ? <td className="px-3.5 py-2.5 font-mono text-xs text-muted-foreground">—</td> : null}
-                            {isVisible("createdBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
+                            {isVisible("createdBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
                             {isVisible("access") ? (
-                              <td className="px-3.5 py-2.5 text-right">
+                              <td className="px-2.5 py-2.5 text-right">
                                 <ActionTooltip label="View Agent and runtime details">
                                   <Button asChild variant="outline" size="icon" className="size-8">
                                     <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: instance.id }} aria-label={`View Agent and runtime details for ${instance.name}`}>
@@ -987,33 +881,33 @@ function Instances() {
                               </Link>
                             </div>
                           </td>
-                          {isVisible("instanceId") ? <td className="px-3.5 py-2.5"><InstanceIdCell id={agent.id} /></td> : null}
-                          {isVisible("status") ? <td className="px-3.5 py-2.5 whitespace-nowrap"><InstanceLifecycleStatus instance={agent} /></td> : null}
+                          {isVisible("instanceId") ? <td className="px-2.5 py-2.5"><InstanceIdCell id={agent.id} /></td> : null}
+                          {isVisible("status") ? <td className="px-2.5 py-2.5 whitespace-nowrap"><InstanceLifecycleStatus instance={agent} /></td> : null}
                           {isVisible("type") ? (
-                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <td className="px-2.5 py-2.5 whitespace-nowrap">
                               <span className="block text-xs font-medium text-foreground">{platform.name}</span>
                               <span className="block text-[11px] text-muted-foreground">{productFormLabel(inventoryItem.classification.form)}</span>
                             </td>
                           ) : null}
-                          {isVisible("createdAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={agent.createdAt} /></td> : null}
-                          {isVisible("updatedAt") ? <td className="px-3.5 py-2.5"><InstanceTimestamp value={agent.updatedAt} /></td> : null}
-                          {isVisible("ownedBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
+                          {isVisible("createdAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={agent.createdAt} /></td> : null}
+                          {isVisible("updatedAt") ? <td className="px-2.5 py-2.5"><InstanceTimestamp value={agent.updatedAt} /></td> : null}
+                          {isVisible("ownedBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.owners[0]} /></td> : null}
                           {isVisible("source") ? (
-                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <td className="px-2.5 py-2.5 whitespace-nowrap">
                               <span className="block text-xs font-medium">Workspace</span>
                               <span className="block text-[11px] text-muted-foreground">{collaborationRoleLabel(inventoryItem.classification.role)}</span>
                             </td>
                           ) : null}
                           {isVisible("runtime") ? (
-                            <td className="px-3.5 py-2.5">
+                            <td className="px-2.5 py-2.5">
                               <span className="block text-xs font-medium">{platform.runtimeName}</span>
                               <span className="block max-w-[12rem] truncate font-mono text-[11px] text-muted-foreground">{agent.sandboxName}</span>
                             </td>
                           ) : null}
                           {isVisible("version") ? <td className="px-3.5 py-2.5 font-mono text-xs text-muted-foreground">—</td> : null}
-                          {isVisible("createdBy") ? <td className="px-3.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
+                          {isVisible("createdBy") ? <td className="px-2.5 py-2.5"><RuntimePerson identity={inventoryItem.ownership.createdBy} unavailable="Unknown" /></td> : null}
                           {isVisible("access") ? (
-                            <td className="px-3.5 py-2.5 text-right">
+                            <td className="px-2.5 py-2.5 text-right">
                               <PrimaryInstanceAction canInteract={permissions.canInteractWithAgents} instance={agent} />
                             </td>
                           ) : null}
@@ -1029,8 +923,7 @@ function Instances() {
                       );
                     })}
                   </tbody>
-                </table>
-              </div>
+              </ResourceTable>
             ) : totalInstances ? (
               <EmptyState
                 icon={Boxes}
@@ -1056,9 +949,7 @@ function Instances() {
                 ) : undefined}
               />
             )}
-          </CardContent>
-        </Card>
-      </TooltipProvider>
+      </ResourceTableShell>
 
       <RuntimeInventoryDetail
         item={selectedRuntime}

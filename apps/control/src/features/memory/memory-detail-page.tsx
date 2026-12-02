@@ -143,7 +143,9 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
       <BackLink projectId={projectId} />
       <header className="flex flex-col gap-5 border-b pb-5 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl border bg-muted/30 text-muted-foreground"><BrainCircuit className="size-5" /></span>
+          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-lg border bg-muted/30">
+            <img src="/assets/brands/hindsight-favicon.png" alt="" className="size-7 object-contain" />
+          </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2"><h1 className="truncate font-display text-2xl font-semibold leading-tight tracking-[-0.02em]">{memory.displayName}</h1><MemoryStatus status={memory.status} /></div>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -153,9 +155,9 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {permissions.canExportMemories ? <Button variant="outline" className="h-11" disabled={exportMemory.isPending} onClick={() => exportMemory.mutate()}><Download />{exportMemory.isPending ? "Preparing…" : "Export"}</Button> : null}
+          {permissions.canExportMemories ? <Button variant="outline" className="h-9" disabled={exportMemory.isPending} onClick={() => exportMemory.mutate()}><Download />{exportMemory.isPending ? "Preparing…" : "Export"}</Button> : null}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="size-11" aria-label={`Actions for ${memory.displayName}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="size-9" aria-label={`Actions for ${memory.displayName}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               {permissions.canManageMemories ? <DropdownMenuItem variant="edit" onSelect={() => { rename.reset(); setRenameName(memory.displayName); setRenameOpen(true); }}><Pencil />Rename</DropdownMenuItem> : null}
               <DropdownMenuItem onSelect={() => setTab("settings")}><Settings />Settings</DropdownMenuItem>

@@ -1,138 +1,325 @@
 import { useMemo, useState } from "react";
-import type { McpServerTemplate } from "@tali/contracts";
+import { useMutation } from "@tanstack/react-query";
+import type { McpRegistryServer, McpRegistryServerResponse } from "@tali/contracts";
 import {
   ArrowRight,
-  PackageCheck,
-  PlugZap,
+  Globe,
+  Layers,
+  RefreshCw,
   Search,
   ServerCog,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { McpBrandIcon } from "./mcp-brand-icon";
 
+type RegistrySourceMode = "builtin" | "external";
+
+interface RelayMeta {
+  category?: string;
+  logo?: string;
+}
+
+function readRelayMeta(server: McpRegistryServer): RelayMeta {
+  const raw = (server._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"];
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as RelayMeta) : {};
+}
+
+function serverCategory(server: McpRegistryServer): string {
+  return readRelayMeta(server).category?.trim() || "Registry";
+}
+
+function serverBrand(server: McpRegistryServer): string {
+  const explicit = readRelayMeta(server).logo;
+  if (explicit) return explicit;
+  const hay = `${server.name} ${server.title ?? ""} ${server.repository?.url ?? server.websiteUrl ?? ""}`.toLowerCase();
+  for (const [brand, signals] of [
+    ["github", ["github"]],
+    ["cloudflare", ["cloudflare"]],
+    ["atlassian", ["atlassian", "jira", "confluence"]],
+    ["postgresql", ["postgres"]],
+    ["mysql", ["mysql"]],
+    ["redis", ["redis"]],
+    ["context7", ["context7"]],
+    ["deepwiki", ["deepwiki"]],
+  ] as const) {
+    if (signals.some((signal) => hay.includes(signal))) return brand;
+  }
+  return "";
+}
+
+function transportLabel(server: McpRegistryServer): string {
+  const remote = server.remotes?.[0];
+  if (remote) return remote.type === "sse" ? "SSE" : "Streamable HTTP";
+  const pkg = server.packages?.[0];
+  if (pkg) return `${pkg.transport.type} · ${pkg.registryType}`;
+  return "MCP";
+}
+
 export function McpTemplateCatalog({
+  category: controlledCategory,
+  onCategoryChange,
   onCustom,
   onSelect,
-  templates,
+  servers: builtInServers,
 }: {
+  category?: string;
+  onCategoryChange?: (category: string) => void;
   onCustom: () => void;
-  onSelect: (template: McpServerTemplate) => void;
-  templates: McpServerTemplate[];
+  onSelect: (server: McpRegistryServer) => void;
+  servers: McpRegistryServerResponse[];
 }) {
-  const [category, setCategory] = useState("All");
+  const [sourceMode, setSourceMode] = useState<RegistrySourceMode>("builtin");
+  const [internalCategory, setInternalCategory] = useState("All");
   const [search, setSearch] = useState("");
-  const categories = ["All", ...new Set(templates.map((template) => template.category))];
+  const [registryUrl, setRegistryUrl] = useState("");
+  const [loadedExternal, setLoadedExternal] = useState<{
+    url: string;
+    servers: McpRegistryServerResponse[];
+  } | null>(null);
+
+  const selectCategory = (next: string) => {
+    setInternalCategory(next);
+    onCategoryChange?.(next);
+  };
+
+  const loadRegistry = useMutation({
+    mutationFn: (url: string) => api.discoverExternalMcpRegistry({ registryUrl: url, limit: 100 }),
+    onSuccess: (response, url) => {
+      setLoadedExternal({ url, servers: response.servers });
+      setSearch("");
+      selectCategory("All");
+    },
+  });
+
+  const switchSource = (mode: RegistrySourceMode) => {
+    setSourceMode(mode);
+    setSearch("");
+    selectCategory("All");
+  };
+
+  const registryLoaded = sourceMode === "builtin" || Boolean(loadedExternal);
+  const activeEntries = sourceMode === "builtin"
+    ? builtInServers
+    : (loadedExternal?.servers ?? []);
+
+  const categories = ["All", ...new Set(activeEntries.map((entry) => serverCategory(entry.server)))];
+  const rawCategory = controlledCategory ?? internalCategory;
+  const category = categories.includes(rawCategory) ? rawCategory : "All";
+
   const grouped = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const visible = templates.filter((template) =>
-      (category === "All" || template.category === category)
-      && (!query || `${template.name} ${template.description}`.toLowerCase().includes(query)));
-    const groups = new Map<string, McpServerTemplate[]>();
-    for (const template of visible) {
-      groups.set(template.category, [...(groups.get(template.category) ?? []), template]);
+    const visible = activeEntries.filter(({ server }) =>
+      (category === "All" || serverCategory(server) === category)
+      && (!query || `${server.name} ${server.title ?? ""} ${server.description}`.toLowerCase().includes(query)));
+    const groups = new Map<string, McpRegistryServerResponse[]>();
+    for (const entry of visible) {
+      const group = serverCategory(entry.server);
+      groups.set(group, [...(groups.get(group) ?? []), entry]);
     }
     return [...groups.entries()];
-  }, [category, search, templates]);
+  }, [activeEntries, category, search]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-semibold"><PlugZap className="size-4 text-link" /> Curated integrations</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Pick a reviewed starting point. Registration still creates a private LiteLLM MCP Server for this Project.
-          </p>
-        </div>
-        <Button className="h-11" variant="outline" onClick={onCustom}><ServerCog /> Custom server</Button>
-      </div>
-      <div className="flex flex-wrap gap-2" aria-label="MCP categories">
-        {categories.map((item) => (
-          <button
-            key={item}
+    <div className="space-y-4">
+      {/* Step 1: Registry Source Selection */}
+      <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border bg-background p-0.5 text-xs">
+            <button
+              type="button"
+              aria-pressed={sourceMode === "builtin"}
+              onClick={() => switchSource("builtin")}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors",
+                sourceMode === "builtin"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Layers className="size-3.5" />
+              Built-in Registry
+              <span className={cn("tabular-nums opacity-75")}>({builtInServers.length})</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={sourceMode === "external"}
+              onClick={() => switchSource("external")}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors",
+                sourceMode === "external"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Globe className="size-3.5" />
+              External Registry (v0.1)
+              {loadedExternal ? (
+                <span className="tabular-nums opacity-75">({loadedExternal.servers.length})</span>
+              ) : null}
+            </button>
+          </div>
+          <Button
             type="button"
-            onClick={() => setCategory(item)}
-            aria-pressed={item === category}
-            className={cn(
-              "flex h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
-              item === category ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-foreground/20 hover:bg-muted/70",
-            )}
+            variant="outline"
+            size="sm"
+            className="h-9"
+            onClick={onCustom}
           >
-            {item}
-            <span className={cn(
-              "tabular-nums opacity-65",
-              item === category ? "text-primary-foreground" : "text-muted-foreground",
-            )}>
-              {item === "All" ? templates.length : templates.filter((template) => template.category === item).length}
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          className="h-11 pl-9"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search built-in MCP servers"
-        />
-      </div>
-      <div className="space-y-5">
-        {grouped.map(([group, items]) => (
-          <section key={group}>
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{group}</p>
-              <span className="text-[10px] tabular-nums text-muted-foreground">{items.length} integrations</span>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {items.map((template) => (
-                  <button
-                    key={template.id}
-                    type="button"
-                    onClick={() => onSelect(template)}
-                    className={cn(
-                      "group relative flex min-h-36 items-start gap-4 overflow-hidden rounded-lg border bg-card p-4 text-left shadow-xs transition-[border-color,background-color,box-shadow,transform] duration-200",
-                      "hover:border-primary/30 hover:bg-accent/30",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    )}
-                  >
-                    <span className="grid size-12 shrink-0 place-items-center rounded-md border bg-background shadow-xs transition-transform duration-200 group-hover:scale-[1.03]">
-                      <McpBrandIcon brand={template.logo} />
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col self-stretch">
-                      <span className="flex min-h-7 flex-wrap items-start gap-2">
-                        <strong className="text-sm leading-6">{template.name}</strong>
-                        <span className="inline-flex h-6 items-center gap-1 rounded-sm bg-primary/8 px-2 text-[9px] font-semibold uppercase tracking-wide text-link">
-                          <PackageCheck className="size-3" /> Built-in
-                        </span>
-                      </span>
-                      <span className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{template.description}</span>
-                      <span className="mt-auto flex items-center justify-between gap-3 pt-3 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        <span>{transportLabel(template.transport)}</span>
-                        <span className="flex items-center gap-1 text-foreground/70 transition-colors group-hover:text-link">
-                          Configure <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                        </span>
-                      </span>
-                    </span>
-                  </button>
-              ))}
-            </div>
-          </section>
-        ))}
-        {!grouped.length ? (
-          <div className="border border-dashed px-5 py-12 text-center text-sm text-muted-foreground">
-            No built-in MCP server matches this filter.
+            <ServerCog className="size-3.5" />
+            Custom server
+          </Button>
+        </div>
+
+        {sourceMode === "external" ? (
+          <form
+            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const trimmed = registryUrl.trim();
+              if (trimmed) loadRegistry.mutate(trimmed);
+            }}
+          >
+            <InputGroup className="h-9 flex-1 rounded-md bg-background">
+              <InputGroupAddon><Globe className="size-3.5" /></InputGroupAddon>
+              <InputGroupInput
+                className="font-mono text-xs"
+                value={registryUrl}
+                onChange={(event) => setRegistryUrl(event.target.value)}
+                placeholder="https://mcp-registry.internal/v0.1/servers"
+              />
+            </InputGroup>
+            <Button
+              type="submit"
+              size="sm"
+              variant="create"
+              className="h-9 shrink-0"
+              disabled={loadRegistry.isPending || !registryUrl.trim()}
+            >
+              {loadRegistry.isPending ? <Spinner /> : <RefreshCw className="size-3.5" />}
+              {loadedExternal ? "Reload" : "Load Registry"}
+            </Button>
+          </form>
+        ) : null}
+
+        {sourceMode === "external" && loadRegistry.error ? (
+          <p role="alert" className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {loadRegistry.error.message}
+          </p>
+        ) : null}
+
+        {sourceMode === "external" && loadedExternal ? (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span className="truncate font-mono">{loadedExternal.url}</span>
+            <Badge variant="secondary" className="shrink-0 font-mono text-[10px] tabular-nums">
+              {loadedExternal.servers.length} loaded
+            </Badge>
           </div>
         ) : null}
       </div>
+
+      {/* Step 2: Search, Filter & Select from the Loaded Registry */}
+      {!registryLoaded ? (
+        <div className="rounded-lg border border-dashed px-6 py-12 text-center">
+          <Globe className="mx-auto size-6 text-muted-foreground" />
+          <p className="mt-3 text-sm font-medium text-foreground">
+            Load an MCP Registry v0.1 endpoint
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Enter a Registry URL above and click Load Registry to browse and search its server.json entries.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <InputGroup className="h-9 flex-1 rounded-md">
+              <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
+              <InputGroupInput
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={`Search ${activeEntries.length} servers in ${sourceMode === "builtin" ? "Built-in Registry" : "loaded Registry"}…`}
+              />
+            </InputGroup>
+            <div className="flex flex-wrap gap-1.5" aria-label="MCP categories">
+              {categories.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => selectCategory(item)}
+                  aria-pressed={item === category}
+                  className={cn(
+                    "flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
+                    item === category
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "bg-background hover:border-foreground/20 hover:bg-muted/70",
+                  )}
+                >
+                  {item}
+                  <span className={cn(
+                    "tabular-nums opacity-65",
+                    item === category ? "text-primary-foreground" : "text-muted-foreground",
+                  )}>
+                    {item === "All"
+                      ? activeEntries.length
+                      : activeEntries.filter((entry) => serverCategory(entry.server) === item).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {grouped.map(([group, items]) => (
+              <section key={group}>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group}</p>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{items.length}</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {items.map(({ server }) => (
+                    <button
+                      key={`${server.name}@${server.version}`}
+                      type="button"
+                      onClick={() => onSelect(server)}
+                      className={cn(
+                        "group relative flex min-h-32 items-start gap-4 overflow-hidden rounded-lg border bg-card p-4 text-left shadow-xs transition-[border-color,background-color,box-shadow,transform] duration-200",
+                        "hover:border-primary/30 hover:bg-accent/30",
+                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      )}
+                    >
+                      <span className="grid size-11 shrink-0 place-items-center rounded-md border bg-background shadow-xs transition-transform duration-200 group-hover:scale-[1.03]">
+                        <McpBrandIcon brand={serverBrand(server)} />
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col self-stretch">
+                        <strong className="truncate text-sm leading-5">{server.title ?? server.name}</strong>
+                        <span className="truncate font-mono text-[10px] text-muted-foreground">
+                          {server.name} · v{server.version}
+                        </span>
+                        <span className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{server.description}</span>
+                        <span className="mt-auto flex items-center justify-between gap-3 pt-2.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          <span>{transportLabel(server)}</span>
+                          <span className="flex items-center gap-1 text-foreground/70 transition-colors group-hover:text-link">
+                            Configure <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            {!grouped.length ? (
+              <div className="rounded-lg border border-dashed px-5 py-12 text-center text-sm text-muted-foreground">
+                No MCP Registry entry matches this filter.
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
-}
-
-function transportLabel(transport: McpServerTemplate["transport"]): string {
-  if (transport === "http") return "Streamable HTTP";
-  if (transport === "sse") return "SSE";
-  if (transport === "stdio") return "Reviewed stdio";
-  return "OpenAPI";
 }

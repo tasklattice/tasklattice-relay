@@ -43,6 +43,7 @@ export interface AgentPlatformRuntime {
     durableMemoryEnabled?: boolean,
     servingMode?: HarnessServingMode,
     instanceName?: string,
+    mcpGatewayEnabled?: boolean,
   ) => string;
   healthProbe: (dashboardPort: string) => string;
   healthProbeShell?: "/bin/bash";
@@ -57,7 +58,7 @@ const agentPlatformRuntimeRegistry = mapAgentPlatforms(({ id }) => ({
     inferenceBinaries: ["/usr/local/bin/node", "/opt/fabric/bin/python", "/opt/fabric/**", "/opt/fabric-source/**"],
     ...(id === "hermes" ? { endpointKind: "hermes-dashboard" as const } : id === "openclaw" ? { endpointKind: "openclaw-webui" as const } : {}),
     sandboxImage: () => getRunnerConfig().openshell.sandbox.images[id] ?? getAgentPlatformDefinition(id).sandboxImage,
-    bootstrapScript: (dashboardOrigin, dashboardPort, endpoint, model, memory, bridgeUrl, instanceId, bridgeEnabled, durableMemoryEnabled, servingMode, instanceName) => {
+    bootstrapScript: (dashboardOrigin, dashboardPort, endpoint, model, memory, bridgeUrl, instanceId, bridgeEnabled, durableMemoryEnabled, servingMode, instanceName, mcpGatewayEnabled) => {
       if (durableMemoryEnabled && (!bridgeEnabled || !bridgeUrl || !instanceId))
         throw new Error("Durable Memory requires an Instance-scoped Runtime Bridge.");
       const payload = Buffer.from(JSON.stringify({ platform: id, dashboardOrigin, dashboardPort, endpoint, model, memory,
@@ -66,6 +67,7 @@ const agentPlatformRuntimeRegistry = mapAgentPlatforms(({ id }) => ({
         ...(servingMode ? { servingMode } : {}),
         ...(instanceName ? { instanceName } : {}),
         durableMemoryEnabled: Boolean(durableMemoryEnabled),
+        mcpGatewayEnabled: Boolean(mcpGatewayEnabled),
       })).toString("base64");
       return `#!/usr/bin/env bash
 set -euo pipefail

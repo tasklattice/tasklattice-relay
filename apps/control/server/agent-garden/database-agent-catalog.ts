@@ -7,18 +7,20 @@ import {
   demoAgentDefinitions,
   demoAgentEndpoint,
   demoTestImageReference,
-  hermesMvpA2aAgentIds,
+  managedBuiltInA2aAgentIds,
 } from "./demo-agent-runtime";
 import { marketplaceMetadataFor } from "./marketplace-agent-metadata";
 
-export const agentCatalogSeedVersion = "2026-08-31.1";
+export const agentCatalogSeedVersion = "2026-12-01.3";
 const seededAt = "2026-08-23T00:00:00.000Z";
-const managedDemoAgentIds = new Set<string>(hermesMvpA2aAgentIds);
+const managedDemoAgentIds = new Set<string>(managedBuiltInA2aAgentIds);
 
 export const databaseAgentCatalog: AgentGardenEntry[] =
   demoAgentDefinitions.map((definition, index) => {
     const catalogKind =
       definition.catalogKind ?? "TALI_DEMO";
+    const isLiveAgent =
+      catalogKind === "TALI_GIT_AGENT" || catalogKind === "TALI_ENTERPRISE_AGENT";
     const managedDemo = managedDemoAgentIds.has(definition.id);
     return agentGardenEntrySchema.parse({
       id: definition.id,
@@ -29,9 +31,11 @@ export const databaseAgentCatalog: AgentGardenEntry[] =
       platformLabel: definition.platformLabel,
       category: definition.category,
       owner:
-        catalogKind === "EXAMPLE_BLUEPRINT"
-          ? "TaskLattice Relay Example Store"
-          : "TaskLattice Relay Demo",
+        isLiveAgent
+          ? "TaskLattice Relay"
+          : catalogKind === "EXAMPLE_BLUEPRINT"
+            ? "TaskLattice Relay Example Store"
+            : "TaskLattice Relay Demo",
       tags: definition.tags,
       status: "READY",
       usageMode: "CALLABLE",
@@ -59,7 +63,7 @@ export const databaseAgentCatalog: AgentGardenEntry[] =
         catalogKind,
         catalogOrder: String(index),
         catalogVersion: agentCatalogSeedVersion,
-        previewMode: "DETERMINISTIC",
+        previewMode: isLiveAgent ? "LIVE" : "DETERMINISTIC",
         framework: definition.framework ?? "A2A SDK",
         icon: definition.icon ?? "",
         language: definition.language ?? "TypeScript",
@@ -69,10 +73,12 @@ export const databaseAgentCatalog: AgentGardenEntry[] =
         marketplaceBrief: JSON.stringify(
           marketplaceMetadataFor(definition),
         ),
-        marketplaceVersion: "1.0.0-preview",
-        releaseStage: "Preview",
-        supportLevel: "TaskLattice Relay sample catalog",
-        license: "Sample blueprint",
+        marketplaceVersion: isLiveAgent ? "1.0.0" : "1.0.0-preview",
+        releaseStage: isLiveAgent ? "Live" : "Preview",
+        supportLevel: isLiveAgent
+          ? "TaskLattice Relay built-in A2A"
+          : "TaskLattice Relay sample catalog",
+        license: isLiveAgent ? "Apache-2.0" : "Sample blueprint",
         transport: "A2A 1.0 / JSON-RPC",
         ...(managedDemo
           ? {

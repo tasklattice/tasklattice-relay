@@ -24,8 +24,10 @@ import {
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { useAccessContext } from "@/components/auth/access-context-provider";
 import { PageHeader } from "@/components/layout/page-header";
+import { StatusBadge } from "@/components/shared/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -172,7 +174,7 @@ function MyAccountPage() {
     return (
       <div className="grid min-h-72 place-items-center text-sm text-muted-foreground">
         <Spinner />
-        <span className="sr-only">Loading My Account…</span>
+        <span className="sr-only">Loading Account…</span>
       </div>
     );
   }
@@ -183,7 +185,7 @@ function MyAccountPage() {
         role="alert"
         className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
       >
-        {profile.error?.message ?? "My Account is unavailable."}
+        {profile.error?.message ?? "Account is unavailable."}
       </div>
     );
   }
@@ -201,12 +203,9 @@ function MyAccountPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Account"
-        description="Manage your identity, access, security, and platform preferences."
-      />
+      <PageHeader title="Account" />
 
-      <section className="overflow-hidden rounded-lg border bg-background">
+      <Card variant="data" className="overflow-hidden">
         <Tabs
           value={section}
           onValueChange={(value) => {
@@ -218,63 +217,60 @@ function MyAccountPage() {
         >
           <TabsList
             variant="line"
-            className="w-full justify-start overflow-x-auto overflow-y-hidden px-2"
+            className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-3"
           >
-            <TabsTrigger value="general" className="h-11">
+            <TabsTrigger value="general" className="h-10">
               <CircleUserRound />
               General
             </TabsTrigger>
-            <TabsTrigger value="access" className="h-11">
+            <TabsTrigger value="access" className="h-10">
               <ShieldCheck />
               Access
             </TabsTrigger>
-            <TabsTrigger value="security" className="h-11">
+            <TabsTrigger value="security" className="h-10">
               <KeyRound />
               Security
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="general" className="mt-0">
-            <div className="divide-y">
-              <section className="flex min-h-28 flex-col gap-4 p-5 sm:flex-row sm:items-center">
+            <div className="divide-y divide-border/70">
+              <section className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center">
                 <AccountAvatar
                   identity={current}
                   motion="always"
-                  className="size-16 shadow-sm"
+                  className="size-12 shrink-0 shadow-xs"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate font-display text-xl font-medium">
+                    <h2 className="truncate font-sans text-base font-semibold text-foreground">
                       {current.displayName}
                     </h2>
                     <Badge variant="outline">
-                      {current.hasPassword ? "Password account" : "SSO account"}
+                      {current.hasPassword ? "Local account" : "SSO account"}
                     </Badge>
                   </div>
-                  <p className="mt-1 truncate text-sm text-muted-foreground">
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {current.email || current.username}
                   </p>
                 </div>
-                <dl className="grid grid-cols-[auto_auto] gap-x-8 gap-y-1 text-sm sm:text-right">
+                <dl className="grid grid-cols-[auto_auto] gap-x-6 gap-y-1 text-xs sm:text-right">
                   <dt className="text-muted-foreground">Username</dt>
-                  <dd className="font-medium">{current.username}</dd>
+                  <dd className="font-mono font-medium text-foreground">{current.username}</dd>
                   <dt className="text-muted-foreground">Projects</dt>
-                  <dd className="font-medium">{availableProjects.length}</dd>
+                  <dd className="font-medium tabular-nums text-foreground">{availableProjects.length}</dd>
                 </dl>
               </section>
 
               <form
-                className="divide-y"
+                className="divide-y divide-border/70"
                 onSubmit={(event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   if (dirty) preferences.mutate();
                 }}
               >
-                <PreferenceRow
-                  title="Theme"
-                  description="Choose how Relay appears on this device."
-                >
-                  <div className="grid max-w-xl gap-2 sm:grid-cols-3">
+                <PreferenceRow title="Theme">
+                  <div className="grid max-w-md gap-2 sm:grid-cols-3">
                     {(
                       [
                         ["system", Monitor, "System"],
@@ -287,35 +283,32 @@ function MyAccountPage() {
                         type="button"
                         aria-pressed={theme === value}
                         className={cn(
-                          "flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/35",
+                          "flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/35",
                           theme === value &&
                             "border-primary/40 bg-primary/[0.07] text-link",
                         )}
                         onClick={() => chooseTheme(value)}
                       >
-                        <Icon className="size-4" />
+                        <Icon className="size-3.5" />
                         <span>{label}</span>
                         {theme === value ? (
-                          <Check className="ml-auto size-4" />
+                          <Check className="ml-auto size-3.5" />
                         ) : null}
                       </button>
                     ))}
                   </div>
                 </PreferenceRow>
 
-                <PreferenceRow
-                  title="Language"
-                  description="Used for locale-aware dates and account messages."
-                >
-                  <div className="relative max-w-xl">
+                <PreferenceRow title="Language">
+                  <div className="relative max-w-md">
                     <Languages
-                      className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                      className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                       aria-hidden="true"
                     />
                     <select
                       id="account-language"
                       aria-label="Language"
-                      className="flex h-11 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+                      className="flex h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
                       value={language}
                       onChange={(event) =>
                         chooseLanguage(event.target.value as SupportedLanguage)
@@ -328,15 +321,12 @@ function MyAccountPage() {
                   </div>
                 </PreferenceRow>
 
-                <PreferenceRow
-                  title="Local time zone"
-                  description="Controls timestamps shown throughout Relay."
-                >
-                  <div className="max-w-xl space-y-2">
+                <PreferenceRow title="Time zone">
+                  <div className="max-w-md space-y-1.5">
                     <select
                       id="account-timezone"
-                      aria-label="Local time zone"
-                      className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+                      aria-label="Time zone"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
                       value={timezone}
                       onChange={(event) => chooseTimezone(event.target.value)}
                     >
@@ -346,17 +336,16 @@ function MyAccountPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <p className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
                       <Clock3 className="size-3.5" />
-                      {localTime} · {timezone.replaceAll("_", " ")}
+                      {localTime}
                     </p>
                   </div>
                 </PreferenceRow>
 
-                <div className="flex flex-wrap items-center gap-4 p-5 lg:pl-[18rem]">
+                <div className="flex flex-wrap items-center gap-3 px-5 py-4 lg:pl-[17rem]">
                   <Button
                     variant="edit"
-                    className="h-11"
                     type="submit"
                     disabled={preferences.isPending || !dirty}
                   >
@@ -364,16 +353,13 @@ function MyAccountPage() {
                     Save preferences
                   </Button>
                   {preferences.error ? (
-                    <p className="text-sm text-destructive" role="alert">
+                    <p className="text-xs text-destructive" role="alert">
                       {preferences.error.message}
                     </p>
                   ) : null}
                   {preferences.isSuccess && !dirty ? (
-                    <p
-                      className="text-sm text-emerald-700 dark:text-emerald-300"
-                      role="status"
-                    >
-                      Account preferences saved.
+                    <p className="text-xs text-success" role="status">
+                      Preferences saved.
                     </p>
                   ) : null}
                 </div>
@@ -398,14 +384,14 @@ function MyAccountPage() {
             <SecurityPanel profile={current} />
           </TabsContent>
         </Tabs>
-      </section>
+      </Card>
     </div>
   );
 }
 
 function SecurityPanel({ profile }: { profile: PersonalProfile }) {
   return (
-    <div className="divide-y">
+    <div className="divide-y divide-border/70">
       {profile.ssoIdentity ? (
         <SsoIdentityPanel
           identity={profile.ssoIdentity}
@@ -436,21 +422,15 @@ function SsoIdentityPanel({
   return (
     <section className="p-5">
       <div className="max-w-5xl">
-        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-4 text-muted-foreground" />
-              <h2 className="font-sans text-lg font-semibold">SSO identity</h2>
-            </div>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Read-only identity diagnostics from the most recently verified
-              SSO ID token. Tokens and secrets are never shown here.
-            </p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-4 text-muted-foreground" />
+            <h2 className="font-sans text-sm font-semibold">SSO identity</h2>
           </div>
           <Badge variant="outline">{identity.providerName}</Badge>
         </div>
 
-        <dl className="mt-5 grid overflow-hidden rounded-md border text-sm sm:grid-cols-2">
+        <dl className="mt-4 grid overflow-hidden rounded-md border text-sm sm:grid-cols-2">
           <SsoIdentityField label="Provider ID" value={identity.providerId} />
           <SsoIdentityField label="Subject" value={identity.subject} />
           <SsoIdentityField label="Issuer" value={identity.issuer} />
@@ -459,44 +439,37 @@ function SsoIdentityPanel({
             label="Scopes"
             value={identity.scopes.length ? identity.scopes.join(" ") : "Not reported"}
           />
-          <SsoIdentityField label="Identity synchronized" value={synchronizedAt} />
+          <SsoIdentityField label="Synchronized" value={synchronizedAt} />
         </dl>
 
         <div className="mt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold">Resolved groups</h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Values read from the <code>{identity.groupClaim}</code> claim.
-              </p>
-            </div>
-            <Badge variant="secondary">{identity.groups.length}</Badge>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">
+              Resolved groups (<code className="font-mono">{identity.groupClaim}</code>)
+            </h3>
+            <Badge variant="secondary" className="tabular-nums">{identity.groups.length}</Badge>
           </div>
 
           {identity.groupClaimError ? (
             <p
-              className="mt-3 border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive"
+              className="mt-2.5 border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-xs text-destructive"
               role="alert"
             >
               {identity.groupClaimError}
             </p>
           ) : identity.groups.length ? (
-            <ul className="mt-3 divide-y overflow-hidden rounded-md border">
+            <ul className="mt-2.5 divide-y divide-border/70 overflow-hidden rounded-md border">
               {identity.groups.map((group) => (
-                <li key={group} className="px-3 py-2.5">
-                  <code className="break-all text-xs text-foreground">{group}</code>
+                <li key={group} className="px-3 py-2">
+                  <code className="break-all font-mono text-xs text-foreground">{group}</code>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="mt-3 border border-dashed px-4 py-5 text-center text-xs text-muted-foreground">
-              No groups were present in this claim.
+            <p className="mt-2.5 rounded-md border border-dashed px-4 py-4 text-center text-xs text-muted-foreground">
+              No groups present in claim.
             </p>
           )}
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            Sign out and sign in again after changing Identity Provider groups
-            to refresh these values and their mapped roles.
-          </p>
         </div>
       </div>
     </section>
@@ -514,33 +487,25 @@ function SsoIdentityField({ label, value }: { label: string; value: string }) {
 
 function PreferenceRow({
   children,
-  description,
   title,
 }: {
   children: ReactNode;
-  description: string;
   title: string;
 }) {
   return (
-    <div className="grid gap-4 p-5 lg:grid-cols-[15rem_minmax(0,36rem)] lg:gap-8">
-      <div>
-        <h3 className="font-sans text-sm font-semibold">{title}</h3>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          {description}
-        </p>
-      </div>
+    <div className="grid items-center gap-3 px-5 py-4 lg:grid-cols-[14rem_minmax(0,32rem)] lg:gap-8">
+      <h3 className="font-sans text-sm font-medium text-foreground">{title}</h3>
       <div>{children}</div>
     </div>
   );
 }
 
 const projectRoleDescriptions = {
-  admin:
-    "Manage members, policies, models, routing, and Project configuration.",
-  auditor: "Review Project behavior, risk, traces, and compliance evidence.",
-  developer: "Build and operate Agent Instances and their assigned resources.",
-  user: "Use assigned Agents and participate in personal sessions.",
-  reviewer: "Review and decide governed change requests independently.",
+  admin: "Manage members, policies, models, routing, and Project settings.",
+  auditor: "Review Project traces, audit logs, and compliance evidence.",
+  developer: "Build and operate Agent Instances and assigned resources.",
+  user: "Use assigned Agents in personal sessions.",
+  reviewer: "Review and decide governed change requests.",
 } as const;
 
 function AccessPanel({
@@ -551,6 +516,7 @@ function AccessPanel({
   project: Project;
 }) {
   const { options: accessOptions, select: selectAccess } = useAccessContext();
+  const [showAllPermissions, setShowAllPermissions] = useState(false);
   const roleSwitch = useMutation({
     mutationFn: async (role: Project["assignedRoles"][number]) => {
       const option = accessOptions.find((candidate) =>
@@ -569,6 +535,10 @@ function AccessPanel({
   const permissionGroups = groupProjectCapabilities(
     project.effectiveCapabilities,
   );
+  const totalCapabilities = permissionGroups.reduce(
+    (total, group) => total + group.items.length,
+    0,
+  );
   const departmentRole = project.department.role === "administrator"
     ? "Department Administrator"
     : project.department.role === "member"
@@ -576,46 +546,38 @@ function AccessPanel({
       : "No Department membership";
 
   return (
-    <div id="access-permissions" className="divide-y">
-      <section className="p-5">
-        <div className="mb-5">
-          <h2 className="font-sans text-lg font-semibold">Account access</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Organizational and business access for the selected Project.
-          </p>
-        </div>
+    <div id="access-permissions" className="divide-y divide-border/70">
+      <section className="px-5 py-4">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:max-w-3xl">
           <div className="min-w-0">
             <dt className="text-xs text-muted-foreground">Department</dt>
-            <dd className="mt-1 min-w-0">
-              <span className="block truncate font-medium">
+            <dd className="mt-1 flex items-center gap-2 min-w-0">
+              <span className="truncate font-medium text-foreground">
                 {project.department.name}
               </span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
+              <Badge variant="outline" className="shrink-0 font-normal">
                 {departmentRole}
-              </span>
+              </Badge>
             </dd>
           </div>
           <div className="min-w-0">
             <dt className="text-xs text-muted-foreground">Current Project</dt>
-            <dd className="mt-1 truncate font-medium">{project.name}</dd>
+            <dd className="mt-1 truncate font-medium text-foreground">{project.name}</dd>
           </div>
         </dl>
       </section>
 
       <section className="p-5">
         <div className="max-w-5xl">
-          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-sans text-lg font-semibold">Assigned Project roles</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                One role is active at a time. Switch directly to any role
-                assigned to this Account.
-              </p>
-            </div>
-            <Badge variant="secondary">{project.assignedRoles.length}</Badge>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-sans text-sm font-semibold text-foreground">
+              Assigned Project roles
+            </h2>
+            <Badge variant="secondary" className="tabular-nums">
+              {project.assignedRoles.length}
+            </Badge>
           </div>
-          <div className="mt-3 divide-y rounded-md border">
+          <div className="mt-3 divide-y divide-border/70 overflow-hidden rounded-md border">
             {project.assignedRoles.map((role) => {
               const current = role === project.activeRole;
               const switching =
@@ -623,24 +585,21 @@ function AccessPanel({
               return (
                 <div
                   key={role}
-                  className="flex min-h-16 items-center gap-3 px-3 py-2.5"
+                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/25"
                 >
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      current ? "bg-emerald-500" : "bg-muted-foreground/30",
-                    )}
-                  />
+                  <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/35 text-muted-foreground">
+                    <ShieldCheck className="size-4" />
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <strong className="block text-sm">
+                    <strong className="block text-sm font-medium text-foreground">
                       {projectRoleLabels[role]}
                     </strong>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                    <span className="block truncate text-xs text-muted-foreground">
                       {projectRoleDescriptions[role]}
                     </span>
                   </span>
                   {current ? (
-                    <Badge variant="outline">Current</Badge>
+                    <StatusBadge label="Active" tone="success" />
                   ) : (
                     <Button
                       size="sm"
@@ -657,7 +616,7 @@ function AccessPanel({
             })}
           </div>
           {roleSwitch.error ? (
-            <p className="mt-3 text-sm text-destructive" role="alert">
+            <p className="mt-3 text-xs text-destructive" role="alert">
               {roleSwitch.error.message}
             </p>
           ) : null}
@@ -666,36 +625,61 @@ function AccessPanel({
 
       <section className="p-5">
         <div className="max-w-6xl">
-          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-sans text-lg font-semibold">Effective permissions</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                All Project permissions, grouped by domain. Status reflects the
-                active Project role.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-sans text-sm font-semibold text-foreground">
+                Effective permissions
+              </h2>
+              <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
+                {project.effectiveCapabilities.length}/{totalCapabilities}
+              </Badge>
             </div>
-            <Badge variant="secondary" className="whitespace-nowrap">
-              {project.effectiveCapabilities.length} of{" "}
-              {permissionGroups.reduce(
-                (total, group) => total + group.items.length,
-                0,
-              )}{" "}
-              enabled
-            </Badge>
+            <div className="flex items-center gap-3">
+              {showAllPermissions ? <ProjectPermissionLegend /> : null}
+              <div className="inline-flex rounded-md border bg-muted/30 p-0.5 text-xs">
+                <button
+                  type="button"
+                  aria-pressed={!showAllPermissions}
+                  onClick={() => setShowAllPermissions(false)}
+                  className={cn(
+                    "rounded-sm px-2.5 py-1 font-medium transition-colors",
+                    !showAllPermissions
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Granted only
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showAllPermissions}
+                  onClick={() => setShowAllPermissions(true)}
+                  className={cn(
+                    "rounded-sm px-2.5 py-1 font-medium transition-colors",
+                    showAllPermissions
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  All
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="mt-3">
-            <ProjectPermissionLegend />
-          </div>
-          <div className="mt-4 space-y-2">
-            {permissionGroups.map((group, index) => (
-              <ProjectPermissionGroup
-                key={group.id}
-                defaultOpen={index === 0}
-                description={group.description}
-                items={group.items}
-                title={group.title}
-              />
-            ))}
+          <div className="mt-3 space-y-2">
+            {permissionGroups
+              .filter((group) =>
+                showAllPermissions || group.items.some((item) => item.enabled),
+              )
+              .map((group, index) => (
+                <ProjectPermissionGroup
+                  key={group.id}
+                  defaultOpen={index === 0}
+                  items={group.items}
+                  showAll={showAllPermissions}
+                  title={group.title}
+                />
+              ))}
           </div>
         </div>
       </section>
@@ -748,11 +732,10 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
         <div className="max-w-3xl">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 text-muted-foreground" />
-            <h2 className="font-sans text-lg font-semibold">SSO-managed sign-in</h2>
+            <h2 className="font-sans text-sm font-semibold">SSO-managed sign-in</h2>
           </div>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Password, MFA, and sign-in policy are managed by your identity
-            provider.
+          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+            Password, MFA, and sign-in policy are managed by your identity provider.
           </p>
         </div>
       </section>
@@ -771,18 +754,21 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
   return (
     <section className="p-5">
       <div className="max-w-4xl">
-        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <KeyRound className="size-4 text-muted-foreground" />
-              <h2 className="font-sans text-lg font-semibold">Local password</h2>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/35 text-muted-foreground">
+              <KeyRound className="size-4" />
+            </span>
+            <div>
+              <h2 className="font-sans text-sm font-semibold text-foreground">
+                Local password
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Update the password for local sign-in.
+              </p>
             </div>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Change the password used to sign in to this local account.
-            </p>
           </div>
           <Button
-            className="h-11"
             type="button"
             variant="outline"
             onClick={() => {
@@ -795,25 +781,18 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
           </Button>
         </div>
         {reset.isSuccess ? (
-          <p
-            className="mt-4 text-sm text-emerald-700 dark:text-emerald-300"
-            role="status"
-          >
-            Password reset. Use the new password the next time you sign in.
+          <p className="mt-3 text-xs text-success" role="status">
+            Password updated. Use the new password on your next sign-in.
           </p>
         ) : null}
       </div>
 
       <Sheet open={open} onOpenChange={setSheetOpen}>
-        <SheetContent
-          side="right"
-          className="w-full gap-0 sm:max-w-md [&>button]:size-11"
-        >
-          <SheetHeader className="shrink-0 gap-1.5 border-b px-5 py-5 pr-14 sm:px-6">
-            <SheetTitle className="text-xl">Reset password</SheetTitle>
-            <SheetDescription className="leading-5">
-              Enter your current password, then choose a new password with at
-              least 12 characters.
+        <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
+          <SheetHeader className="shrink-0 gap-1 border-b px-5 py-4 pr-12 sm:px-6">
+            <SheetTitle className="text-base">Reset password</SheetTitle>
+            <SheetDescription className="text-xs leading-5">
+              Choose a new password with at least 12 characters.
             </SheetDescription>
           </SheetHeader>
           <form
@@ -823,13 +802,13 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
               if (valid) reset.mutate();
             }}
           >
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-6">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="current-password">
                     Current password
                   </FieldLabel>
-                  <InputGroup className="h-11 rounded-md">
+                  <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
                       id="current-password"
                       autoComplete="current-password"
@@ -864,7 +843,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                   data-invalid={Boolean(newPassword) && (!longEnough || !changed)}
                 >
                   <FieldLabel htmlFor="new-password">New password</FieldLabel>
-                  <InputGroup className="h-11 rounded-md">
+                  <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
                       id="new-password"
                       autoComplete="new-password"
@@ -897,13 +876,12 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                   </InputGroup>
                   <FieldDescription
                     id="new-password-requirements"
-                    className="space-y-1.5 text-xs"
+                    className="space-y-1 text-xs"
                   >
-                    <span className="block">Password requirements:</span>
                     <span
                       className={cn(
                         "flex items-center gap-1.5",
-                        longEnough && "text-emerald-700 dark:text-emerald-300",
+                        longEnough && "text-success",
                       )}
                     >
                       {longEnough ? (
@@ -916,9 +894,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                     <span
                       className={cn(
                         "flex items-center gap-1.5",
-                        newPassword && changed
-                          ? "text-emerald-700 dark:text-emerald-300"
-                          : undefined,
+                        newPassword && changed ? "text-success" : undefined,
                       )}
                     >
                       {newPassword && changed ? (
@@ -935,7 +911,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                   <FieldLabel htmlFor="confirm-password">
                     Confirm new password
                   </FieldLabel>
-                  <InputGroup className="h-11 rounded-md">
+                  <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
                       id="confirm-password"
                       autoComplete="new-password"
@@ -972,13 +948,13 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
               </FieldGroup>
               {reset.error ? (
                 <FieldError
-                  className="mt-5 border-l-2 border-destructive bg-destructive/5 px-3 py-2"
+                  className="mt-4 border-l-2 border-destructive bg-destructive/5 px-3 py-2"
                 >
                   {reset.error.message}
                 </FieldError>
               ) : null}
             </div>
-            <SheetFooter className="shrink-0 flex-col-reverse items-stretch gap-2 border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6 [&_[data-slot=button]]:h-11">
+            <SheetFooter className="shrink-0 flex-col-reverse items-stretch gap-2 border-t px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:px-6">
               <Button
                 type="button"
                 variant="outline"

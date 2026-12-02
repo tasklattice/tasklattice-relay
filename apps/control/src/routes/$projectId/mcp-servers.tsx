@@ -1,18 +1,23 @@
 import { ListToolbar } from "@/components/layout/list-toolbar";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { z } from "zod";
 import {
+  K8S_DNS_LABEL_MAX_LENGTH,
   createMcpServerDefinitionSchema,
+  normalizeK8sResourceName,
   type CreateMcpServerDefinitionInput,
+  type McpRegistryServer,
   type McpServerDefinition,
-  type McpServerTemplate,
 } from "@tali/contracts";
 import {
   Activity,
   Braces,
+  Check,
   ChevronRight,
   CircleGauge,
+  Copy,
   LockKeyhole,
   Pencil,
   Plus,
@@ -26,6 +31,7 @@ import { McpBrandIcon, resolveMcpServerBrand } from "@/components/mcp/mcp-brand-
 import { McpToolList } from "@/components/mcp/mcp-tool-list";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
+import { formatEnumStatusLabel } from "@/components/shared/catalog-primitives";
 import { StatusDot } from "@/components/shared/status-dot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,10 +39,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
-export const Route = createFileRoute("/$projectId/mcp-servers")({ component: McpServers });
+export const Route = createFileRoute("/$projectId/mcp-servers")({
+  validateSearch: z.object({
+    register: z.boolean().optional(),
+    category: z.string().optional(),
+  }),
+  component: McpServers,
+});
 
 const emptyDraft: CreateMcpServerDefinitionInput = {
   name: "",
@@ -71,47 +84,91 @@ function editableServer(server: McpServerDefinition): CreateMcpServerDefinitionI
   return input;
 }
 
-function draftFromTemplate(template: McpServerTemplate): CreateMcpServerDefinitionInput {
-  return {
+function draftFromRegistryServer(entry: McpRegistryServer): CreateMcpServerDefinitionInput {
+  const relayMeta = (entry._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"] as
+    | { category?: string; defaultAuthType?: CreateMcpServerDefinitionInput["authType"]; alias?: string }
+    | undefined;
+  const remote = entry.remotes?.[0];
+  const pkg = entry.packages?.[0];
+  const aliasSource = entry.name.split("/").pop() ?? entry.name;
+  const alias = (relayMeta?.alias ?? aliasSource).replace(/[^a-zA-Z0-9_]/g, "_");
+  const base: CreateMcpServerDefinitionInput = {
     ...emptyDraft,
-    templateId: template.id,
-    name: template.name,
-    alias: template.id.replace(/[^a-zA-Z0-9_]/g, "_"),
-    description: template.description,
-    category: template.category,
-    sourceUrl: template.sourceUrl,
-    transport: template.transport,
-    ...(template.endpointPlaceholder ? { endpoint: template.endpointPlaceholder } : {}),
-    ...(template.command ? { command: template.command } : {}),
-    args: template.args,
-    authType: template.defaultAuthType,
-    ...(template.defaultAuthType === "oauth2"
-      ? {
-          oauth: {
-            flow: "authorization_code" as const,
-          },
-        }
-      : {}),
+    templateId: entry.name,
+    name: normalizeK8sResourceName(entry.title?.trim() || entry.name),
+    alias,
+    description: entry.description,
+    category: relayMeta?.category?.trim() || "Registry",
+    sourceUrl: entry.repository?.url ?? entry.websiteUrl,
   };
+
+  if (remote) {
+    const requiresAuth = (remote.headers ?? []).some(
+      (header) => header.isSecret || header.name.toLowerCase() === "authorization",
+    );
+    const authType = relayMeta?.defaultAuthType ?? (requiresAuth ? "bearer_token" : "none");
+    return {
+      ...base,
+      transport: remote.type === "sse" ? "sse" : "http",
+      endpoint: remote.url,
+      authType,
+      ...(authType === "oauth2" ? { oauth: { flow: "authorization_code" as const } } : {}),
+    };
+  }
+
+  if (pkg && pkg.transport.type === "stdio") {
+    const explicitArgs = (pkg.packageArguments ?? []).flatMap((arg) =>
+      arg.type === "named" && arg.name
+        ? (arg.value !== undefined ? [arg.name, arg.value] : [arg.name])
+        : (arg.value !== undefined ? [arg.value] : []),
+    );
+    const command = pkg.runtimeHint || (pkg.registryType === "npm" ? "npx" : "uvx");
+    const args = explicitArgs.length > 0
+      ? explicitArgs
+      : command === "npx"
+        ? ["-y", pkg.identifier]
+        : [pkg.identifier];
+    return {
+      ...base,
+      transport: "stdio",
+      command,
+      args,
+      authType: relayMeta?.defaultAuthType ?? "none",
+    };
+  }
+
+  return base;
 }
 
 function McpServers() {
+  const projectId = useCurrentProjectId();
+  const searchParams = Route.useSearch();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const scope = useProjectQueryScope();
   const catalog = useQuery({ queryKey: scope.key("resource-catalog"), queryFn: api.getResourceCatalog });
   const items = catalog.data?.mcpServers ?? [];
   const [search, setSearch] = useState("");
   const visible = items.filter((item) => `${item.name} ${item.category} ${item.endpoint ?? item.command ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const templates = catalog.data?.mcpServerTemplates ?? [];
+  const registryServers = catalog.data?.mcpRegistryServers ?? [];
+  const [copiedRegistryUrl, setCopiedRegistryUrl] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [catalogOpen, setCatalogOpen] = useState(false);
+  const catalogOpen = Boolean(searchParams.register);
+  const setCatalogOpen = (open: boolean) => {
+    void navigate({
+      to: "/$projectId/mcp-servers",
+      params: { projectId },
+      search: open ? { register: true } : {},
+    });
+  };
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CreateMcpServerDefinitionInput>(emptyDraft);
-  const stdioAllowed = templates.some((template) =>
-    template.id === draft.templateId && template.transport === "stdio");
+  const stdioAllowed = registryServers.some(({ server }) =>
+    server.name === draft.templateId
+    && (server.packages ?? []).some((pkg) => pkg.transport.type === "stdio"));
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const selected = items.find((item) => item.id === selectedId);
@@ -150,13 +207,13 @@ function McpServers() {
     },
   });
 
-  const openForm = (item?: McpServerDefinition, template?: McpServerTemplate) => {
+  const openForm = (item?: McpServerDefinition, registryEntry?: McpRegistryServer) => {
     saveServer.reset();
     setDetailOpen(false);
     setCatalogOpen(false);
     setFormOpen(true);
     setEditingId(item?.id ?? null);
-    setDraft(item ? editableServer(item) : template ? draftFromTemplate(template) : emptyDraft);
+    setDraft(item ? editableServer(item) : registryEntry ? draftFromRegistryServer(registryEntry) : emptyDraft);
     setFormError("");
     setNotice("");
   };
@@ -191,7 +248,24 @@ function McpServers() {
     <div className="space-y-6">
       <PageHeader
         title="MCP Servers"
-        actions={<Button className="h-11" onClick={() => setCatalogOpen(true)}><Plus /> Register MCP</Button>}
+        actions={(
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const registryUrl = `${window.location.origin}/api/v1/projects/${encodeURIComponent(projectId)}/mcp-registry/v0.1/servers`;
+                void navigator.clipboard?.writeText(registryUrl);
+                setCopiedRegistryUrl(true);
+                window.setTimeout(() => setCopiedRegistryUrl(false), 1800);
+              }}
+            >
+              {copiedRegistryUrl ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+              {copiedRegistryUrl ? "Registry URL copied" : "Registry v0.1 URL"}
+            </Button>
+            <Button onClick={() => setCatalogOpen(true)}><Plus /> Register MCP</Button>
+          </div>
+        )}
       />
       {catalog.isPending ? <p className="border p-4 text-sm text-muted-foreground">Loading MCP servers…</p> : null}
       {catalog.error ? <div role="alert" className="flex items-center justify-between gap-4 border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"><span>{catalog.error.message}</span><Button variant="outline" onClick={() => void catalog.refetch()}>Retry</Button></div> : null}
@@ -220,19 +294,19 @@ function McpServers() {
               <span className="flex min-w-0 items-center gap-3">
                 <span className="grid size-11 shrink-0 place-items-center rounded-md border border-border bg-card shadow-xs">
                   <McpBrandIcon
-                    brand={resolveMcpServerBrand(item, templates)}
+                    brand={resolveMcpServerBrand(item, registryServers)}
                     className="size-6"
                     logoUrl={item.logoUrl}
                   />
                 </span>
                 <span className="min-w-0">
-                  <strong className="block">{item.name}</strong>
+                  <span className="block text-sm font-medium text-foreground">{item.name}</span>
                   <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">{item.endpoint ?? `${item.command} ${item.args.join(" ")}`}</span>
                 </span>
               </span>
-              <span className="text-xs"><span className="block text-muted-foreground lg:sr-only">Category</span><strong className="mt-1 block">{item.category}</strong></span>
-              <span className="text-xs"><span className="block text-muted-foreground lg:sr-only">Tools</span><strong className="mt-1 block">{item.tools.length}</strong></span>
-              <StatusDot label={item.status} tone={item.status === "HEALTHY" ? "success" : item.status === "UNAVAILABLE" ? "danger" : "neutral"} />
+              <span className="text-xs"><span className="block text-muted-foreground lg:sr-only">Category</span><span className="mt-1 block font-medium text-foreground">{item.category}</span></span>
+              <span className="text-xs"><span className="block text-muted-foreground lg:sr-only">Tools</span><span className="mt-1 block font-medium tabular-nums text-foreground">{item.tools.length}</span></span>
+              <StatusDot label={formatEnumStatusLabel(item.status)} tone={item.status === "HEALTHY" ? "success" : item.status === "UNAVAILABLE" ? "danger" : "neutral"} />
             </button>
           )) : (
             <div className="px-6 py-16 text-center">
@@ -248,13 +322,25 @@ function McpServers() {
       <EntitySheet
         open={catalogOpen}
         onOpenChange={setCatalogOpen}
-        eyebrow="MCP Catalog"
-        title="Add MCP Server"
-        description="Start from a reviewed integration or define a custom LiteLLM MCP Server."
+        title="Register MCP"
         width="xl"
         footer={<Button variant="outline" onClick={() => setCatalogOpen(false)}>Cancel</Button>}
       >
-        <McpTemplateCatalog templates={templates} onCustom={() => openForm()} onSelect={(template) => openForm(undefined, template)} />
+        <McpTemplateCatalog
+          category={searchParams.category}
+          onCategoryChange={(next) => void navigate({
+            to: "/$projectId/mcp-servers",
+            params: { projectId },
+            search: {
+              register: true,
+              ...(next !== "All" ? { category: next } : {}),
+            },
+            replace: true,
+          })}
+          servers={registryServers}
+          onCustom={() => openForm()}
+          onSelect={(entry) => openForm(undefined, entry)}
+        />
       </EntitySheet>
 
       <EntitySheet
@@ -305,7 +391,7 @@ function McpServers() {
             </section>
             {selected.lastDiscoveryError ? (
               <p role="alert" className="border-l-2 border-amber-500 bg-amber-500/5 p-3 text-sm leading-5">
-                <strong className="block text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Latest reconciliation failed</strong>
+                <strong className="block text-xs font-semibold text-warning">Latest reconciliation failed</strong>
                 <span className="mt-1 block text-muted-foreground">{selected.lastDiscoveryError}</span>
               </p>
             ) : null}
@@ -361,7 +447,7 @@ function McpServers() {
         <form id="mcp-server-form" className="space-y-7" onSubmit={(event) => { event.preventDefault(); save(); }}>
           <FormSection icon={ServerCog} title="Identity" description="How administrators and Agents recognize this integration.">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Display name" id="mcp-name" required><Input id="mcp-name" className="h-11" required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="GitHub" autoFocus /></Field>
+              <Field label="Name" id="mcp-name" required><Input id="mcp-name" className="h-11 font-mono" maxLength={K8S_DNS_LABEL_MAX_LENGTH} required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="github-mcp" autoFocus /></Field>
               <Field label="Tool prefix / alias" id="mcp-alias" required><Input id="mcp-alias" className="h-11 font-mono" required value={draft.alias} onChange={(event) => setDraft({ ...draft, alias: event.target.value.replace(/[^a-zA-Z0-9_]/g, "_") })} placeholder="github" /></Field>
             </div>
             <Field label="Description" id="mcp-description" required><Textarea id="mcp-description" required value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>

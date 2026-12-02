@@ -350,7 +350,7 @@ export const testModules = [
     sourcePatterns: [
       "apps/control/server/agent-ui/**",
       "apps/control/server/middleware/browser-origin-guard.ts",
-      "apps/control/server/routes/*/*/ui/**",
+      "apps/control/server/routes/*/instances/*/ui/**",
       "apps/control/server/routes/_agent-ui/**",
       "apps/control/server/routes/api/v1/projects/*/instances/*/web-ui-sessions.*",
       "scripts/testing/live-agent-ui-path.mjs",
@@ -415,6 +415,7 @@ export const testModules = [
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
       "infra/docker/agents/Dockerfile.*",
+      "infra/docker/agents/scripts/**",
       "scripts/build-nemoclaw-sandbox.sh",
       "scripts/codex-app-server-bridge.py",
       "scripts/fabric-runtime.py",

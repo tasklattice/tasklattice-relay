@@ -12,7 +12,7 @@ export default defineHandler(async (event) => {
     return unauthorizedResponse(error);
   }
   try {
-    await requireProjectRole(event.req, ["admin", "developer"]);
+    await requireProjectRole(event.req, ["admin"]);
     const body = importSkillsFromRegistrySchema.parse(await event.req.json());
     const service = await getResourceCatalogService(event.req);
     const result = await service.importSkillsFromRegistry(body, {

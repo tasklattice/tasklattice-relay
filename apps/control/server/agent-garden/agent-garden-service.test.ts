@@ -23,7 +23,7 @@ it.each([false, true])("creates built-in Demos with deployment settings (old cat
     namespace: "tp-abcdefghijklm", status: "ready",
   } });
   const store = new AgentGardenStore(projectStore.projectId, projectStore.database());
-  const id = "a2a-github-daily-triage";
+  const id = "a2a-git-activity-digest";
   if (existing) {
     const old = databaseAgentCatalog.find(a => a.id === id)!;
     await store.saveAgent({ ...old, configuration: { ...old.configuration,
@@ -202,16 +202,25 @@ describe("AgentGardenService", () => {
     });
     expect(claude).toMatchObject({
       id: "claude-coding-agent",
+      name: "Claude Code",
       source: "BUILT_IN",
       status: "READY",
       usageCapabilities: { acceptsDelegation: false },
     });
     expect(
+      snapshot.agents
+        .filter((agent) => agent.usageCapabilities.interactive)
+        .map((agent) => agent.name),
+    ).toEqual(["Hermes", "OpenClaw", "Codex", "Claude Code"]);
+    expect(
       snapshot.agents.some((agent) => agent.id === "claude-code"),
     ).toBe(false);
     expect(
+      snapshot.agents.some((agent) => agent.id === "langgraph-support-escalation-router"),
+    ).toBe(false);
+    expect(
       snapshot.agents.filter((agent) => agent.integrationType === "a2a"),
-    ).toHaveLength(16);
+    ).toHaveLength(13);
     expect(
       snapshot.agents.some(
         (agent) => agent.id === "hermes-incident-investigator",
@@ -221,19 +230,19 @@ describe("AgentGardenService", () => {
       snapshot.agents.filter(
         (agent) => agent.configuration.catalogKind === "EXAMPLE_BLUEPRINT",
       ),
-    ).toHaveLength(12);
+    ).toHaveLength(0);
     await expect(
-      service.store.getAgent("adk-customer-service"),
+      service.store.getAgent("a2a-git-activity-digest"),
     ).resolves.toMatchObject({
-      name: "Customer Service",
+      name: "Git Activity Digest",
       source: "BUILT_IN",
-      platformLabel: "ADK",
+      platformLabel: "A2A Standard",
     });
 
     await service.snapshot();
-    await expect(service.store.listAgents()).resolves.toHaveLength(16);
+    await expect(service.store.listAgents()).resolves.toHaveLength(13);
     await expect(
-      service.store.ownerUserId("adk-customer-service"),
+      service.store.ownerUserId("a2a-git-activity-digest"),
     ).resolves.toBeUndefined();
   });
 
@@ -289,7 +298,7 @@ describe("AgentGardenService", () => {
 
     await service.snapshot();
     const managedCatalogAgent = await service.store.getAgent(
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
     );
     if (!managedCatalogAgent) throw new Error("Managed catalog Agent was not seeded.");
     const externalConfiguration = { ...managedCatalogAgent.configuration };
@@ -299,19 +308,19 @@ describe("AgentGardenService", () => {
       configuration: externalConfiguration,
     });
     const previousExternal = await service.instantiate(
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
       "local-admin",
     );
     expect(previousExternal.runtime).toBe("external");
     await service.store.saveAgent(managedCatalogAgent);
 
     const instance = await service.instantiate(
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
       "local-admin",
     );
     expect(instance.id).toBe(previousExternal.id);
     expect(instance).toMatchObject({
-      agentId: "a2a-github-daily-triage",
+      agentId: "a2a-git-activity-digest",
       runtime: "kubernetes",
       status: "READY",
       runtimeNamespace: "tp-abcdefghijklm",
@@ -320,9 +329,9 @@ describe("AgentGardenService", () => {
       imageDigest: expect.stringContaining("demo-test@sha256:"),
     });
     expect(runtime.onboard).toHaveBeenCalledWith(expect.objectContaining({
-      agentId: "a2a-github-daily-triage",
+      agentId: "a2a-git-activity-digest",
       image: "ghcr.io/tasklattice/demo-test:dev",
-      args: ["a2a", "a2a-github-daily-triage"],
+      args: ["a2a", "a2a-git-activity-digest"],
     }));
     expect(discovery.discover).toHaveBeenCalledTimes(2);
     await expect(
@@ -339,20 +348,20 @@ describe("AgentGardenService", () => {
 
     const snapshot = await service.snapshot();
     expect(
-      snapshot.agents.filter((agent) => agent.id === "a2a-github-daily-triage"),
+      snapshot.agents.filter((agent) => agent.id === "a2a-git-activity-digest"),
     ).toHaveLength(1);
     await expect(service.removeInstance(instance.id)).resolves.toBe(true);
     expect(runtime.remove).toHaveBeenCalledWith(expect.objectContaining({
-      agentId: "a2a-github-daily-triage",
+      agentId: "a2a-git-activity-digest",
       instanceId: instance.id,
       namespace: "tp-abcdefghijklm",
     }));
-    await expect(service.remove("a2a-github-daily-triage")).rejects.toThrow(
+    await expect(service.remove("a2a-git-activity-digest")).rejects.toThrow(
       "managed by TaskLattice Relay",
     );
   });
 
-  it("instantiates a database-seeded example blueprint", async () => {
+  it("keeps the 13 real built-in A2A services seeded with live execution metadata", async () => {
     const projectStore = createTestStore();
     await projectStore.save(coordinator(), "local-admin");
     const service = new AgentGardenService(
@@ -360,21 +369,24 @@ describe("AgentGardenService", () => {
       projectStore,
     );
 
-    const instance = await service.instantiate(
-      "adk-customer-service",
-      "local-admin",
-    );
-
-    expect(instance).toMatchObject({
-      agentId: "adk-customer-service",
-      runtime: "external",
-      status: "READY",
+    const snapshot = await service.snapshot();
+    expect(snapshot.agents).toHaveLength(17);
+    await expect(
+      service.store.getAgent("a2a-release-notes-composer"),
+    ).resolves.toMatchObject({
+      name: "Release Notes Composer",
+      configuration: {
+        catalogKind: "TALI_GIT_AGENT",
+        previewMode: "LIVE",
+      },
     });
     await expect(
-      service.store.getAgent("adk-customer-service"),
+      service.store.getAgent("a2a-financial-compliance-screener"),
     ).resolves.toMatchObject({
+      name: "Financial Risk & Compliance Screener",
       configuration: {
-        catalogKind: "EXAMPLE_BLUEPRINT",
+        catalogKind: "TALI_ENTERPRISE_AGENT",
+        previewMode: "LIVE",
       },
     });
   });

@@ -11,6 +11,7 @@ import {
   hindsightCodingSkillId,
   isAgentPlatformId,
   type AccessPolicy,
+  type AgentBudgetConfiguration,
   type AgentPlatformId,
   type CreateInstanceInput,
   type HarnessServingMode,
@@ -23,6 +24,9 @@ import {
   Check,
   CircleAlert,
   CircleHelp,
+  FileCode2,
+  KeyRound,
+  Route,
   ShieldCheck,
   Waypoints,
 } from "lucide-react";
@@ -49,9 +53,33 @@ import {
   instanceMemoryInput,
 } from "@/components/agents/durable-memory-selection";
 import {
+  BLANK_PERSONA_ID,
   getSpecialization,
   type SpecializationId,
 } from "@/components/agents/specializations";
+import {
+  AgentBudgetFields,
+  DEFAULT_AGENT_BUDGET,
+  formatBudgetSummary,
+  validateAgentBudgetDraft,
+} from "@/components/agents/agent-budget-step";
+import {
+  serializeAgentManifestYaml,
+  type AgentManifestDraft,
+  type AgentManifestLookup,
+} from "@/components/agents/agent-manifest-yaml";
+import {
+  AgentReviewPanel,
+  AgentYamlImportSheet,
+} from "@/components/agents/agent-review-panel";
+import {
+  buildAgentName,
+  generateAgentNameSuffix,
+} from "@/components/agents/agent-name-generator";
+import {
+  evaluateAllHarnessCompatibility,
+  resolveCompatibleHarness,
+} from "@/components/agents/persona-harness-compatibility";
 import { StatusBanner } from "@/components/shared/status";
 import { CreationFlow } from "@/components/shared/creation-flow";
 import { EntitySheet } from "@/components/shared/entity-sheet";
@@ -105,7 +133,7 @@ function selectedIds(items: readonly SelectedCapability[]): string[] {
   return items.map((item) => item.id);
 }
 
-const CREATE_INSTANCE_DRAFT_VERSION = 9;
+const CREATE_INSTANCE_DRAFT_VERSION = 11;
 const CREATE_INSTANCE_DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface CreateInstanceFormValues {
@@ -205,7 +233,7 @@ function readCreateInstanceDraft(storageKey: string): CreateInstanceDraft | null
     }
     return {
       ...(draft as CreateInstanceDraft),
-      step: Math.min(3, Math.max(0, Math.floor(draft.step))),
+      step: Math.min(4, Math.max(0, Math.floor(draft.step))),
     };
   } catch {
     clearCreateInstanceDraft(storageKey);
@@ -243,7 +271,7 @@ function clearCreateInstanceDraft(storageKey: string): void {
 
 export function CreateInstanceSheet({
   initialAgentPlatform = defaultAgentPlatformId,
-  initialSpecializationId = "general-purpose",
+  initialSpecializationId = BLANK_PERSONA_ID,
   onOpenChange,
   open,
 }: {
@@ -270,16 +298,20 @@ export function CreateInstanceSheet({
   const hydratedDraftKeyRef = useRef<string | null>(null);
   const steps = [
     {
-      label: t("agentFoundation.title"),
-      description: t("agentFoundation.stepDescription"),
-    },
-    {
       label: t("toolbox.title"),
       description: t("toolbox.stepDescription"),
     },
     {
+      label: t("agentFoundation.title"),
+      description: t("agentFoundation.stepDescription"),
+    },
+    {
       label: t("securityBoundaries.title"),
       description: t("securityBoundaries.stepDescription"),
+    },
+    {
+      label: t("modelBudget.title"),
+      description: t("modelBudget.stepDescription"),
     },
     {
       label: t("review.title"),
@@ -287,6 +319,9 @@ export function CreateInstanceSheet({
     },
   ];
   const [step, setStep] = useState(0);
+  const [nameSuffix, setNameSuffix] = useState(() => generateAgentNameSuffix());
+  const [budget, setBudget] = useState<AgentBudgetConfiguration>(DEFAULT_AGENT_BUDGET);
+  const [yamlImportOpen, setYamlImportOpen] = useState(false);
   const [specializationId, setSpecializationId] = useState<SpecializationId>(
     initialSpecializationId,
   );
@@ -354,6 +389,22 @@ export function CreateInstanceSheet({
     && durableMemoryId !== nativeMemorySelection
     && draftFormValues.agentPlatform !== "hermes";
   const reviewSkills = selectedSkills.filter((item) => item.id !== hindsightCodingSkillId);
+  const capabilityRequirements = useMemo(
+    () => ({
+      skillCount: reviewSkills.length,
+      mcpServerCount: selectedMcps.length,
+      vectorDatabaseCount: selectedKnowledgeSources.length,
+    }),
+    [reviewSkills.length, selectedMcps.length, selectedKnowledgeSources.length],
+  );
+  const harnessCompatibility = useMemo(
+    () => evaluateAllHarnessCompatibility(capabilityRequirements),
+    [capabilityRequirements],
+  );
+  const generatedAgentName = useMemo(
+    () => buildAgentName(draftFormValues.agentPlatform, specializationId, nameSuffix),
+    [draftFormValues.agentPlatform, nameSuffix, specializationId],
+  );
   const durableMemories = useQuery({
     queryKey: scope.key("durable-memories", "agent-create"),
     queryFn: () => api.listMemories({ limit: 100, statuses: ["ready", "unbound"] }),
@@ -399,24 +450,125 @@ export function CreateInstanceSheet({
   const form = useForm({
     defaultValues: draftFormValues,
     onSubmit: ({ value }) => {
+      const effectiveSystemPrompt =
+        currentSystemPrompt.trim() ||
+        "You are a helpful AI assistant operating inside the OpenShell sandbox.";
       return mutation.mutateAsync({
         ...value,
+        name: generatedAgentName,
         runtime: "openshell",
-        systemPrompt: currentSystemPrompt,
-        specializationId,
+        systemPrompt: effectiveSystemPrompt,
+        ...(specializationId !== BLANK_PERSONA_ID ? { specializationId } : {}),
         skillIds: selectedIds(reviewSkills),
-        mcpServerIds: value.agentPlatform !== "hermes" ? [] : selectedIds(selectedMcps),
-        knowledgeSourceIds: value.agentPlatform === "hermes" && embeddingModelReady
+        mcpServerIds: selectedIds(selectedMcps),
+        knowledgeSourceIds: embeddingModelReady
           ? selectedIds(selectedKnowledgeSources)
           : [],
         ...instanceMemoryInput(value.agentPlatform, durableMemoryAvailable, durableMemoryId),
+        budget,
       } satisfies CreateInstanceInput);
     },
   });
 
+  useEffect(() => {
+    form.setFieldValue("name", generatedAgentName);
+    setDraftFormValues((cur) =>
+      cur.name === generatedAgentName ? cur : { ...cur, name: generatedAgentName },
+    );
+  }, [form, generatedAgentName]);
+
+  useEffect(() => {
+    const nextPlatform = resolveCompatibleHarness(
+      draftFormValues.agentPlatform,
+      capabilityRequirements,
+    );
+    if (nextPlatform === draftFormValues.agentPlatform) return;
+    const nextMode = getAgentPlatformDefinition(nextPlatform).capabilities.defaultMode;
+    form.setFieldValue("agentPlatform", nextPlatform);
+    form.setFieldValue("servingMode", nextMode);
+    setDraftFormValues((cur) => ({
+      ...cur,
+      agentPlatform: nextPlatform,
+      servingMode: nextMode,
+    }));
+  }, [capabilityRequirements, draftFormValues.agentPlatform, form]);
+
   const availableDurableMemories = bindableDurableMemories(
     durableMemories.data?.items ?? [],
   );
+
+  const manifestLookup = useMemo<AgentManifestLookup>(() => {
+    const apItems = accessPolicies.data ?? [];
+    const mrItems = modelRoutings.data ?? [];
+    const memItems = availableDurableMemories;
+    return {
+      accessPolicyNameById: new Map(apItems.map((p) => [p.id, p.name])),
+      accessPolicyIdByName: new Map(apItems.map((p) => [p.name, p.id])),
+      modelRoutingNameById: new Map(mrItems.map((r) => [r.id, r.name])),
+      modelRoutingIdByName: new Map(mrItems.map((r) => [r.name, r.id])),
+      memoryNameById: new Map(memItems.map((m) => [m.id, m.displayName])),
+      memoryIdByName: new Map(memItems.map((m) => [m.displayName, m.id])),
+    };
+  }, [accessPolicies.data, availableDurableMemories, modelRoutings.data]);
+
+  const applyYamlManifest = (patch: Partial<AgentManifestDraft>) => {
+    const nextValues = { ...draftFormValues };
+    if (patch.personaId !== undefined) {
+      setSpecializationId(patch.personaId);
+    }
+    if (patch.systemPrompt !== undefined) {
+      setCustomSystemPrompt(patch.systemPrompt);
+      setSystemPrompt(patch.systemPrompt);
+      setInstructionsTouched(true);
+    }
+    if (patch.skillIds !== undefined) {
+      setSelectedSkills(updateCapabilitySelection([], patch.skillIds));
+      setSkillsTouched(true);
+    }
+    if (patch.mcpServerIds !== undefined) {
+      setSelectedMcps(updateCapabilitySelection([], patch.mcpServerIds));
+      setMcpsTouched(true);
+    }
+    if (patch.vectorDatabaseIds !== undefined) {
+      setSelectedKnowledgeSources(updateCapabilitySelection([], patch.vectorDatabaseIds));
+      setKnowledgeSourcesTouched(true);
+    }
+    if (patch.agentPlatform !== undefined) {
+      nextValues.agentPlatform = patch.agentPlatform;
+      form.setFieldValue("agentPlatform", patch.agentPlatform);
+      const supported = getAgentPlatformDefinition(patch.agentPlatform).capabilities.supportedModes;
+      const mode =
+        patch.servingMode && supported.includes(patch.servingMode)
+          ? patch.servingMode
+          : getAgentPlatformDefinition(patch.agentPlatform).capabilities.defaultMode;
+      nextValues.servingMode = mode;
+      form.setFieldValue("servingMode", mode);
+    } else if (patch.servingMode !== undefined) {
+      nextValues.servingMode = patch.servingMode;
+      form.setFieldValue("servingMode", patch.servingMode);
+    }
+    if (patch.memoryId !== undefined) {
+      setDurableMemoryId(patch.memoryId);
+    }
+    if (patch.runtimePolicyId !== undefined) {
+      nextValues.policyId = patch.runtimePolicyId;
+      form.setFieldValue("policyId", patch.runtimePolicyId);
+    }
+    if (patch.accessPolicyIds !== undefined) {
+      nextValues.accessPolicyIds = patch.accessPolicyIds;
+      form.setFieldValue("accessPolicyIds", patch.accessPolicyIds);
+    }
+    if (patch.modelRoutingId !== undefined) {
+      nextValues.modelRoutingId = patch.modelRoutingId;
+      form.setFieldValue("modelRoutingId", patch.modelRoutingId);
+    }
+    if (patch.budget !== undefined) {
+      setBudget(patch.budget);
+    }
+    setDraftFormValues(nextValues);
+    persistDraftSnapshot(nextValues);
+    setStep(4);
+  };
 
   useEffect(() => {
     if (!modelDeployments.isPending && !durableMemoryAvailable) {
@@ -661,7 +813,12 @@ export function CreateInstanceSheet({
       nextKnowledgeSources.some((item) => item.source === "manual"),
     );
     if (!instructionsTouched)
-      setSystemPrompt(id === "custom" ? customSystemPrompt : next.systemPrompt);
+      setSystemPrompt(
+        id === "custom" || id === BLANK_PERSONA_ID ? customSystemPrompt : next.systemPrompt,
+      );
+    if (next.defaultMemoryId && durableMemoryAvailable) {
+      setDurableMemoryId(next.defaultMemoryId);
+    }
     setPendingSpecializationId(null);
   };
 
@@ -720,14 +877,14 @@ export function CreateInstanceSheet({
 
   const shellProps = {
     description:
-      "Provision one Project-scoped Supervisor from a reusable Agent definition, then review its capabilities and runtime boundaries.",
-    eyebrow: "Supervisor runtime",
+      "Choose a Persona (or start blank), select a compatible Harness, and configure security boundaries.",
+    eyebrow: "Agent runtime",
     onOpenChange: (next: boolean) => {
       if (mutation.isPending) return;
       if (!next) discardAndClose();
     },
     open,
-    title: "Create Supervisor",
+    title: "Create Agent",
     width: "xl" as const,
   };
 
@@ -836,15 +993,40 @@ export function CreateInstanceSheet({
               </Button>
             )}
             {step === 0 ? (
+              <FooterAction
+                reason={
+                  specializationId !== BLANK_PERSONA_ID &&
+                  currentSystemPrompt.trim().length < 10
+                    ? "System Prompt requires at least 10 characters."
+                    : ""
+                }
+              >
+                <Button
+                  type="button"
+                  aria-describedby={
+                    specializationId !== BLANK_PERSONA_ID &&
+                    currentSystemPrompt.trim().length < 10
+                      ? "create-instance-action-reason"
+                      : undefined
+                  }
+                  disabled={
+                    specializationId !== BLANK_PERSONA_ID &&
+                    currentSystemPrompt.trim().length < 10
+                  }
+                  onClick={() => setStep(1)}
+                >
+                  Next: Harness &amp; Memory <ArrowRight />
+                </Button>
+              </FooterAction>
+            ) : step === 1 ? (
               <form.Subscribe
                 selector={(state) => [
-                  state.values.name,
                   state.values.agentPlatform,
                 ]}
               >
-                {([name, agentPlatform]) => {
-                  const instanceName = String(name).trim();
+                {([agentPlatform]) => {
                   const selectedPlatform = agentPlatform as AgentPlatformId;
+                  const incompatible = harnessCompatibility[selectedPlatform] && !harnessCompatibility[selectedPlatform].compatible;
                   const unavailableMemory = durableMemoryAvailable
                     && supportsDurableMemoryPlatform(
                       selectedPlatform,
@@ -854,8 +1036,8 @@ export function CreateInstanceSheet({
                     && !availableDurableMemories.some(
                       (item) => item.id === durableMemoryId,
                     );
-                  const reason = instanceName.length < 3
-                    ? "Enter a Supervisor name using 3–64 characters."
+                  const reason = incompatible
+                    ? harnessCompatibility[selectedPlatform].reason ?? "Selected Harness is not compatible with this Persona."
                     : unavailableMemory
                       ? "Choose an available Memory or create a new one."
                       : "";
@@ -865,44 +1047,22 @@ export function CreateInstanceSheet({
                         type="button"
                         aria-describedby={reason ? "create-instance-action-reason" : undefined}
                         disabled={Boolean(reason)}
-                        onClick={() => setStep(1)}
+                        onClick={() => setStep(2)}
                       >
-                        Next: Toolbox <ArrowRight />
+                        Next: Security Boundaries <ArrowRight />
                       </Button>
                     </FooterAction>
                   );
                 }}
               </form.Subscribe>
-            ) : step === 1 ? (
-              <FooterAction
-                reason={
-                  currentSystemPrompt.trim().length < 10
-                    ? "Instructions require at least 10 characters."
-                    : ""
-                }
-              >
-                <Button
-                  type="button"
-                  aria-describedby={
-                    currentSystemPrompt.trim().length < 10
-                      ? "create-instance-action-reason"
-                      : undefined
-                  }
-                  disabled={currentSystemPrompt.trim().length < 10}
-                  onClick={() => setStep(2)}
-                >
-                  Next: Security Boundaries <ArrowRight />
-                </Button>
-              </FooterAction>
             ) : step === 2 ? (
               <form.Subscribe
                 selector={(state) => [
                   state.values.policyId,
                   state.values.accessPolicyIds,
-                  state.values.modelRoutingId,
                 ]}
               >
-                {([policyId, accessPolicyIds, modelRoutingId]) => {
+                {([policyId, accessPolicyIds]) => {
                   const selectedIds = Array.isArray(accessPolicyIds)
                     ? accessPolicyIds.map(String)
                     : [];
@@ -912,37 +1072,58 @@ export function CreateInstanceSheet({
                         policy.id === id && policy.status === "ACTIVE",
                     ),
                   );
+                  const reason = policies.isPending || accessPolicies.isPending
+                    ? "Checking security policies…"
+                    : policies.error
+                      ? "Runtime Policies could not be loaded. Try again above."
+                      : accessPolicies.error
+                        ? "Access Policies could not be loaded. Try again above."
+                        : !String(policyId)
+                          ? "Select a Runtime Policy."
+                          : !selectedIds.length
+                            ? "Select at least one active Access Policy."
+                            : !selectedAreActive
+                              ? "Replace inactive or unavailable Access Policies."
+                              : "";
+                  return (
+                    <FooterAction key="next-model-budget" reason={reason}>
+                      <Button
+                        type="button"
+                        aria-describedby={reason ? "create-instance-action-reason" : undefined}
+                        disabled={Boolean(reason)}
+                        onClick={() => setStep(3)}
+                      >
+                        Next: Model &amp; Budget <ArrowRight />
+                      </Button>
+                    </FooterAction>
+                  );
+                }}
+              </form.Subscribe>
+            ) : step === 3 ? (
+              <form.Subscribe
+                selector={(state) => [state.values.modelRoutingId]}
+              >
+                {([modelRoutingId]) => {
                   const selectedModelIsReady = modelRoutings.data?.some(
                     (routing) =>
                       routing.id === String(modelRoutingId) &&
                       routing.status === "READY",
                   );
-                  const reason = policies.isPending
-                    || accessPolicies.isPending
-                    || modelRoutings.isPending
-                    ? "Checking policies and routing…"
-                    : policies.error
-                      ? "Sandbox Policies could not be loaded. Try again above."
-                      : accessPolicies.error
-                        ? "Access Policies could not be loaded. Try again above."
-                        : modelRoutings.error
-                          ? "Model Routing could not be loaded. Try again above."
-                          : !String(policyId)
-                            ? "Select a Sandbox Policy."
-                            : !selectedIds.length
-                              ? "Select at least one active Access Policy."
-                              : !selectedAreActive
-                                ? "Replace inactive or unavailable Access Policies."
-                                : !selectedModelIsReady
-                                  ? "Select a ready Model Routing."
-                                  : "";
+                  const budgetError = validateAgentBudgetDraft(budget);
+                  const reason = modelRoutings.isPending
+                    ? "Checking Model Routing…"
+                    : modelRoutings.error
+                      ? "Model Routing could not be loaded. Try again above."
+                      : !selectedModelIsReady
+                        ? "Select a ready Model Routing."
+                        : budgetError;
                   return (
                     <FooterAction key="next-review" reason={reason}>
                       <Button
                         type="button"
                         aria-describedby={reason ? "create-instance-action-reason" : undefined}
                         disabled={Boolean(reason)}
-                        onClick={() => setStep(3)}
+                        onClick={() => setStep(4)}
                       >
                         Next: Review <ArrowRight />
                       </Button>
@@ -990,7 +1171,7 @@ export function CreateInstanceSheet({
                       || modelRoutings.error
                       ? "Resolve the policy or routing loading error before creating."
                       : !canSubmit
-                        ? "Review the required fields before creating this Supervisor."
+                        ? "Review the required fields before creating this Agent."
                         : !String(policyId)
                           || !selectedIds.length
                           || !selectedAreActive
@@ -1016,8 +1197,8 @@ export function CreateInstanceSheet({
                       >
                         <ShieldCheck />{" "}
                         {mutation.isPending
-                          ? "Creating Supervisor…"
-                          : "Approve and Create Supervisor"}
+                          ? "Creating Agent…"
+                          : "Approve and Create Agent"}
                       </Button>
                     </FooterAction>
                   );
@@ -1034,12 +1215,24 @@ export function CreateInstanceSheet({
           progressLabel={t("progressLabel")}
           orientation="sidebar"
         >
+          <div className="mb-4 flex items-center justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => setYamlImportOpen(true)}
+            >
+              <FileCode2 className="size-3.5" />
+              Paste YAML
+            </Button>
+          </div>
           {restoredDraft ? (
             <p
               role="status"
               className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-xs leading-5"
             >
-              Your unfinished Supervisor draft was restored for this browser tab.
+              Your unfinished Agent draft was restored for this browser tab.
             </p>
           ) : null}
           {step === 0 ? (
@@ -1064,79 +1257,13 @@ export function CreateInstanceSheet({
             className="min-w-0 space-y-5"
           >
             {step === 0 ? (
-              <form.Subscribe
-                selector={(state) => [
-                  state.values.name,
-                  state.values.agentPlatform,
-                  state.values.servingMode,
-                ]}
-              >
-                {([name, agentPlatform, servingMode]) => (
-                  <AgentFoundationStep
-                    name={String(name)}
-                    agentPlatform={agentPlatform as AgentPlatformId}
-                    servingMode={servingMode as HarnessServingMode}
-                    durableMemories={durableMemories.data?.items ?? []}
-                    durableMemoriesLoading={durableMemories.isPending}
-                    durableMemoryAvailable={durableMemoryAvailable}
-                    durableMemoryFeatureEnabled={durableMemoryFeatureEnabled}
-                    durableMemoryId={durableMemoryId}
-                    embeddingModelsError={modelDeployments.error}
-                    embeddingModelsPending={modelDeployments.isPending}
-                    canManageProject={permissions.canManageProject}
-                    onNameChange={(value) => {
-                      const values = {
-                        ...draftFormValues,
-                        name: value,
-                      };
-                      form.setFieldValue("name", value);
-                      setDraftFormValues(values);
-                      persistDraftSnapshot(values);
-                    }}
-                    onAgentPlatformChange={(value) => {
-                      if (value !== "hermes") {
-                        setSelectedSkills([]);
-                        setSelectedMcps([]);
-                        setSelectedKnowledgeSources([]);
-                        setSpecializationId("custom");
-                        setCustomSystemPrompt(currentSystemPrompt);
-                        setSkillsTouched(true);
-                        setMcpsTouched(true);
-                        setKnowledgeSourcesTouched(true);
-                      }
-                      const nextMode =
-                        getAgentPlatformDefinition(value).capabilities.defaultMode;
-                      const values = {
-                        ...draftFormValues,
-                        agentPlatform: value,
-                        servingMode: nextMode,
-                      };
-                      form.setFieldValue("agentPlatform", value);
-                      form.setFieldValue("servingMode", nextMode);
-                      setDraftFormValues(values);
-                      persistDraftSnapshot(values);
-                    }}
-                    onServingModeChange={(mode) => {
-                      const values = {
-                        ...draftFormValues,
-                        servingMode: mode,
-                      };
-                      form.setFieldValue("servingMode", mode);
-                      setDraftFormValues(values);
-                      persistDraftSnapshot(values);
-                    }}
-                    onDurableMemoryIdChange={setDurableMemoryId}
-                  />
-                )}
-              </form.Subscribe>
-            ) : null}
-
-            {step === 1 ? (
               <ToolboxStep
-                nativeToolsOnly={draftFormValues.agentPlatform !== "hermes"}
+                nativeToolsOnly={false}
+                supportsKnowledgeSources
+                compatibilityByPlatform={harnessCompatibility}
                 canManageProject={permissions.canManageProject}
                 specialization={specialization}
-                specializations={draftFormValues.agentPlatform !== "hermes" ? specializations.filter((item) => item.id === "custom") : specializations}
+                specializations={specializations}
                 skills={skills.filter((item) => item.id !== hindsightCodingSkillId)}
                 mcpServers={mcpServers}
                 knowledgeSources={knowledgeSources}
@@ -1181,20 +1308,67 @@ export function CreateInstanceSheet({
               />
             ) : null}
 
+            {step === 1 ? (
+              <form.Subscribe
+                selector={(state) => [
+                  state.values.agentPlatform,
+                  state.values.servingMode,
+                ]}
+              >
+                {([agentPlatform, servingMode]) => (
+                  <AgentFoundationStep
+                    name={generatedAgentName}
+                    agentPlatform={agentPlatform as AgentPlatformId}
+                    compatibilityByPlatform={harnessCompatibility}
+                    servingMode={servingMode as HarnessServingMode}
+                    durableMemories={durableMemories.data?.items ?? []}
+                    durableMemoriesLoading={durableMemories.isPending}
+                    durableMemoryAvailable={durableMemoryAvailable}
+                    durableMemoryFeatureEnabled={durableMemoryFeatureEnabled}
+                    durableMemoryId={durableMemoryId}
+                    embeddingModelsError={modelDeployments.error}
+                    embeddingModelsPending={modelDeployments.isPending}
+                    canManageProject={permissions.canManageProject}
+                    onRegenerateName={() => setNameSuffix(generateAgentNameSuffix())}
+                    onAgentPlatformChange={(value) => {
+                      const nextMode =
+                        getAgentPlatformDefinition(value).capabilities.defaultMode;
+                      const values = {
+                        ...draftFormValues,
+                        agentPlatform: value,
+                        servingMode: nextMode,
+                      };
+                      form.setFieldValue("agentPlatform", value);
+                      form.setFieldValue("servingMode", nextMode);
+                      setDraftFormValues(values);
+                      persistDraftSnapshot(values);
+                    }}
+                    onServingModeChange={(mode) => {
+                      const values = {
+                        ...draftFormValues,
+                        servingMode: mode,
+                      };
+                      form.setFieldValue("servingMode", mode);
+                      setDraftFormValues(values);
+                      persistDraftSnapshot(values);
+                    }}
+                    onDurableMemoryIdChange={setDurableMemoryId}
+                  />
+                )}
+              </form.Subscribe>
+            ) : null}
+
             {step === 2 ? (
               <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <ShieldCheck className="size-5" /> Security Boundaries
-                  </CardTitle>
+                <CardHeader className="border-b pb-4">
+                  <CardTitle>Security Boundaries</CardTitle>
                   <CardDescription>
-                    Set the access, execution, and model-routing boundaries for
-                    this Supervisor.
+                    Configure Access Policies and Runtime Policy for this Agent.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <section
-                    className="space-y-3"
+                    className="space-y-2"
                     aria-label="Access Policies"
                   >
                     <form.Field name="accessPolicyIds">
@@ -1218,17 +1392,20 @@ export function CreateInstanceSheet({
                         ).length;
                         return (
                           <div className="space-y-2">
-                            <div className="flex flex-col gap-1 sm:min-h-11 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                              <FieldLabel
-                                htmlFor="instance-access-policies"
-                                label="Access Policies"
-                                required
-                                tip="One or more active policies define the MCP tools this Supervisor may invoke. Deny overrides allow when policies overlap."
-                              />
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="inline-flex items-center gap-1.5">
+                                <KeyRound className="size-3.5 text-amber-600 dark:text-amber-400" />
+                                <FieldLabel
+                                  htmlFor="instance-access-policies"
+                                  label="Access Policies"
+                                  required
+                                  tip="Active policies define the MCP tools this Agent may invoke. Deny overrides allow when policies overlap."
+                                />
+                              </span>
                               <Link
                                 to="/$projectId/access-policies"
                                 params={{ projectId }}
-                                className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4"
+                                className="text-xs font-medium text-link hover:underline"
                               >
                                 Manage Access Policies
                               </Link>
@@ -1279,7 +1456,7 @@ export function CreateInstanceSheet({
                               </div>
                             ) : !accessPolicies.isPending &&
                               !accessPolicies.data?.length ? (
-                              <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
                                 <Link
                                   to="/$projectId/access-policies"
                                   params={{ projectId }}
@@ -1290,7 +1467,7 @@ export function CreateInstanceSheet({
                                 to continue.
                               </p>
                             ) : !accessPolicies.isPending && !activeCount ? (
-                              <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
                                 <Link
                                   to="/$projectId/access-policies"
                                   params={{ projectId }}
@@ -1339,507 +1516,387 @@ export function CreateInstanceSheet({
                                 At least one active Access Policy is required.
                               </p>
                             ) : selectedIds.length >= 64 ? (
-                              <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
-                                Maximum of 64 Access Policies reached. Remove one
-                                before selecting another.
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
+                                Maximum of 64 Access Policies reached.
                               </p>
-                            ) : (
-                              <p className="text-xs text-muted-foreground">
-                                {selectedIds.length} selected · conflicting
-                                rules resolve to deny.
-                              </p>
-                            )}
+                            ) : null}
                           </div>
                         );
                       }}
                     </form.Field>
                   </section>
 
-                  <Separator />
-
                   <section
-                    className="space-y-3"
-                    aria-labelledby="works-on-heading"
+                    className="space-y-2 border-t pt-5"
+                    aria-label="Runtime Policy"
                   >
-                    <h3
-                      id="works-on-heading"
-                      className="flex items-center gap-2 text-sm font-semibold"
-                    >
-                      <Waypoints className="size-4" /> Execution
-                    </h3>
-                    <div className="space-y-5">
-                      <form.Field name="policyId">
-                        {(field) => (
-                          <div className="space-y-2">
-                            <div className="flex flex-col gap-1 sm:min-h-11 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <form.Field name="policyId">
+                      {(field) => (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="inline-flex items-center gap-1.5">
+                              <ShieldCheck className="size-3.5 text-indigo-600 dark:text-indigo-400" />
                               <FieldLabel
                                 htmlFor="instance-sandbox-policy"
-                                label="Sandbox Policy"
+                                label="Runtime Policy"
                                 required
-                                tip="Controls the files, commands, and network resources the Agent can access while it runs."
+                                tip="Controls filesystem, network egress, and process boundaries inside the OpenShell sandbox."
                               />
-                              <Link
-                                to="/$projectId/runtime-policies"
-                                params={{ projectId }}
-                                className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4"
-                              >
-                                Manage Sandbox Policies
-                              </Link>
-                            </div>
-                            <Select
-                              required
-                              value={field.state.value}
-                              disabled={
-                                policies.isPending || Boolean(policies.error)
-                              }
-                              onValueChange={(policyId) => {
-                                const values = {
-                                  ...draftFormValues,
-                                  policyId,
-                                };
-                                field.handleChange(policyId);
-                                setDraftFormValues(values);
-                                persistDraftSnapshot(values);
-                              }}
+                            </span>
+                            <Link
+                              to="/$projectId/runtime-policies"
+                              params={{ projectId }}
+                              className="text-xs font-medium text-link hover:underline"
                             >
-                              <SelectTrigger
-                                id="instance-sandbox-policy"
-                                aria-label="Sandbox Policy"
-                                className="h-auto min-h-14 w-full"
-                              >
-                                <SelectValue
-                                  placeholder={
-                                    policies.isPending
-                                      ? "Loading permissions…"
-                                      : "Select a permission"
-                                  }
-                                >
-                                  {(() => {
-                                    const selectedPolicy =
-                                      policies.data?.policies.find(
-                                        (policy) =>
-                                          policy.id === field.state.value,
-                                      );
-                                    return selectedPolicy ? (
-                                      <SandboxPolicyIdentity
-                                        policy={selectedPolicy}
-                                      />
-                                    ) : null;
-                                  })()}
-                                </SelectValue>
-                              </SelectTrigger>
-                              <SelectContent>
-                                {policies.data?.policies.map((policy) => (
-                                  <SelectItem
-                                    key={policy.id}
-                                    value={policy.id}
-                                    className="py-3"
-                                  >
-                                    <SandboxPolicyIdentity
-                                      policy={policy}
-                                      showDescription
-                                    />
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            {policies.error ? (
-                              <p
-                                role="alert"
-                                className="text-xs text-destructive"
-                              >
-                                {policies.error.message}
-                              </p>
-                            ) : (
-                              <p className="text-xs text-muted-foreground">
-                                Controls the files, commands, and network
-                                resources this Agent can access.
-                              </p>
-                            )}
+                              Manage Runtime Policies
+                            </Link>
                           </div>
-                        )}
-                      </form.Field>
-                      <form.Field name="modelRoutingId">
-                        {(field) => {
-                          const selectedRouting = modelRoutings.data?.find(
-                            (routing) => routing.id === field.state.value,
-                          );
-                          const hasReadyRouting = modelRoutings.data?.some(
-                            (routing) => routing.status === "READY",
-                          );
-                          return (
-                            <div className="space-y-2">
-                              <div className="flex flex-col gap-1 sm:min-h-11 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                                <FieldLabel
-                                  htmlFor="instance-model-routing"
-                                  label="Routing"
-                                  required
-                                  tip="Select the LiteLLM-managed routing configuration for this Supervisor. The Project default is preselected when available."
-                                />
-                                <nav
-                                  aria-label="Manage routing settings"
-                                  className="flex flex-wrap items-center gap-x-5"
-                                >
-                                  <Link
-                                    to="/$projectId/setting"
-                                    params={{ projectId }}
-                                    search={{ section: "models" }}
-                                    className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4"
-                                  >
-                                    Manage Models
-                                  </Link>
-                                  <Link
-                                    to="/$projectId/setting"
-                                    params={{ projectId }}
-                                    search={{ section: "routing" }}
-                                    className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4"
-                                  >
-                                    Manage Routing
-                                  </Link>
-                                </nav>
-                              </div>
-                              <Select
-                                required
-                                value={field.state.value}
-                                disabled={
-                                  modelRoutings.isPending ||
-                                  modelRoutings.isError ||
-                                  !modelRoutings.data?.length
+                          <Select
+                            required
+                            value={field.state.value}
+                            disabled={
+                              policies.isPending || Boolean(policies.error)
+                            }
+                            onValueChange={(policyId) => {
+                              const values = {
+                                ...draftFormValues,
+                                policyId,
+                              };
+                              field.handleChange(policyId);
+                              setDraftFormValues(values);
+                              persistDraftSnapshot(values);
+                            }}
+                          >
+                            <SelectTrigger
+                              id="instance-sandbox-policy"
+                              aria-label="Runtime Policy"
+                              className="h-auto min-h-11 w-full py-2"
+                            >
+                              <SelectValue
+                                placeholder={
+                                  policies.isPending
+                                    ? "Loading Runtime Policies…"
+                                    : "Select a Runtime Policy"
                                 }
-                                onValueChange={(modelRoutingId) => {
-                                  const values = {
-                                    ...draftFormValues,
-                                    modelRoutingId,
-                                  };
-                                  field.handleChange(modelRoutingId);
-                                  setDraftFormValues(values);
-                                  persistDraftSnapshot(values);
-                                }}
                               >
-                                <SelectTrigger
-                                  id="instance-model-routing"
-                                  aria-label="Routing"
-                                  className="h-auto min-h-14 w-full"
+                                {(() => {
+                                  const selectedPolicy =
+                                    policies.data?.policies.find(
+                                      (policy) =>
+                                        policy.id === field.state.value,
+                                    );
+                                  return selectedPolicy ? (
+                                    <SandboxPolicyIdentity
+                                      policy={selectedPolicy}
+                                    />
+                                  ) : null;
+                                })()}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {policies.data?.policies.map((policy) => (
+                                <SelectItem
+                                  key={policy.id}
+                                  value={policy.id}
+                                  className="py-2.5"
                                 >
-                                  <SelectValue
-                                    placeholder={
-                                      modelRoutings.isPending
-                                        ? "Loading routing…"
-                                        : "Select a ready routing"
-                                    }
-                                  >
-                                    {selectedRouting ? (
-                                      <ModelRoutingIdentity
-                                        routing={selectedRouting}
-                                      />
-                                    ) : null}
-                                  </SelectValue>
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {modelRoutings.data?.map((routing) => (
-                                    <SelectItem
-                                      key={routing.id}
-                                      value={routing.id}
-                                      disabled={routing.status !== "READY"}
-                                      className="py-3"
-                                    >
-                                      <ModelRoutingIdentity
-                                        routing={routing}
-                                        showDescription
-                                      />
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              {modelRoutings.isError ? (
-                                <div
-                                  className="text-xs text-destructive"
-                                  role="alert"
-                                >
-                                  <p>{modelRoutings.error.message}</p>
-                                  <Button
-                                    className="mt-2"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => void modelRoutings.refetch()}
-                                  >
-                                    Try again
-                                  </Button>
-                                </div>
-                              ) : !modelRoutings.isPending &&
-                                !modelRoutings.data?.length ? (
-                                <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
-                                  Configure routing before creating an
-                                  Supervisor.
-                                </p>
-                              ) : !modelRoutings.isPending &&
-                                !hasReadyRouting ? (
-                                <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
-                                  No ready routing is available. Resolve
-                                  validation before creating a Supervisor.
-                                </p>
-                              ) : selectedRouting?.status !== "READY" ? (
-                                <p className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs">
-                                  Select a ready routing to continue.
-                                </p>
-                              ) : (
-                                <p
-                                  aria-live="polite"
-                                  className="text-xs text-muted-foreground"
-                                >
-                                  {selectedRouting.isDefault
-                                    ? "Project default selected"
-                                    : "Supervisor-specific override"}
-                                  {" · "}an isolated LiteLLM key will be
-                                  provisioned for this Supervisor.
-                                </p>
-                              )}
-                            </div>
-                          );
-                        }}
-                      </form.Field>
-                    </div>
-                    <form.Subscribe
-                      selector={(state) => [
-                        state.values.accessPolicyIds,
-                        state.values.agentPlatform,
-                        state.values.policyId,
-                        state.values.modelRoutingId,
-                      ]}
-                    >
-                      {([
-                        accessPolicyIds,
-                        agentPlatform,
-                        policyId,
-                        modelRoutingId,
-                      ]) => {
-                        const count = Array.isArray(accessPolicyIds)
-                          ? accessPolicyIds.length
-                          : 0;
-                        const selectedRouting = modelRoutings.data?.find(
-                          (routing) =>
-                            routing.id === String(modelRoutingId),
-                        );
-                        return count && policyId ? (
-                          <p className="border-l-2 border-primary bg-primary/5 px-3 py-2.5 text-xs leading-5">
-                            <strong>
-                              {
-                                getAgentPlatformPresentation(
-                                  agentPlatform as AgentPlatformId,
-                                ).name
-                              }
-                            </strong>{" "}
-                            uses{" "}
-                            <strong>
-                              {count} Access{" "}
-                              {count === 1 ? "Policy" : "Policies"}
-                            </strong>{" "}
-                            inside the{" "}
-                            <strong>{policyName(String(policyId))}</strong>{" "}
-                            OpenShell boundary
-                            {selectedRouting ? (
-                              <>
-                                , with inference routed through{" "}
-                                <strong>{selectedRouting.name}</strong>
-                              </>
-                            ) : null}
-                            .
-                          </p>
-                        ) : null;
-                      }}
-                    </form.Subscribe>
+                                  <SandboxPolicyIdentity
+                                    policy={policy}
+                                    showDescription
+                                  />
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {policies.error ? (
+                            <p
+                              role="alert"
+                              className="text-xs text-destructive"
+                            >
+                              {policies.error.message}
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
+                    </form.Field>
                   </section>
                 </CardContent>
               </Card>
             ) : null}
 
             {step === 3 ? (
+              <Card>
+                <CardHeader className="border-b pb-4">
+                  <CardTitle>Model &amp; Budget</CardTitle>
+                  <CardDescription>
+                    Select Model Routing and configure rolling window and lifetime spend quotas for this Agent.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <section
+                    className="space-y-2"
+                    aria-label="Model Routing"
+                  >
+                    <form.Field name="modelRoutingId">
+                      {(field) => {
+                        const selectedRouting = modelRoutings.data?.find(
+                          (routing) => routing.id === field.state.value,
+                        );
+                        const hasReadyRouting = modelRoutings.data?.some(
+                          (routing) => routing.status === "READY",
+                        );
+                        return (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Route className="size-3.5 text-sky-600 dark:text-sky-400" />
+                                <FieldLabel
+                                  htmlFor="instance-model-routing"
+                                  label="Model Routing"
+                                  required
+                                  tip="LiteLLM-managed routing configuration for this Agent. An isolated key is provisioned automatically."
+                                />
+                              </span>
+                              <nav
+                                aria-label="Manage routing settings"
+                                className="flex items-center gap-4"
+                              >
+                                <Link
+                                  to="/$projectId/setting"
+                                  params={{ projectId }}
+                                  search={{ section: "models" }}
+                                  className="text-xs font-medium text-link hover:underline"
+                                >
+                                  Manage Models
+                                </Link>
+                                <Link
+                                  to="/$projectId/setting"
+                                  params={{ projectId }}
+                                  search={{ section: "routing" }}
+                                  className="text-xs font-medium text-link hover:underline"
+                                >
+                                  Manage Routing
+                                </Link>
+                              </nav>
+                            </div>
+                            <Select
+                              required
+                              value={field.state.value}
+                              disabled={
+                                modelRoutings.isPending ||
+                                modelRoutings.isError ||
+                                !modelRoutings.data?.length
+                              }
+                              onValueChange={(modelRoutingId) => {
+                                const values = {
+                                  ...draftFormValues,
+                                  modelRoutingId,
+                                };
+                                field.handleChange(modelRoutingId);
+                                setDraftFormValues(values);
+                                persistDraftSnapshot(values);
+                              }}
+                            >
+                              <SelectTrigger
+                                id="instance-model-routing"
+                                aria-label="Model Routing"
+                                className="h-auto min-h-11 w-full py-2"
+                              >
+                                <SelectValue
+                                  placeholder={
+                                    modelRoutings.isPending
+                                      ? "Loading routing…"
+                                      : "Select a ready routing"
+                                  }
+                                >
+                                  {selectedRouting ? (
+                                    <ModelRoutingIdentity
+                                      routing={selectedRouting}
+                                    />
+                                  ) : null}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {modelRoutings.data?.map((routing) => (
+                                  <SelectItem
+                                    key={routing.id}
+                                    value={routing.id}
+                                    disabled={routing.status !== "READY"}
+                                    className="py-2.5"
+                                  >
+                                    <ModelRoutingIdentity
+                                      routing={routing}
+                                      showDescription
+                                    />
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            {modelRoutings.isError ? (
+                              <div
+                                className="text-xs text-destructive"
+                                role="alert"
+                              >
+                                <p>{modelRoutings.error.message}</p>
+                                <Button
+                                  className="mt-2"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void modelRoutings.refetch()}
+                                >
+                                  Try again
+                                </Button>
+                              </div>
+                            ) : !modelRoutings.isPending &&
+                              !modelRoutings.data?.length ? (
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
+                                Configure routing before creating an Agent.
+                              </p>
+                            ) : !modelRoutings.isPending &&
+                              !hasReadyRouting ? (
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
+                                No ready routing is available. Resolve validation before creating an Agent.
+                              </p>
+                            ) : selectedRouting?.status !== "READY" ? (
+                              <p className="border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
+                                Select a ready routing to continue.
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      }}
+                    </form.Field>
+                  </section>
+
+                  <section
+                    className="border-t pt-5"
+                    aria-label="Budget & Quotas"
+                  >
+                    <AgentBudgetFields value={budget} onChange={setBudget} />
+                  </section>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {step === 4 ? (
               <form.Subscribe selector={(state) => state.values}>
-                {(values) => (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2">
-                        <Check className="size-5" /> Review & Create
-                      </CardTitle>
-                      <CardDescription>
-                        Confirm the deployment safeguards first, then review the
-                        Agent definition and Toolbox.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-0">
-                      <div className="pb-2">
+                {(values) => {
+                  const selectedRoutingName =
+                    modelRoutings.data?.find(
+                      (routing) => routing.id === values.modelRoutingId,
+                    )?.name ?? "Unavailable";
+                  const selectedAccessPolicyNames = (accessPolicies.data ?? [])
+                    .filter((policy) => values.accessPolicyIds.includes(policy.id))
+                    .map((policy) => policy.name);
+                  const harnessPresentation = getAgentPlatformPresentation(
+                    values.agentPlatform,
+                  );
+                  const servingModeLabel =
+                    values.servingMode === "service"
+                      ? "Service"
+                      : values.servingMode === "hybrid"
+                        ? "Hybrid"
+                        : "Interactive";
+                  const memoryLabel = !supportsNativeMemoryPlatform(
+                    values.agentPlatform,
+                  )
+                    ? "Not available"
+                    : durableMemoryId === nativeMemorySelection ||
+                        !supportsDurableMemoryPlatform(values.agentPlatform)
+                      ? "Native Memory"
+                      : durableMemoryAvailable && durableMemoryId
+                        ? availableDurableMemories.find(
+                            (item) => item.id === durableMemoryId,
+                          )?.displayName ?? "Durable Memory"
+                        : durableMemoryAvailable
+                          ? "Durable Memory (automatic)"
+                          : "Native Memory";
+                  const systemPromptStatus =
+                    specialization.id === BLANK_PERSONA_ID
+                      ? customSystemPrompt.trim()
+                        ? "Overridden"
+                        : "Blank"
+                      : specialization.id === "custom" ||
+                          currentSystemPrompt !== specialization.systemPrompt
+                        ? "Overridden"
+                        : "Inherited from Persona";
+                  const manifestYaml = serializeAgentManifestYaml(
+                    {
+                      name: generatedAgentName,
+                      personaId: specializationId,
+                      systemPrompt: currentSystemPrompt,
+                      agentPlatform: values.agentPlatform,
+                      servingMode: values.servingMode,
+                      memoryId:
+                        durableMemoryId === nativeMemorySelection
+                          ? ""
+                          : durableMemoryId,
+                      skillIds: selectedIds(reviewSkills),
+                      mcpServerIds: selectedIds(selectedMcps),
+                      vectorDatabaseIds: selectedIds(selectedKnowledgeSources),
+                      runtimePolicyId: values.policyId,
+                      accessPolicyIds: values.accessPolicyIds,
+                      modelRoutingId: values.modelRoutingId,
+                      budget,
+                    },
+                    manifestLookup,
+                  );
+                  return (
+                    <AgentReviewPanel
+                      manifestYaml={manifestYaml}
+                      onEditStep={setStep}
+                      onOpenImportYaml={() => setYamlImportOpen(true)}
+                      warnings={(
                         <ReviewAssessment
-                          accessPolicyNames={(accessPolicies.data ?? [])
-                            .filter((policy) =>
-                              values.accessPolicyIds.includes(policy.id),
-                            )
-                            .map((policy) => policy.name)}
+                          accessPolicyNames={selectedAccessPolicyNames}
                           incompleteMcpNames={incompleteMcps
                             .map((item) => item?.name)
                             .filter((name): name is string => Boolean(name))}
                         />
-                      </div>
-
-                      <ReviewGroup
-                        title="Security Boundaries"
-                        description="Execution, access, and inference controls applied to this Supervisor."
-                      >
-                        <dl className="grid gap-5 sm:grid-cols-3">
-                          <ReviewFact
-                            label="Sandbox Policy"
-                            value={policyName(values.policyId)}
-                          />
-                          <ReviewFact
-                            label="Routing"
-                            value={
-                              modelRoutings.data?.find(
-                                (routing) =>
-                                  routing.id === values.modelRoutingId,
-                              )?.name ?? "Unavailable"
-                            }
-                          />
-                          <ReviewFact
-                            label="Access Policies"
-                            value={
-                              (accessPolicies.data ?? [])
-                                .filter((policy) =>
-                                  values.accessPolicyIds.includes(policy.id),
-                                )
-                                .map((policy) => policy.name)
-                                .join(", ") || "Unavailable"
-                            }
-                          />
-                        </dl>
-                      </ReviewGroup>
-
-                      <Separator />
-
-                      <ReviewGroup
-                        title="Agent Definition"
-                        description="The selected Harness, deployed Supervisor name, and Memory continuity."
-                      >
-                        <dl className="grid gap-5 sm:grid-cols-3">
-                          <ReviewFact
-                            label="Supervisor name"
-                            value={values.name}
-                          />
-                          <ReviewFact
-                            label="Harness"
-                            value={
-                              getAgentPlatformDefinition(values.agentPlatform)
-                                .capabilities.supportedModes.length > 1
-                                ? `${getAgentPlatformPresentation(values.agentPlatform).name} · ${values.servingMode === "service" ? "Service" : values.servingMode === "hybrid" ? "Hybrid" : "Interactive"}`
-                                : getAgentPlatformPresentation(values.agentPlatform)
-                                    .name
-                            }
-                          />
-                          <ReviewFact
-                            label="Memory"
-                            value={
-                              !supportsNativeMemoryPlatform(values.agentPlatform)
-                                ? "Not available"
-                                : durableMemoryId === nativeMemorySelection || !supportsDurableMemoryPlatform(values.agentPlatform)
-                                  ? "Native Memory"
-                                  : durableMemoryAvailable && durableMemoryId
-                                  ? `Continue · ${availableDurableMemories.find((item) => item.id === durableMemoryId)?.displayName ?? "Existing Memory"}`
-                                  : durableMemoryAvailable
-                                    ? "Durable Memory · automatic"
-                                    : "Native text Memory · Supervisor-scoped"
-                            }
-                          />
-                        </dl>
-                      </ReviewGroup>
-
-                      <Separator />
-
-                      <ReviewGroup
-                        title="Toolbox"
-                        description="Instructions, tools, and knowledge available to this Supervisor."
-                      >
-                        <dl className="mb-5 grid gap-5 border-b pb-5 sm:grid-cols-2">
-                          <ReviewFact
-                            label="Preset"
-                            value={specialization.name}
-                          />
-                          <ReviewFact
-                            label="Instructions"
-                            value={
-                              specialization.id === "custom" ||
-                              currentSystemPrompt !== specialization.systemPrompt
-                                ? "Customized for this Supervisor"
-                                : "Using preset instructions"
-                            }
-                          />
-                        </dl>
-                        <div className="grid gap-5 md:grid-cols-3">
-                          <ReviewSection
-                            title={`Skills (${reviewSkills.length + Number(bundledMemorySkill)})`}
-                          >
-                            {bundledMemorySkill && (
-                              <ReviewPill label="Hindsight Coding Agent Memory" source="memory" />
-                            )}
-                            {reviewSkills.length ? (
-                              reviewSkills.map((item) => (
-                                <ReviewPill
-                                  key={item.id}
-                                  label={capabilityName(
-                                    item.id,
-                                    skills,
-                                    mcpServers,
-                                    knowledgeSources,
-                                  )}
-                                  source={item.source}
-                                />
-                              ))
-                            ) : !bundledMemorySkill ? (
-                              <EmptyReview label="No Skills selected" />
-                            ) : null}
-                          </ReviewSection>
-                          <ReviewSection
-                            title={`MCP Servers (${selectedMcps.length})`}
-                          >
-                            {selectedMcps.length ? (
-                              selectedMcps.map((item) => (
-                                <ReviewPill
-                                  key={item.id}
-                                  label={capabilityName(
-                                    item.id,
-                                    skills,
-                                    mcpServers,
-                                    knowledgeSources,
-                                  )}
-                                  source={item.source}
-                                />
-                              ))
-                            ) : (
-                              <EmptyReview label="No MCP Servers selected" />
-                            )}
-                          </ReviewSection>
-                          <ReviewSection
-                            title={`Vector Databases (${selectedKnowledgeSources.length})`}
-                          >
-                            {selectedKnowledgeSources.length ? (
-                              selectedKnowledgeSources.map((item) => (
-                                <ReviewPill
-                                  key={item.id}
-                                  label={
-                                    knowledgeSources.find(
-                                      (source) => source.id === item.id,
-                                    )?.name ?? item.id
-                                  }
-                                  source={item.source}
-                                />
-                              ))
-                            ) : (
-                              <EmptyReview label="No Vector Database selected" />
-                            )}
-                          </ReviewSection>
-                        </div>
-                      </ReviewGroup>
-
-                    </CardContent>
-                  </Card>
-                )}
+                      )}
+                      summary={{
+                        agentName: generatedAgentName,
+                        personaId: specialization.id,
+                        personaName: specialization.name,
+                        systemPromptStatus,
+                        harnessName: harnessPresentation.name,
+                        servingModeLabel,
+                        memoryLabel,
+                        runtimePolicyName: policyName(values.policyId),
+                        accessPolicyNames: selectedAccessPolicyNames,
+                        modelRoutingName: selectedRoutingName,
+                        budgetSummary: formatBudgetSummary(budget),
+                        skillNames: [
+                          ...(bundledMemorySkill
+                            ? ["Hindsight Coding Agent Memory"]
+                            : []),
+                          ...reviewSkills.map((item) =>
+                            capabilityName(
+                              item.id,
+                              skills,
+                              mcpServers,
+                              knowledgeSources,
+                            ),
+                          ),
+                        ],
+                        mcpServerNames: selectedMcps.map((item) =>
+                          capabilityName(
+                            item.id,
+                            skills,
+                            mcpServers,
+                            knowledgeSources,
+                          ),
+                        ),
+                        vectorDatabaseNames: selectedKnowledgeSources.map(
+                          (item) =>
+                            knowledgeSources.find(
+                              (source) => source.id === item.id,
+                            )?.name ?? item.id,
+                        ),
+                      }}
+                    />
+                  );
+                }}
               </form.Subscribe>
             ) : null}
 
@@ -1854,6 +1911,12 @@ export function CreateInstanceSheet({
           </form>
         </CreationFlow>
       </EntitySheet>
+      <AgentYamlImportSheet
+        open={yamlImportOpen}
+        onOpenChange={setYamlImportOpen}
+        lookup={manifestLookup}
+        onApply={applyYamlManifest}
+      />
       {pendingSpecialization ? (
         <ChangeToolboxPresetDialog
           open
@@ -2057,16 +2120,18 @@ function ReviewGroup({
   title,
 }: {
   children: ReactNode;
-  description: string;
+  description?: string;
   title: string;
 }) {
   return (
-    <section className="py-6 first:pt-0">
-      <div className="mb-5">
-        <h3 className="text-base font-semibold">{title}</h3>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          {description}
-        </p>
+    <section className="py-5 first:pt-0">
+      <div className="mb-4">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {description ? (
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {description}
+          </p>
+        ) : null}
       </div>
       {children}
     </section>
@@ -2127,8 +2192,8 @@ function ModelRoutingIdentity({
 }) {
   return (
     <span className="flex min-w-0 items-center gap-3 text-left">
-      <span className="grid size-8 shrink-0 place-items-center rounded-sm border bg-muted/40 text-muted-foreground">
-        <Waypoints className="size-4" />
+      <span className="grid size-8 shrink-0 place-items-center rounded-sm border border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+        <Route className="size-4" />
       </span>
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -2161,7 +2226,7 @@ function SandboxPolicyIdentity({
 }) {
   return (
     <span className="flex min-w-0 items-center gap-3 text-left">
-      <span className="grid size-8 shrink-0 place-items-center rounded-sm border bg-muted/40 text-muted-foreground">
+      <span className="grid size-8 shrink-0 place-items-center rounded-sm border border-indigo-500/25 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
         <ShieldCheck className="size-4" />
       </span>
       <span className="min-w-0">
@@ -2225,7 +2290,7 @@ function ReviewAssessment({
   const warnings = [
     ...(!accessPolicyNames.length
       ? [
-          "Select at least one active Access Policy before creating this Supervisor.",
+          "Select at least one active Access Policy before creating this Agent.",
         ]
       : []),
     ...(incompleteMcpNames.length

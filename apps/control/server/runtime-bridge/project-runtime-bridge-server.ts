@@ -149,6 +149,24 @@ async function relayBinary(response: Response, target: express.Response): Promis
   target.send(body);
 }
 
+function mcpControlPath(
+  coordinatorInstanceId: string,
+  serverId?: string,
+): string {
+  const base = `/api/v1/runtime-bridge/coordinators/${encodeURIComponent(coordinatorInstanceId)}/mcp/servers`;
+  return serverId ? `${base}/${encodeURIComponent(serverId)}` : base;
+}
+
+function bridgeMcpServerUrl(
+  request: express.Request,
+  coordinatorInstanceId: string,
+  serverId: string,
+): string {
+  const configured = process.env.TALI_PROJECT_RUNTIME_BRIDGE_URL?.replace(/\/$/, "");
+  const origin = configured ?? `${request.protocol}://${request.get("host")}`;
+  return `${origin}/v1/mcp/coordinators/${encodeURIComponent(coordinatorInstanceId)}/servers/${encodeURIComponent(serverId)}`;
+}
+
 function skillsControlPath(
   coordinatorInstanceId: string,
   suffix: string,
@@ -420,6 +438,86 @@ app.post("/v1/hermes/vector-databases/:databaseId/search", async (request, respo
     next(error);
   }
 });
+
+// Per-Server Relay MCP Gateway routes (replaces LiteLLM MCP aggregation).
+app.get(
+  "/v1/mcp/coordinators/:coordinatorInstanceId/servers",
+  async (request, response, next) => {
+    try {
+      const coordinatorInstanceId = z.string().regex(/^[a-zA-Z0-9_-]+$/).parse(
+        request.params.coordinatorInstanceId,
+      );
+      const token = coordinatorToken(request);
+      const upstream = await controlRequest(
+        mcpControlPath(coordinatorInstanceId),
+        token,
+      );
+      const payload = (await upstream.json()) as {
+        data?: Array<{
+          id: string;
+          key: string;
+          name: string;
+          alias: string;
+          description: string;
+          transport: string;
+          allowedToolCount: number;
+        }>;
+      };
+      if (!upstream.ok) return void response.status(upstream.status).json(payload);
+      response.json({
+        data: (payload.data ?? []).map((server) => ({
+          ...server,
+          url: bridgeMcpServerUrl(request, coordinatorInstanceId, server.id),
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+for (const method of ["post", "get", "delete"] as const) {
+  app[method](
+    "/v1/mcp/coordinators/:coordinatorInstanceId/servers/:serverId",
+    async (request, response, next) => {
+      try {
+        const coordinatorInstanceId = z.string().regex(/^[a-zA-Z0-9_-]+$/).parse(
+          request.params.coordinatorInstanceId,
+        );
+        const serverId = z.string().min(1).max(160).parse(request.params.serverId);
+        const headers: Record<string, string> = {};
+        const accept = request.get("accept");
+        if (accept) headers.accept = accept;
+        const sessionId = request.get("mcp-session-id");
+        if (sessionId) headers["mcp-session-id"] = sessionId;
+        const protocolVersion = request.get("mcp-protocol-version");
+        if (protocolVersion) headers["mcp-protocol-version"] = protocolVersion;
+        if (method === "post") {
+          headers["content-type"] = request.get("content-type") ?? "application/json";
+        }
+        const upstream = await controlRequest(
+          mcpControlPath(coordinatorInstanceId, serverId),
+          coordinatorToken(request),
+          {
+            method: method.toUpperCase(),
+            headers,
+            ...(method === "post" ? { body: JSON.stringify(request.body) } : {}),
+          },
+        );
+        response.status(upstream.status);
+        const contentType = upstream.headers.get("content-type");
+        if (contentType) response.setHeader("content-type", contentType);
+        const upstreamSessionId = upstream.headers.get("mcp-session-id");
+        if (upstreamSessionId) response.setHeader("mcp-session-id", upstreamSessionId);
+        response.setHeader("cache-control", "no-store");
+        const text = await upstream.text();
+        response.send(text);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+}
 
 const agentBase = "/v1/a2a/coordinators/:coordinatorInstanceId/agents/:agentId";
 for (const skillIndexPath of [

@@ -223,7 +223,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"section">) 
 }
 
 function SidebarGroupLabel({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sidebar-group-label" className={cn("flex h-6 shrink-0 items-center px-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--sidebar-muted)]/85 transition-[margin,opacity] duration-200 group-data-[collapsible=icon]:-mt-6 group-data-[collapsible=icon]:opacity-0", className)} {...props} />;
+  return <div data-slot="sidebar-group-label" className={cn("flex h-6 shrink-0 items-center px-2.5 text-xs font-medium text-[var(--sidebar-muted)] transition-[margin,opacity] duration-200 group-data-[collapsible=icon]:-mt-6 group-data-[collapsible=icon]:opacity-0", className)} {...props} />;
 }
 
 function SidebarGroupContent({ className, ...props }: React.ComponentProps<"div">) {

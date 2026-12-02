@@ -1,4 +1,11 @@
 ARG BASE_IMAGE=tali-agent-claude-upstream:local
+
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS cli-tools
+RUN --mount=type=bind,source=infra/docker/agents/scripts/install-static-binaries.sh,target=/tmp/install-static-binaries.sh \
+    bash /tmp/install-static-binaries.sh
+
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
+
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS memory
 WORKDIR /opt/tali/hindsight
 COPY infra/npm/hindsight-coding-agents/package.json infra/npm/hindsight-coding-agents/package-lock.json ./
@@ -7,11 +14,15 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 FROM ${BASE_IMAGE}
 LABEL io.tasklattice.agent.platform="claude"
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends bash curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=infra/docker/agents/scripts/install-cli-toolkit.sh,target=/tmp/install-cli-toolkit.sh \
+    bash /tmp/install-cli-toolkit.sh
+COPY --from=cli-tools /opt/tali-cli/bin/ /usr/local/bin/
+COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=memory /usr/local/bin/node /usr/local/bin/node
 COPY --from=memory /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
 COPY --from=memory /opt/tali/hindsight /opt/tali/hindsight
+COPY --chmod=0555 runtime-integrations/tali-vector-database-mcp/server.py /usr/local/lib/tali/tali-vector-database-mcp/server.py
+COPY runtime-integrations/hermes-vector-database-plugin/client.py /usr/local/lib/tali/tali-vector-database-mcp/client.py
 COPY --chmod=0555 scripts/fabric-runtime.py /usr/local/bin/tali-fabric
-RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric
+RUN /opt/fabric/bin/python -m py_compile /usr/local/bin/tali-fabric /usr/local/lib/tali/tali-vector-database-mcp/server.py /usr/local/lib/tali/tali-vector-database-mcp/client.py
 USER node

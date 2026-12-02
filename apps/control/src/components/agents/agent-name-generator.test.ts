@@ -1,0 +1,39 @@
+import { K8S_DNS_LABEL_MAX_LENGTH, K8S_DNS_LABEL_PATTERN } from "@tali/contracts";
+import { describe, expect, it } from "vitest";
+import { buildAgentName, generateAgentNameSuffix } from "./agent-name-generator";
+import { BLANK_PERSONA_ID } from "./specializations";
+
+describe("agent-name-generator", () => {
+  it("formats <persona>-<harness>-<adjective>-<animal>-<hash>", () => {
+    const name = buildAgentName("hermes", "devops-engineer", {
+      adjective: "swift",
+      animal: "otter",
+      hash: "a4f2",
+    });
+    expect(name).toBe("devops-engineer-hermes-swift-otter-a4f2");
+    expect(name).toMatch(K8S_DNS_LABEL_PATTERN);
+    expect(name.length).toBeLessThanOrEqual(K8S_DNS_LABEL_MAX_LENGTH);
+  });
+
+  it("uses blank when no Persona is selected", () => {
+    const name = buildAgentName("codex", BLANK_PERSONA_ID, {
+      adjective: "calm",
+      animal: "fox",
+      hash: "9c3d",
+    });
+    expect(name).toBe("blank-codex-calm-fox-9c3d");
+    expect(name).toMatch(K8S_DNS_LABEL_PATTERN);
+  });
+
+  it("normalizes uppercase/special chars and stays within Kubernetes 63-char RFC 1123 limit without truncating suffix", () => {
+    const suffix = generateAgentNameSuffix();
+    const name = buildAgentName(
+      "openclaw",
+      "Enterprise Data_Platform / Governance Specialist v2!!!",
+      suffix,
+    );
+    expect(name.length).toBeLessThanOrEqual(K8S_DNS_LABEL_MAX_LENGTH);
+    expect(name).toMatch(K8S_DNS_LABEL_PATTERN);
+    expect(name).toContain(`-openclaw-${suffix.adjective}-${suffix.animal}-${suffix.hash}`);
+  });
+});

@@ -118,7 +118,7 @@ describe("Agent deterministic golden path", () => {
     );
     const peer = await instantiateExternalPeer(
       garden,
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
     );
     const a2a = new ProjectAgentRuntimeService(
       setup.store.projectId,

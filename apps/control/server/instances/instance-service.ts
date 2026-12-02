@@ -15,6 +15,8 @@ import {
   type RunnerSandbox,
   type SandboxAuditEvent,
 } from "@tali/contracts";
+import { resolveOpenShellTarget } from "@tali/runner";
+import { collectInstanceResources, type InstanceResourcesSnapshot } from "./instance-resources";
 import { AccessPolicyService } from "../access-policies/access-policy-service";
 import { AccessPolicyStore } from "../access-policies/access-policy-store";
 import { ProjectStore } from "../projects/project-store";
@@ -373,6 +375,7 @@ export class InstanceService {
       modelRoutingStatus: routing.status,
       modelRoutingComplianceDomain: routing.complianceDomain,
       modelRoutingCapabilities: routing.capabilities,
+      ...(input.budget ? { budget: input.budget } : {}),
       modelRoutingKeyFingerprint: `pending:${id.slice(-12)}`,
       costKeyAlias,
       serviceAccountId,
@@ -420,13 +423,22 @@ export class InstanceService {
         operationId: operation.id,
         action: "provision",
       });
-      if (!queueJobId) {
-        throw new Error("Unable to enqueue Instance provisioning.");
+      let effectiveOperationId = operation.id;
+      if (queueJobId) {
+        await this.lifecycle.attachQueueJob(operation.id, queueJobId);
+      } else {
+        const attached = await this.lifecycle.latestAttachedForInstance?.(
+          id,
+          "provision",
+        );
+        if (!attached) {
+          throw new Error("Unable to enqueue Instance provisioning.");
+        }
+        effectiveOperationId = attached.id;
       }
-      await this.lifecycle.attachQueueJob(operation.id, queueJobId);
       agent = await this.store.save({
         ...agent,
-        operationId: operation.id,
+        operationId: effectiveOperationId,
         logs: [...agent.logs, "Instance provisioning queued in the Control Worker."],
         updatedAt: new Date().toISOString(),
       });
@@ -542,17 +554,41 @@ export class InstanceService {
         projectId: this.store.projectId,
         instanceId: id,
       });
+      const budget = agent.budget;
+      const keyMaxBudget =
+        budget && budget.preset !== "inherit"
+          ? (budget.windowBudgetUsd ?? budget.totalBudgetUsd ?? null)
+          : null;
+      const keyBudgetDuration =
+        budget && budget.preset !== "inherit" && budget.windowBudgetUsd
+          ? (budget.windowDuration ?? null)
+          : null;
       const created = await this.quotas.createInstanceKey({
         alias: agent.costKeyAlias,
         models: modelKeyRouting.models,
         ...modelKeyRouting.keyConfiguration,
+        ...(keyMaxBudget !== null ? { maxBudget: keyMaxBudget } : {}),
+        ...(keyBudgetDuration ? { budgetDuration: keyBudgetDuration } : {}),
+        ...(budget && budget.preset !== "inherit" && budget.rpmLimit
+          ? { rpmLimit: budget.rpmLimit }
+          : {}),
+        ...(budget && budget.preset !== "inherit" && budget.tpmLimit
+          ? { tpmLimit: budget.tpmLimit }
+          : {}),
         metadata: {
           managed_by: "tali",
           tali_project_id: this.store.projectId,
           tali_instance_id: id,
           service_account_id: agent.serviceAccountId ?? `tali-instance-${id}`,
+          ...(budget ? { tali_budget_preset: budget.preset } : {}),
+          ...(budget?.totalBudgetUsd
+            ? { tali_total_budget_usd: String(budget.totalBudgetUsd) }
+            : {}),
         },
-        objectPermissions,
+        objectPermissions: {
+          mcpServers: [],
+          vectorStores: objectPermissions.vectorStores,
+        },
       });
       instanceKey = created.key;
       const keyedAt = new Date().toISOString();
@@ -618,6 +654,7 @@ export class InstanceService {
           }),
         },
         ...(memory.runtime ? { memory: memory.runtime } : {}),
+        mcpGatewayEnabled: false,
       }, agent.durableMemoryId, (agent.skillIds?.length ?? 0) > 0);
       agent = await this.store.save(applyObservedState(agent, runnerState));
       if (operationId) {
@@ -688,11 +725,25 @@ export class InstanceService {
   async destroy(id: string): Promise<boolean> {
     const agent = await this.store.get(id);
     if (!agent) return false;
+    if (!this.jobs.enqueueInstanceLifecycle) {
+      throw new Error(
+        "The Control Worker queue does not support Instance lifecycle jobs.",
+      );
+    }
+    const existingOperation = await this.lifecycle.latestForInstance(
+      id,
+      "delete",
+    );
+    const operation = existingOperation?.status === "queued"
+      || existingOperation?.status === "running"
+      ? existingOperation
+      : await this.lifecycle.create(id, "delete");
     if (agent.status !== "DESTROYING") {
       const { error: _previousError, ...current } = agent;
       await this.store.save({
         ...current,
         status: "DESTROYING",
+        operationId: operation.id,
         logs: [
           ...current.logs,
           "Instance deletion accepted. Runtime cleanup is continuing in the background.",
@@ -702,27 +753,30 @@ export class InstanceService {
     }
     try {
       await this.store.softDelete(id);
-      if (!this.jobs.enqueueInstanceLifecycle) {
-        throw new Error(
-          "The Control Worker queue does not support Instance lifecycle jobs.",
-        );
-      }
-      const operation = await this.lifecycle.create(id, "delete");
       const queueJobId = await this.jobs.enqueueInstanceLifecycle({
         projectId: this.store.projectId,
         instanceId: id,
         operationId: operation.id,
         action: "delete",
       });
-      if (!queueJobId) {
-        throw new Error("Unable to enqueue Instance deletion.");
+      let effectiveOperationId = operation.id;
+      if (queueJobId) {
+        await this.lifecycle.attachQueueJob(operation.id, queueJobId);
+      } else {
+        const attached = await this.lifecycle.latestAttachedForInstance?.(
+          id,
+          "delete",
+        );
+        if (!attached) {
+          throw new Error("Unable to enqueue Instance deletion.");
+        }
+        effectiveOperationId = attached.id;
       }
-      await this.lifecycle.attachQueueJob(operation.id, queueJobId);
       const queued = await this.store.getIncludingDeleted(id);
-      if (queued) {
+      if (queued && !queued.deletionCompletedAt) {
         await this.store.save({
           ...queued,
-          operationId: operation.id,
+          operationId: effectiveOperationId,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -823,6 +877,254 @@ export class InstanceService {
     }
   }
 
+  private scheduleSandboxReload(
+    instanceId: string,
+    sandboxName: string,
+    actor: string,
+  ): void {
+    const reloadFn = this.runner.reloadSandboxSkills;
+    if (!reloadFn) return;
+    void (async () => {
+      try {
+        const runtimeTarget = await this.runnerRuntimeTarget();
+        const reload = await reloadFn(sandboxName, runtimeTarget);
+        const latest = await this.store.get(instanceId);
+        if (!latest) return;
+        await this.store.save({
+          ...latest,
+          updatedAt: new Date().toISOString(),
+          logs: [
+            ...latest.logs,
+            `Runtime synced in Sandbox by ${actor} (${reload.skills.length} Skills${reload.restarted ? ", Fabric reloaded in-place" : ""}).`,
+          ],
+        });
+      } catch (reloadErr) {
+        const latest = await this.store.get(instanceId).catch(() => undefined);
+        if (!latest) return;
+        await this.store
+          .save({
+            ...latest,
+            updatedAt: new Date().toISOString(),
+            logs: [
+              ...latest.logs,
+              `Background Sandbox reload skipped: ${reloadErr instanceof Error ? reloadErr.message : String(reloadErr)}`,
+            ],
+          })
+          .catch(() => undefined);
+      }
+    })();
+  }
+
+  async updateCapabilities(
+    id: string,
+    input: {
+      skillIds?: string[];
+      mcpServerIds?: string[];
+      knowledgeSourceIds?: string[];
+      durableMemoryId?: string | null;
+    },
+    actor: string,
+  ): Promise<{
+    instance: Agent;
+    reloadScheduled?: boolean;
+    reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
+  }> {
+    const current = await this.store.get(id);
+    if (!current) throw new Error("Agent Instance not found.");
+    const catalog = await this.catalog.catalog();
+
+    if (input.skillIds) {
+      const publishedSkillIds = new Set(catalog.skills.map((item) => item.id));
+      for (const skillId of input.skillIds) {
+        if (!publishedSkillIds.has(skillId)) {
+          throw new Error(`Skill "${skillId}" is not available in this Project catalog.`);
+        }
+      }
+    }
+    if (input.mcpServerIds) {
+      const validMcpIds = new Set(catalog.mcpServers.map((item) => item.id));
+      for (const mcpId of input.mcpServerIds) {
+        if (!validMcpIds.has(mcpId)) {
+          throw new Error(`MCP Server "${mcpId}" is not registered in this Project.`);
+        }
+      }
+    }
+    if (input.knowledgeSourceIds) {
+      const validVdbIds = new Set(catalog.vectorDatabases.map((item) => item.id));
+      for (const vdbId of input.knowledgeSourceIds) {
+        if (!validVdbIds.has(vdbId)) {
+          throw new Error(`Vector Database "${vdbId}" is not registered in this Project.`);
+        }
+      }
+    }
+
+    let nextDurableMemoryId = current.durableMemoryId;
+    let nextMemory = current.memory;
+    const memoryChanged =
+      input.durableMemoryId !== undefined &&
+      (input.durableMemoryId ?? undefined) !== current.durableMemoryId;
+
+    if (memoryChanged) {
+      if (current.durableMemoryId) {
+        await this.memories.detachFromAgent(id, actor);
+      }
+      if (input.durableMemoryId) {
+        const durableRuntime = durableMemoryRuntimeTypeForPlatform(
+          current.agentPlatform,
+        );
+        if (!durableRuntime) {
+          throw new Error(`Durable Memory is not supported for ${current.agentPlatform}.`);
+        }
+        const rebindKey = `rebind:${id}:${input.durableMemoryId}:${Date.now()}`;
+        const resolved = await this.memories.resolveForAgent({
+          actorId: actor,
+          displayName: current.name,
+          existingMemoryId: input.durableMemoryId,
+          instanceId: id,
+          requestIdempotencyKey: rebindKey,
+        });
+        await this.memories.bindToAgent({
+          actorId: actor,
+          instanceId: id,
+          memoryId: resolved.memory.id,
+          requestIdempotencyKey: rebindKey,
+          runtimeType: durableRuntime,
+        });
+        nextDurableMemoryId = resolved.memory.id;
+        nextMemory = undefined;
+      } else {
+        nextDurableMemoryId = undefined;
+        nextMemory = { mode: "native", citations: "auto" };
+      }
+    }
+
+    const baseSkillIds = input.skillIds ?? current.skillIds ?? [];
+    const preserveHindsight =
+      Boolean(nextDurableMemoryId) && current.agentPlatform !== "hermes";
+    const normalizedSkillIds = preserveHindsight
+      ? [...new Set([...baseSkillIds, hindsightCodingSkillId])]
+      : [...new Set(baseSkillIds.filter((sid) => sid !== hindsightCodingSkillId))];
+
+    const nextMcpServerIds = input.mcpServerIds
+      ? [...new Set(input.mcpServerIds)]
+      : (current.mcpServerIds ?? []);
+    const nextKnowledgeSourceIds = input.knowledgeSourceIds
+      ? [...new Set(input.knowledgeSourceIds)]
+      : (current.knowledgeSourceIds ?? []);
+
+    const { durableMemoryId: _oldMemId, memory: _oldMem, ...baseCurrent } = current;
+    const candidate: Agent = {
+      ...baseCurrent,
+      skillIds: normalizedSkillIds,
+      mcpServerIds: nextMcpServerIds,
+      knowledgeSourceIds: nextKnowledgeSourceIds,
+      ...(nextDurableMemoryId ? { durableMemoryId: nextDurableMemoryId } : {}),
+      ...(nextMemory ? { memory: nextMemory } : {}),
+      updatedAt: new Date().toISOString(),
+      logs: [
+        ...current.logs,
+        `Capabilities updated by ${actor} (${normalizedSkillIds.length} Skills, ${nextMcpServerIds.length} MCP Servers, ${nextKnowledgeSourceIds.length} Vector DBs, ${nextDurableMemoryId ? "Durable Memory" : "Native Memory"}).`,
+      ],
+    };
+
+    const mcpChanged =
+      input.mcpServerIds !== undefined &&
+      (nextMcpServerIds.length !== (current.mcpServerIds?.length ?? 0) ||
+        nextMcpServerIds.some((mid) => !(current.mcpServerIds ?? []).includes(mid)));
+
+    const saved = await this.store.save(candidate);
+    const needsRuntimeReload =
+      input.skillIds !== undefined || memoryChanged || mcpChanged;
+    const reloadScheduled = Boolean(
+      saved.status === "READY" &&
+        needsRuntimeReload &&
+        this.runner.reloadSandboxSkills,
+    );
+    if (reloadScheduled) {
+      this.scheduleSandboxReload(saved.id, saved.sandboxName, actor);
+    }
+
+    return { instance: saved, reloadScheduled };
+  }
+
+  async updateSkills(
+    id: string,
+    skillIds: string[],
+    actor: string,
+  ): Promise<{
+    instance: Agent;
+    reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
+  }> {
+    const current = await this.store.get(id);
+    if (!current) throw new Error("Agent Instance not found.");
+    const catalog = await this.catalog.catalog();
+    const publishedSkillIds = new Set(catalog.skills.map((item) => item.id));
+    for (const skillId of skillIds) {
+      if (!publishedSkillIds.has(skillId)) {
+        throw new Error(`Skill "${skillId}" is not available in this Project catalog.`);
+      }
+    }
+    const preserveHindsight =
+      Boolean(current.durableMemoryId) && current.agentPlatform !== "hermes";
+    const normalizedSkillIds = preserveHindsight
+      ? [...new Set([...skillIds, hindsightCodingSkillId])]
+      : [...new Set(skillIds.filter((sid) => sid !== hindsightCodingSkillId))];
+    const updatedAt = new Date().toISOString();
+    let saved = await this.store.save({
+      ...current,
+      skillIds: normalizedSkillIds,
+      updatedAt,
+      logs: [
+        ...current.logs,
+        `Skills updated (${normalizedSkillIds.length}) by ${actor}.`,
+      ],
+    });
+    let reload:
+      | { status: string; platform?: string; skills: string[]; restarted: boolean }
+      | undefined;
+    if (saved.status === "READY" && this.runner.reloadSandboxSkills) {
+      const runtimeTarget = await this.runnerRuntimeTarget();
+      reload = await this.runner.reloadSandboxSkills(saved.sandboxName, runtimeTarget);
+      saved = await this.store.save({
+        ...saved,
+        updatedAt: new Date().toISOString(),
+        logs: [
+          ...saved.logs,
+          `Skills reloaded in Sandbox (${reload.skills.length} installed${reload.restarted ? ", Fabric reloaded" : ""}).`,
+        ],
+      });
+    }
+    return { instance: saved, ...(reload ? { reload } : {}) };
+  }
+
+  async reloadSkills(
+    id: string,
+    actor: string,
+  ): Promise<{
+    instance: Agent;
+    reloadScheduled: boolean;
+  }> {
+    const current = await this.store.get(id);
+    if (!current) throw new Error("Agent Instance not found.");
+    if (current.status !== "READY") {
+      throw new Error("Agent must be READY to sync capabilities dynamically.");
+    }
+    if (!this.runner.reloadSandboxSkills) {
+      throw new Error("Dynamic runtime sync is not available for this runner.");
+    }
+    this.scheduleSandboxReload(current.id, current.sandboxName, actor);
+    return { instance: current, reloadScheduled: true };
+  }
+
+  async getResources(id: string): Promise<InstanceResourcesSnapshot> {
+    const current = await this.store.get(id);
+    if (!current) throw new Error("Agent Instance not found.");
+    const runtimeTarget = await this.runnerRuntimeTarget();
+    const openShellTarget = runtimeTarget ? resolveOpenShellTarget(runtimeTarget) : undefined;
+    const namespace = runtimeTarget?.namespace || this.store.projectId;
+    return collectInstanceResources(current, namespace, openShellTarget);
+  }
+
   async updateAccessPolicies(
     id: string,
     accessPolicyIds: string[],
@@ -837,55 +1139,8 @@ export class InstanceService {
       updatedAt: new Date().toISOString(),
       logs: [...current.logs, `Access Policies updated by ${actor}.`],
     };
-    const [permissions, previousPermissions] = await Promise.all([
-      this.accessPolicies.permissionsForAgent(next),
-      this.accessPolicies.permissionsForAgent(current),
-    ]);
-    if (current.liteLLMTokenId) {
-      if (!this.litellm.updateInstanceObjectPermissions) {
-        throw new Error("LiteLLM key permission updates are unavailable.");
-      }
-      await this.litellm.updateInstanceObjectPermissions(
-        current.liteLLMTokenId,
-        permissions,
-      );
-    }
-    try {
-      await this.store.replaceAgentAccessPolicies(id, accessPolicyIds, actor);
-      return await this.store.save(next);
-    } catch (error) {
-      const rollbackFailures: string[] = [];
-      try {
-        await this.store.replaceAgentAccessPolicies(
-          id,
-          current.accessPolicyIds,
-          `${actor} (rollback)`,
-        );
-      } catch (rollbackError) {
-        rollbackFailures.push(
-          `database: ${rollbackError instanceof Error ? rollbackError.message : "unknown error"}`,
-        );
-      }
-      if (current.liteLLMTokenId) {
-        try {
-          await this.litellm.updateInstanceObjectPermissions!(
-            current.liteLLMTokenId,
-            previousPermissions,
-          );
-        } catch (rollbackError) {
-          rollbackFailures.push(
-            `LiteLLM: ${rollbackError instanceof Error ? rollbackError.message : "unknown error"}`,
-          );
-        }
-      }
-      if (rollbackFailures.length) {
-        throw new Error(
-          `Access Policy assignment failed and rollback was incomplete (${rollbackFailures.join("; ")}).`,
-          { cause: error },
-        );
-      }
-      throw error;
-    }
+    await this.store.replaceAgentAccessPolicies(id, accessPolicyIds, actor);
+    return this.store.save(next);
   }
 
   private async modelKeyRouting(routing: ModelRouting): Promise<{

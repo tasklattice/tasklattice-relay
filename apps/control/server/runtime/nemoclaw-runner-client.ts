@@ -36,6 +36,7 @@ export interface CreateSandboxInput {
   instanceId: string;
   projectRuntimeBridgeToken?: string;
   durableMemoryEnabled?: boolean;
+  mcpGatewayEnabled?: boolean;
   sandboxImage?: string;
   sandboxResources?: { cpu?: string; memory?: string };
   runTelemetry: { endpoint: string; token: string };
@@ -70,6 +71,10 @@ export interface RunnerClient {
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox>;
+  reloadSandboxSkills?(
+    name: string,
+    runtimeTarget?: RunnerRuntimeTarget,
+  ): Promise<{ status: string; platform?: string; skills: string[]; restarted: boolean }>;
   getHealth(): Promise<RunnerHealth>;
   terminalWebSocketUrl(
     name: string,
@@ -199,6 +204,13 @@ export class NemoClawRunnerClient implements RunnerClient {
       ).data;
     }
     return getLocalOpenShellRunner().getSandboxAudit(name, runtimeTarget);
+  }
+
+  reloadSandboxSkills(
+    name: string,
+    runtimeTarget?: RunnerRuntimeTarget,
+  ): Promise<{ status: string; platform?: string; skills: string[]; restarted: boolean }> {
+    return getLocalOpenShellRunner().reloadSandboxSkills(name, runtimeTarget);
   }
 
   destroySandbox(

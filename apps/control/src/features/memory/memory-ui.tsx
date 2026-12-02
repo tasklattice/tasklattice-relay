@@ -148,16 +148,16 @@ export function CursorPagination({
   totalCount: number;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
-      <p className="text-xs text-muted-foreground" aria-live="polite">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-2.5 sm:px-5">
+      <p className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
         Showing {itemCount} of {totalCount}
       </p>
       <div className="flex gap-2">
-        <Button type="button" variant="outline" className="h-11" disabled={!canPrevious} onClick={onPrevious}>
-          <ArrowLeft /> Previous
+        <Button type="button" variant="outline" className="h-8 px-2.5 text-xs" disabled={!canPrevious} onClick={onPrevious}>
+          <ArrowLeft className="size-3.5" /> Previous
         </Button>
-        <Button type="button" variant="outline" className="h-11" disabled={!canNext} onClick={onNext}>
-          Next <ArrowRight />
+        <Button type="button" variant="outline" className="h-8 px-2.5 text-xs" disabled={!canNext} onClick={onNext}>
+          Next <ArrowRight className="size-3.5" />
         </Button>
       </div>
     </div>

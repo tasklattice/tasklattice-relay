@@ -12,7 +12,7 @@ export default defineHandler(async (event) => {
     return unauthorizedResponse(error);
   }
   try {
-    await requireProjectRole(event.req, ["admin", "developer"]);
+    await requireProjectRole(event.req, ["admin"]);
     const projectId = decodeURIComponent(event.context.params?.projectId ?? "");
     const body = uploadSkillBundleSchema.parse(await event.req.json());
     const service = await getResourceCatalogService(event.req);

@@ -147,9 +147,9 @@ export function ConversationSheet({
               <p className="text-xs leading-5 text-muted-foreground">Choose each message that must be replaced. Existing derived content is invalidated before the redacted source is extracted again.</p>
             </div>
           ) : null}
-          {conversation.summary ? <section><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Summary</h3><p className="mt-2 text-sm leading-6">{conversation.summary}</p></section> : null}
+          {conversation.summary ? <section><h3 className="text-xs font-semibold text-muted-foreground">Summary</h3><p className="mt-2 text-sm leading-6">{conversation.summary}</p></section> : null}
           <section aria-labelledby="conversation-messages-heading">
-            <h3 id="conversation-messages-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Messages</h3>
+            <h3 id="conversation-messages-heading" className="text-xs font-semibold text-muted-foreground">Messages</h3>
             <div className="mt-3 space-y-3">
               {conversation.messages.map((message) => {
                 const selected = selectedMessages.includes(message.id);
@@ -307,7 +307,7 @@ export function ExperienceSheet({
     >
       {current ? <div className="space-y-6">
         {editing ? <ExperienceForm draft={draft} onChange={set} /> : <ExperienceView experience={current} />}
-        <section id="experience-evidence" className="scroll-mt-6" aria-labelledby="experience-evidence-heading"><h3 ref={evidenceHeading} id="experience-evidence-heading" tabIndex={-1} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground outline-none">Source evidence</h3><div className="mt-3"><EvidenceList evidence={current.evidence} sourceIds={current.sourceDocumentIds} /></div></section>
+        <section id="experience-evidence" className="scroll-mt-6" aria-labelledby="experience-evidence-heading"><h3 ref={evidenceHeading} id="experience-evidence-heading" tabIndex={-1} className="text-xs font-semibold text-muted-foreground outline-none">Source evidence</h3><div className="mt-3"><EvidenceList evidence={current.evidence} sourceIds={current.sourceDocumentIds} /></div></section>
         {conflict ? <MemoryConflictNotice entity="Experience" onReload={() => onOpenChange(false)} /> : null}
         {update.error && !conflict ? <MemoryNotice tone="error">{errorMessage(update.error)}</MemoryNotice> : null}
         {status.error ? <MemoryNotice tone="error">{errorMessage(status.error)}</MemoryNotice> : null}
@@ -321,7 +321,7 @@ function ExperienceView({ experience }: { experience: MemoryExperience }) {
     <MemoryField label="Summary" value={experience.summary} />
     <MemoryField label="Situation" value={experience.situation} />
     <MemoryField label="Goal" value={experience.goal} />
-    <section><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</h3>{experience.actions.length ? <ol className="mt-2 space-y-2 pl-5 text-sm leading-6">{experience.actions.map((action, index) => <li key={`${action}-${index}`} className="list-decimal pl-1">{action}</li>)}</ol> : <p className="mt-2 text-sm text-muted-foreground">No actions recorded.</p>}</section>
+    <section><h3 className="text-xs font-semibold text-muted-foreground">Actions</h3>{experience.actions.length ? <ol className="mt-2 space-y-2 pl-5 text-sm leading-6">{experience.actions.map((action, index) => <li key={`${action}-${index}`} className="list-decimal pl-1">{action}</li>)}</ol> : <p className="mt-2 text-sm text-muted-foreground">No actions recorded.</p>}</section>
     <MemoryField label="Outcome" value={experience.outcome} />
     <MemoryField label="Lesson learned" value={experience.lessonLearned} />
   </div>;
@@ -359,7 +359,7 @@ function FormText({ id, label, onChange, value }: { id: string; label: string; o
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label><Textarea id={id} className="min-h-28" value={value} onChange={(event) => onChange(event.target.value)} /></div>;
 }
 function MemoryField({ label, value }: { label: string; value: string }) {
-  return <section><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{value || "Not recorded."}</p></section>;
+  return <section><h3 className="text-xs font-semibold text-muted-foreground">{label}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{value || "Not recorded."}</p></section>;
 }
 
 function EvidenceList({ evidence, sourceIds = [] }: { evidence: MemoryItem["evidence"]; sourceIds?: string[] }) {
@@ -372,7 +372,7 @@ function EvidenceList({ evidence, sourceIds = [] }: { evidence: MemoryItem["evid
 
 function EvidenceIds({ ids }: { ids: string[] }) {
   const headingId = useId();
-  return <section aria-labelledby={headingId}><h3 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Source documents</h3><div className="mt-2 flex flex-wrap gap-2">{ids.map((id) => <code key={id} className="rounded-md border bg-muted/30 px-2 py-1 text-[11px]">{id}</code>)}</div></section>;
+  return <section aria-labelledby={headingId}><h3 id={headingId} className="text-xs font-semibold text-muted-foreground">Source documents</h3><div className="mt-2 flex flex-wrap gap-2">{ids.map((id) => <code key={id} className="rounded-md border bg-muted/30 px-2 py-1 text-[11px]">{id}</code>)}</div></section>;
 }
 
 function experienceDraft(experience: MemoryExperience | null | undefined): ExperienceDraft {

@@ -46,7 +46,7 @@ try {
   for (const platform of ['hermes']) {
     const instance = instances.find(x => x.agentPlatform === platform && x.status === 'READY');
     assert(instance, `A Ready ${platform} instance is required.`);
-    const publicPath = `/${projectId}/${instance.id}/ui/`;
+    const publicPath = `/${projectId}/instances/${instance.id}/ui/`;
     const anonymous = await fetch(new URL(publicPath, baseUrl));
     assert.equal(anonymous.status, 401); await anonymous.body?.cancel();
     const withoutSlash = await fetch(new URL(publicPath.slice(0, -1), baseUrl));

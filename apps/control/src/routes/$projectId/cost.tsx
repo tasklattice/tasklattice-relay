@@ -196,7 +196,7 @@ function ModelCostPage() {
 
   return (
     <div className="space-y-3 font-sans">
-      <PageHeader title="Model cost" description="Gateway costs attributed to Work, Tasks, and Agents. Amounts may differ from provider invoices." />
+      <PageHeader title="Model Cost" />
 
       {isPending ? <CostSkeleton /> : error ? (
         <>

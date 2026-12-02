@@ -18,6 +18,7 @@ export interface ProvisionInput {
   instanceId: string;
   projectRuntimeBridgeToken?: string;
   durableMemoryEnabled?: boolean;
+  mcpGatewayEnabled?: boolean;
   sandboxImage?: string;
   sandboxResources?: {
     cpu?: string | undefined;

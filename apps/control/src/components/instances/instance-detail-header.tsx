@@ -122,14 +122,13 @@ export function InstanceHeader({
             onOpenTerminalDrawer ? (
               <Button
                 type="button"
-                className="min-h-11"
                 aria-pressed={terminalDrawerOpen}
                 onClick={onOpenTerminalDrawer}
               >
                 Open TUI <SquareTerminal />
               </Button>
             ) : (
-              <Button asChild className="min-h-11">
+              <Button asChild>
                 <Link
                   to="/$projectId/instances/$instanceId"
                   params={{ projectId, instanceId: agent.id }}
@@ -143,13 +142,13 @@ export function InstanceHeader({
             <DisabledAction
               reason={access.terminal.disabledReason ?? "Terminal unavailable"}
             >
-              <Button disabled className="min-h-11">
+              <Button disabled>
                 Open TUI <SquareTerminal />
               </Button>
             </DisabledAction>
           ) : access.webUI.enabled && access.webUI.url ? (
             <>
-              <Button asChild className="min-h-11">
+              <Button asChild>
                 <a
                   href={access.webUI.url}
                   target="_blank"
@@ -164,7 +163,6 @@ export function InstanceHeader({
                     <Button
                       type="button"
                       variant="outline"
-                      className="min-h-11"
                       aria-pressed={terminalDrawerOpen}
                       aria-label="Toggle terminal drawer (Ctrl+`)"
                       onClick={onOpenTerminalDrawer}
@@ -181,14 +179,14 @@ export function InstanceHeader({
             <DisabledAction
               reason={access.webUI.disabledReason ?? "Agent unavailable"}
             >
-              <Button disabled className="min-h-11">
+              <Button disabled>
                 Open Agent <ExternalLink />
               </Button>
             </DisabledAction>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="min-h-11">
+              <Button variant="outline">
                 More <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>

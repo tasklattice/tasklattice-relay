@@ -251,7 +251,7 @@ function AgentDeveloper() {
         <div className="mt-2 flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="min-w-0 max-w-4xl">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-[1.75rem] font-medium tracking-[-0.03em]">{agent.name}</h1>
+              <h1 className="font-display text-2xl font-semibold leading-8 tracking-[-0.025em]">{agent.name}</h1>
               <Badge variant="outline">{agent.executionMode === "WORKFLOW" ? "Workflow Agent" : "Adaptive Agent"}</Badge>
               <span className={cn(
                 "inline-flex min-h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",

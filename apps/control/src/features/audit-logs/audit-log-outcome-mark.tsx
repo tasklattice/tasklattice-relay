@@ -1,6 +1,12 @@
 import type { PlatformAuditLogEvent } from "@tali/contracts";
 import { cn } from "@/lib/utils";
 
+const outcomeLabels: Record<PlatformAuditLogEvent["outcome"], string> = {
+  success: "Success",
+  denied: "Denied",
+  failed: "Failed",
+};
+
 export function AuditLogOutcomeMark({
   outcome,
 }: {
@@ -8,26 +14,26 @@ export function AuditLogOutcomeMark({
 }) {
   const tone =
     outcome === "success"
-      ? "text-emerald-700 dark:text-emerald-300"
+      ? "border-success-border bg-success-surface text-success"
       : outcome === "denied"
-        ? "text-amber-800 dark:text-amber-300"
-        : "text-destructive";
+        ? "border-warning-border bg-warning-surface text-warning"
+        : "border-destructive-border bg-destructive-surface text-destructive";
   const dot =
     outcome === "success"
-      ? "bg-emerald-500"
+      ? "bg-success"
       : outcome === "denied"
-        ? "bg-amber-500"
+        ? "bg-warning"
         : "bg-destructive";
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.04em]",
+        "inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium",
         tone,
       )}
     >
       <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
-      {outcome}
+      {outcomeLabels[outcome] ?? outcome}
     </span>
   );
 }

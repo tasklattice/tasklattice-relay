@@ -15,6 +15,7 @@ const routeLabelKeys = {
   "vector-databases": "routes.vectorDatabases",
   memory: "routes.memory",
   "mcp-servers": "routes.mcpServers",
+  personas: "routes.personas",
   notifications: "routes.notifications",
   account: "routes.account",
   requests: "routes.requests",

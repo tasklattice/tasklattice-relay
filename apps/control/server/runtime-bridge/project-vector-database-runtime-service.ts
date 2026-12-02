@@ -91,9 +91,6 @@ export class ProjectVectorDatabaseRuntimeService {
   ): Promise<Instance> {
     const coordinator = await this.store.get(coordinatorInstanceId);
     if (!coordinator) throw new Error("Coordinator Instance was not found.");
-    if (coordinator.agentPlatform !== "hermes") {
-      throw new Error("Vector Database runtime tools are available to Hermes Instances only.");
-    }
     return coordinator;
   }
 

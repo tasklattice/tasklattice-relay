@@ -289,6 +289,7 @@ export class AgentGardenService {
         ),
         ...persistedAgents.filter(
           (agent) =>
+            agent.source !== "BUILT_IN" &&
             !builtInIds.has(agent.id) &&
             !databaseIds.has(agent.id),
         ),

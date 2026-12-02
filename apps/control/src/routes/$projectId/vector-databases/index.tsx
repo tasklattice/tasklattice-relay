@@ -16,6 +16,7 @@ import {
   VectorStoreProviderSelect,
 } from "@/components/knowledge/vector-store-provider";
 import { EntitySheet } from "@/components/shared/entity-sheet";
+import { formatEnumStatusLabel } from "@/components/shared/catalog-primitives";
 import { StatusDot } from "@/components/shared/status-dot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -99,11 +100,11 @@ function VectorDatabases() {
       <PageHeader
         title="Vector Databases"
         actions={!permissions.canCreateVectorDatabases && !permissions.canManageProject ? undefined : models.isPending ? (
-          <Button className="h-11" disabled>Checking embedding…</Button>
+          <Button disabled>Checking embedding…</Button>
         ) : models.error ? (
-          <Button className="h-11" disabled>Embedding unavailable</Button>
+          <Button disabled>Embedding unavailable</Button>
         ) : !embeddingModelReady && permissions.canManageProject ? (
-          <Button asChild className="h-11">
+          <Button asChild>
             <Link
               to="/$projectId/setting"
               params={{ projectId }}
@@ -115,7 +116,6 @@ function VectorDatabases() {
         ) : embeddingModelReady ? (
           <Button
             variant="create"
-            className="h-11"
             disabled={!permissions.canCreateVectorDatabases}
             onClick={() => { setDraft(emptyDraft); setFormError(""); setFormAttempted(false); create.reset(); setFormOpen(true); }}
           >
@@ -155,13 +155,13 @@ function VectorDatabases() {
                 <span className="flex min-w-0 items-start gap-3">
                   <VectorStoreProviderIcon provider={item.provider} />
                   <span className="min-w-0 pt-0.5">
-                    <strong className="block truncate">{item.name}</strong>
+                    <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
                     <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.description}</span>
 
                   </span>
                 </span>
                 <Fact label="Provider" value={getVectorStoreProvider(item.provider).label} />
-                <StatusDot label={item.status} tone={item.status === "REGISTERED" ? "success" : "danger"} />
+                <StatusDot label={formatEnumStatusLabel(item.status)} tone={item.status === "REGISTERED" ? "success" : "danger"} />
                 <span className="grid size-11 place-items-center text-muted-foreground"><ArrowRight className="size-4" /></span>
               </button>
             )) : (

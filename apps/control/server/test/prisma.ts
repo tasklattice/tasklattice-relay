@@ -100,11 +100,21 @@ export function createTestPrisma(): PrismaClient {
   memory.public.none(claudeHarnessMigration);
   memory.public.none(openclawHarnessMigration);
   memory.public.none("UPDATE tasklattice.projects SET name = 'admin' WHERE id = 'individual';");
+  memory.public.none("DELETE FROM tasklattice.skills WHERE project_id = 'individual';");
   for (const [sortOrder, skill] of developmentResourceCatalog.skills.entries()) {
     const payload = JSON.stringify(skill).replaceAll("'", "''");
     memory.public.none(
       `INSERT INTO tasklattice.skills (project_id, id, payload, sort_order)
        VALUES ('individual', '${skill.id}', '${payload}'::jsonb, ${sortOrder})
+       ON CONFLICT (project_id, id) DO UPDATE
+         SET payload = EXCLUDED.payload, sort_order = EXCLUDED.sort_order;`,
+    );
+  }
+  for (const [sortOrder, role] of developmentResourceCatalog.specializations.entries()) {
+    const payload = JSON.stringify(role).replaceAll("'", "''");
+    memory.public.none(
+      `INSERT INTO tasklattice.agent_specializations (project_id, id, payload, sort_order)
+       VALUES ('individual', '${role.id}', '${payload}'::jsonb, ${sortOrder})
        ON CONFLICT (project_id, id) DO UPDATE
          SET payload = EXCLUDED.payload, sort_order = EXCLUDED.sort_order;`,
     );

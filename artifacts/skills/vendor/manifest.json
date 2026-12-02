@@ -25,17 +25,6 @@
       "fileCount": 2
     },
     {
-      "skillId": "onboarding-guidance",
-      "version": "1.1.0",
-      "archive": "onboarding-guidance-1.1.0.tar.gz",
-      "archiveFormat": "tar+gzip",
-      "contentType": "application/gzip",
-      "digest": "sha256:7af39a0b0ecd29dbeae29f35984cd33d43ee8b8f9399a3e568872f1b25b4f0cb",
-      "compressedSizeBytes": 1170,
-      "unpackedSizeBytes": 1912,
-      "fileCount": 2
-    },
-    {
       "skillId": "data-extraction",
       "version": "1.3.0",
       "archive": "data-extraction-1.3.0.tar.gz",
@@ -59,25 +48,25 @@
     },
     {
       "skillId": "incident-triage",
-      "version": "2.2.0",
-      "archive": "incident-triage-2.2.0.tar.gz",
+      "version": "3.0.0",
+      "archive": "incident-triage-3.0.0.tar.gz",
       "archiveFormat": "tar+gzip",
       "contentType": "application/gzip",
-      "digest": "sha256:848d86e5dd79890557b2af2af4fcfa35a96b01cae48a36f589bbdeb78caef8ea",
-      "compressedSizeBytes": 1155,
-      "unpackedSizeBytes": 1838,
-      "fileCount": 2
+      "digest": "sha256:c527f8cd12dc312cbacaf781d01fd6145d5af2092676baacae435b2ba245935e",
+      "compressedSizeBytes": 5144,
+      "unpackedSizeBytes": 11293,
+      "fileCount": 3
     },
     {
       "skillId": "infrastructure-change-review",
-      "version": "1.8.0",
-      "archive": "infrastructure-change-review-1.8.0.tar.gz",
+      "version": "2.0.0",
+      "archive": "infrastructure-change-review-2.0.0.tar.gz",
       "archiveFormat": "tar+gzip",
       "contentType": "application/gzip",
-      "digest": "sha256:bb0018cf4efc91282f9810a983ac4e57bf652a28946382288e7919d1f08a9dfc",
-      "compressedSizeBytes": 1142,
-      "unpackedSizeBytes": 1905,
-      "fileCount": 2
+      "digest": "sha256:debd48f5a9b7bb25cc7d2c98f54b602ceb8539fc397b3fef5a48d9af18282877",
+      "compressedSizeBytes": 6983,
+      "unpackedSizeBytes": 17383,
+      "fileCount": 4
     },
     {
       "skillId": "customer-conversation-summary",
@@ -103,25 +92,25 @@
     },
     {
       "skillId": "skill-sql-query",
-      "version": "1.4.2",
-      "archive": "skill-sql-query-1.4.2.tar.gz",
+      "version": "2.0.0",
+      "archive": "skill-sql-query-2.0.0.tar.gz",
       "archiveFormat": "tar+gzip",
       "contentType": "application/gzip",
-      "digest": "sha256:28bbcc9f8ab4c3f40af7578e3c4b564d945cb043aa51fa36c9d8d8d194075c69",
-      "compressedSizeBytes": 1101,
-      "unpackedSizeBytes": 1810,
-      "fileCount": 2
+      "digest": "sha256:e53700e7e2116ddee1fd11251b57fa88a9af179ac818b0799ca47528af0ebcb9",
+      "compressedSizeBytes": 6982,
+      "unpackedSizeBytes": 15793,
+      "fileCount": 3
     },
     {
       "skillId": "skill-code-generation",
-      "version": "0.9.0",
-      "archive": "skill-code-generation-0.9.0.tar.gz",
+      "version": "2.0.0",
+      "archive": "skill-code-generation-2.0.0.tar.gz",
       "archiveFormat": "tar+gzip",
       "contentType": "application/gzip",
-      "digest": "sha256:4e211a1999cc7f704251c87820a6704e38385114004104503a89661018291da8",
-      "compressedSizeBytes": 1166,
-      "unpackedSizeBytes": 1957,
-      "fileCount": 2
+      "digest": "sha256:cb8957bbe8eb2282bef98cae1ed7c9f2a8749737393b9f8596b6ff67515126f5",
+      "compressedSizeBytes": 8185,
+      "unpackedSizeBytes": 18914,
+      "fileCount": 3
     },
     {
       "skillId": "skill-web-research",
@@ -147,14 +136,14 @@
     },
     {
       "skillId": "kubernetes-expert",
-      "version": "1.0.0",
-      "archive": "kubernetes-expert-1.0.0.tar.gz",
+      "version": "2.0.0",
+      "archive": "kubernetes-expert-2.0.0.tar.gz",
       "archiveFormat": "tar+gzip",
       "contentType": "application/gzip",
-      "digest": "sha256:4aa0f6022a9e9fe4fcc390f7586c2b4dc30dfbb124269184d482c4a59c2ff76e",
-      "compressedSizeBytes": 1124,
-      "unpackedSizeBytes": 1808,
-      "fileCount": 2
+      "digest": "sha256:f7dcc7cbb5895710319f9f52fe5a6dd79e0bb7a00f7a33fb8c00fad2d1fd55a1",
+      "compressedSizeBytes": 5050,
+      "unpackedSizeBytes": 11368,
+      "fileCount": 3
     },
     {
       "skillId": "ocp-expert",
@@ -177,6 +166,72 @@
       "compressedSizeBytes": 20955,
       "unpackedSizeBytes": 82447,
       "fileCount": 1
+    },
+    {
+      "skillId": "systematic-debugging",
+      "version": "1.0.0",
+      "archive": "systematic-debugging-1.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:f95e84e17dc1d25b4f9afcc35e01dba8a73fc5a082478bec262513a87fa64ace",
+      "compressedSizeBytes": 11151,
+      "unpackedSizeBytes": 30127,
+      "fileCount": 7
+    },
+    {
+      "skillId": "security-best-practices",
+      "version": "1.0.0",
+      "archive": "security-best-practices-1.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:c5ffd57f57664c50ece593f073a7b8dcdecc467c019cc396848db66466cdf321",
+      "compressedSizeBytes": 126700,
+      "unpackedSizeBytes": 411747,
+      "fileCount": 13
+    },
+    {
+      "skillId": "mcp-builder",
+      "version": "1.0.0",
+      "archive": "mcp-builder-1.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:573881c32c18e8a109d919862e45b25c1ab65833ee3c9f770ccdade2a1124c9d",
+      "compressedSizeBytes": 47931,
+      "unpackedSizeBytes": 159159,
+      "fileCount": 11
+    },
+    {
+      "skillId": "gh-fix-ci",
+      "version": "1.0.0",
+      "archive": "gh-fix-ci-1.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:2b1333e2367045f62b41ede6006bb24a7e581190ed85b55dc9c6fdf24b0db3d0",
+      "compressedSizeBytes": 9500,
+      "unpackedSizeBytes": 29949,
+      "fileCount": 4
+    },
+    {
+      "skillId": "design-taste-frontend",
+      "version": "2.0.0",
+      "archive": "design-taste-frontend-2.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:777b94594ddfaf20400dd148db6d7fd05c7ba24b14d65466c05f6de943a2dffb",
+      "compressedSizeBytes": 738769,
+      "unpackedSizeBytes": 2424169,
+      "fileCount": 39
+    },
+    {
+      "skillId": "asd-ste100",
+      "version": "0.4.0",
+      "archive": "asd-ste100-0.4.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:5b1f8b0ea9f6cdf4e67c2426938d9d8740c38b060ad077b9545b8110e8c9a6c8",
+      "compressedSizeBytes": 20412,
+      "unpackedSizeBytes": 61444,
+      "fileCount": 7
     }
   ]
 }

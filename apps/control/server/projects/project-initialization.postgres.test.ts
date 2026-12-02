@@ -104,10 +104,10 @@ describe.skipIf(!url)("Project initialization on PostgreSQL", () => {
     const job = (operationId: string, retryCount = 0) => ({
       data: { projectId: id, operationId }, retryCount, retryLimit: 25,
     }) as ControlJobMetadata<{ projectId: string; operationId: string }>;
-    const agentId = registered ? randomUUID() : "a2a-github-daily-triage";
+    const agentId = registered ? randomUUID() : "a2a-git-activity-digest";
     if (registered) {
       await store.saveAgent({
-        ...databaseAgentCatalog.find((agent) => agent.id === "a2a-github-daily-triage")!,
+        ...databaseAgentCatalog.find((agent) => agent.id === "a2a-git-activity-digest")!,
         id: agentId, source: "PROJECT_REGISTERED",
       }, "local-admin");
     }
@@ -337,7 +337,7 @@ describe.skipIf(!url)("Project initialization on PostgreSQL", () => {
       await gate;
       return {
         endpoint: "https://agents.example.com/a2a", agentCardUrl: "https://agents.example.com/card",
-        a2a: databaseAgentCatalog.find((agent) => agent.id === "a2a-github-daily-triage")!.a2a!, skills: [],
+        a2a: databaseAgentCatalog.find((agent) => agent.id === "a2a-git-activity-digest")!.a2a!, skills: [],
       };
     });
     const garden = new AgentGardenService(f.store, undefined, { discover }, undefined, f.runtime, undefined, onboard.operationId);

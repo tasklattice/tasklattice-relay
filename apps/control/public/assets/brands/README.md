@@ -56,3 +56,13 @@ Keep it unmodified and do not imply Anthropic endorsement.
 
 The OpenClaw Avatar identifies the OpenClaw Harness option across Agent Garden,
 creation selectors, and Instance pages.
+
+## Git
+
+- File: `git-icon.png`
+- Source: https://git-scm.com/images/logos/downloads/Git-Icon-1788C.png
+- Downloaded: 2026-12-01
+- SHA-256: `3585b2ebe81259786804764bdf0777d34c1f40264f9826f8835ffd1063be4959`
+
+Git Logo by Jason Long, licensed under Creative Commons Attribution 3.0 Unported
+License. Identifies built-in Git A2A Agents in Agent Garden.

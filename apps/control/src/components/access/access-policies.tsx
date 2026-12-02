@@ -1,171 +1,200 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowRight,
-  Clock3,
+  Eye,
   Plus,
-  ServerCog,
+  RefreshCw,
+  Search,
   ShieldCheck,
-  type LucideIcon,
 } from "lucide-react";
 
 import { AccessPolicyEditorSheet } from "@/components/access/access-policy-editor-sheet";
 import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
+import {
+  ResourceActionTooltip,
+  ResourceTable,
+  ResourceTableShell,
+  ResourceTimestamp,
+  resourceTableBodyClass,
+  resourceTableCellClass,
+  resourceTableHeaderCellClass,
+  resourceTableHeaderRowClass,
+  resourceTableRowClass,
+} from "@/components/shared/resource-table";
+import { StatusBadge } from "@/components/shared/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-} from "@/components/ui/card";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 export function AccessPolicies({ projectId }: { projectId: string }) {
   const scope = useProjectQueryScope();
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
   const policies = useQuery({
     queryKey: scope.key("access-policies"),
     queryFn: api.listAccessPolicies,
   });
 
+  const allPolicies = policies.data ?? [];
+  const visible = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return allPolicies;
+    return allPolicies.filter((policy) =>
+      `${policy.name} ${policy.status} v${policy.revision}`.toLowerCase().includes(normalized),
+    );
+  }, [allPolicies, query]);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Access Policies"
-        description="Active revisions control MCP tools. Deny rules take precedence over allow rules."
-        actions={<Button variant="create" onClick={() => setCreating(true)}><Plus />Create policy</Button>}
+        actions={<Button variant="create" onClick={() => setCreating(true)}><Plus />Create Policy</Button>}
       />
 
-      <Card variant="data">
-        <CardContent className="p-0">
-          {policies.isLoading ? (
-            <div className="px-5 py-16 text-center text-sm text-muted-foreground">
-              Loading Access Policies from PostgreSQL…
+      <ResourceTableShell
+        toolbar={(
+          <>
+            <label className="w-full sm:w-72">
+              <span className="sr-only">Search Access Policies</span>
+              <InputGroup className="h-9 rounded-md">
+                <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
+                <InputGroupInput
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Filter by policy name…"
+                />
+              </InputGroup>
+            </label>
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden text-xs tabular-nums text-muted-foreground sm:block">
+                {policies.isLoading
+                  ? "Loading…"
+                  : `${visible.length} of ${allPolicies.length} ${allPolicies.length === 1 ? "policy" : "policies"}`}
+              </span>
+              <ResourceActionTooltip label={policies.isFetching ? "Refreshing" : "Refresh"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  disabled={policies.isFetching}
+                  aria-label="Refresh Access Policies"
+                  onClick={() => void policies.refetch()}
+                >
+                  {policies.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />}
+                </Button>
+              </ResourceActionTooltip>
             </div>
-          ) : policies.error ? (
-            <div className="px-5 py-12 text-center">
-              <p role="alert" className="text-sm text-destructive">
-                {policies.error.message}
-              </p>
-              <Button
-                className="mt-4"
-                variant="outline"
-                onClick={() => void policies.refetch()}
-              >
-                Retry
-              </Button>
-            </div>
-          ) : !policies.data?.length ? (
-            <div className="px-5 py-16 text-center">
-              <ShieldCheck className="mx-auto size-8 text-muted-foreground" />
-              <h2 className="mt-4 font-semibold">No Access Policies yet</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                Create a policy from discovered MCP tools, then select it
-                directly when creating or configuring an Instance.
-              </p>
-              <Button className="mt-5" onClick={() => setCreating(true)}>
-                <Plus /> Create first policy
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="hidden grid-cols-[minmax(0,1fr)_7rem_7rem_6rem_10rem] gap-4 border-b bg-muted/25 px-5 py-3 text-xs font-medium text-muted-foreground md:grid">
-                <span>Policy</span>
-                <span>Status</span>
-                <span>Servers</span>
-                <span>Version</span>
-                <span>Updated</span>
-              </div>
-              <div className="divide-y">
-                {policies.data.map((policy) => (
-                  <Link
-                    key={policy.id}
-                    to="/$projectId/access-policies/$policyId"
-                    params={{ projectId, policyId: policy.id }}
-                    className="group relative grid min-h-24 gap-3 px-5 py-4 transition-colors hover:bg-muted/35 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring md:grid-cols-[minmax(0,1fr)_7rem_7rem_6rem_10rem] md:items-center md:gap-4"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <ShieldCheck className="size-4 shrink-0 text-link" />
-                        <strong className="truncate">{policy.name}</strong>
+          </>
+        )}
+      >
+        {policies.isLoading ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <Spinner />Loading Access Policies…
+          </div>
+        ) : policies.error ? (
+          <EmptyState
+            icon={ShieldCheck}
+            title="Unable to load Access Policies"
+            description={policies.error.message}
+            action={<Button variant="outline" onClick={() => void policies.refetch()}><RefreshCw />Retry</Button>}
+          />
+        ) : !allPolicies.length ? (
+          <EmptyState
+            icon={ShieldCheck}
+            title="No Access Policies yet"
+            description="Create a policy from discovered MCP tools, then assign it to Agent Instances."
+            action={<Button onClick={() => setCreating(true)}><Plus />Create first policy</Button>}
+          />
+        ) : !visible.length ? (
+          <EmptyState
+            icon={ShieldCheck}
+            title="No matching Access Policies"
+            description="Try a different search term."
+          />
+        ) : (
+          <ResourceTable minWidthClassName="min-w-0">
+            <thead>
+              <tr className={resourceTableHeaderRowClass}>
+                <th scope="col" className={cn(resourceTableHeaderCellClass, "pl-4")}>Policy</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Status</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>MCP Servers</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Version</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Updated</th>
+                <th scope="col" className="w-10 px-2.5 py-2.5 text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className={resourceTableBodyClass}>
+              {visible.map((policy) => (
+                <tr key={policy.id} className={resourceTableRowClass}>
+                  <td className="px-4 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/35 text-muted-foreground">
+                        <ShieldCheck className="size-4" />
+                      </span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Link
+                          to="/$projectId/access-policies/$policyId"
+                          params={{ projectId, policyId: policy.id }}
+                          className="truncate font-medium text-link hover:underline"
+                        >
+                          {policy.name}
+                        </Link>
                         {policy.lastReconciliationError ? (
                           <Badge
                             variant="outline"
-                            className="border-destructive/30 text-destructive"
+                            className="border-destructive-border bg-destructive-surface text-destructive"
                           >
                             Sync failed
                           </Badge>
                         ) : null}
-                      </span>
-                      <span className="mt-1 block max-w-xl text-xs leading-5 text-muted-foreground">
-                        {policy.serverRules.length} MCP server
-                        {policy.serverRules.length === 1 ? "" : "s"} · deny
-                        overrides allow
-                      </span>
-                    </span>
-                    <DataCell
-                      label="Status"
-                      value={
-                        <Badge
-                          variant={
-                            policy.status === "ACTIVE" ? "secondary" : "outline"
-                          }
+                      </div>
+                    </div>
+                  </td>
+                  <td className={cn(resourceTableCellClass, "whitespace-nowrap")}>
+                    <StatusBadge
+                      label={policy.status === "ACTIVE" ? "Active" : "Inactive"}
+                      tone={policy.status === "ACTIVE" ? "success" : "neutral"}
+                    />
+                  </td>
+                  <td className={cn(resourceTableCellClass, "text-xs font-medium tabular-nums text-foreground")}>
+                    {policy.serverRules.length}
+                  </td>
+                  <td className={cn(resourceTableCellClass, "font-mono text-xs tabular-nums text-muted-foreground")}>
+                    v{policy.revision}
+                  </td>
+                  <td className={resourceTableCellClass}>
+                    <ResourceTimestamp value={policy.updatedAt} />
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <ResourceActionTooltip label="View policy details">
+                      <Button asChild variant="outline" size="icon" className="size-8">
+                        <Link
+                          to="/$projectId/access-policies/$policyId"
+                          params={{ projectId, policyId: policy.id }}
+                          aria-label={`View ${policy.name} policy details`}
                         >
-                          {policy.status}
-                        </Badge>
-                      }
-                    />
-                    <DataCell
-                      icon={ServerCog}
-                      label="Servers"
-                      value={policy.serverRules.length}
-                    />
-                    <DataCell label="Version" value={`v${policy.revision}`} />
-                    <DataCell
-                      icon={Clock3}
-                      label="Updated"
-                      value={new Date(policy.updatedAt).toLocaleString(
-                        undefined,
-                        { dateStyle: "medium" },
-                      )}
-                    />
-                    <ArrowRight className="absolute right-4 size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 md:hidden" />
-                  </Link>
-                ))}
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
+                          <Eye className="size-4" />
+                        </Link>
+                      </Button>
+                    </ResourceActionTooltip>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ResourceTable>
+        )}
+      </ResourceTableShell>
 
-      <p className="text-xs leading-5 text-muted-foreground">
-        Access Policies govern MCP tool invocation only. Routing,
-        credentials, and OpenShell Runtime Policies remain separate controls.
-      </p>
       <AccessPolicyEditorSheet open={creating} onOpenChange={setCreating} />
     </div>
-  );
-}
-
-function DataCell({
-  icon: Icon,
-  label,
-  value,
-}: {
-  icon?: LucideIcon;
-  label: string;
-  value: React.ReactNode;
-}) {
-  return (
-    <span className="text-sm">
-      <span className="mb-1 block text-[11px] text-muted-foreground md:hidden">
-        {label}
-      </span>
-      <span className="flex items-center gap-1.5 font-medium">
-        {Icon ? <Icon className="size-3.5 text-muted-foreground" /> : null}
-        {value}
-      </span>
-    </span>
   );
 }

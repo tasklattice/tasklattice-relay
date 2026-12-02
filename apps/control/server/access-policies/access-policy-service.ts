@@ -257,36 +257,15 @@ export class AccessPolicyService {
   }
 
   private async reconcile(policy: AccessPolicy): Promise<AccessPolicy> {
-    try {
-      if (!this.litellm.updateInstanceObjectPermissions)
-        throw new Error("LiteLLM key permission updates are unavailable.");
-      const agents = (await this.projects.list()).filter(
-        (agent) =>
-          agent.accessPolicyIds.includes(policy.id) && agent.liteLLMTokenId,
-      );
-      for (const agent of agents) {
-        await this.litellm.updateInstanceObjectPermissions(
-          agent.liteLLMTokenId!,
-          await this.permissionsForAgent(agent),
-        );
-      }
-      const {
-        lastReconciliationError: _lastReconciliationError,
-        ...policyWithoutError
-      } = policy;
-      return this.store.updateReconciliation({
-        ...policyWithoutError,
-        lastReconciledAt: new Date().toISOString(),
-      });
-    } catch (error) {
-      return this.store.updateReconciliation({
-        ...policy,
-        lastReconciliationError:
-          error instanceof Error
-            ? error.message
-            : "LiteLLM reconciliation failed.",
-      });
-    }
+    // Access Policies are enforced live on every request by Relay's Runtime Bridge MCP Gateway.
+    const {
+      lastReconciliationError: _lastReconciliationError,
+      ...policyWithoutError
+    } = policy;
+    return this.store.updateReconciliation({
+      ...policyWithoutError,
+      lastReconciledAt: new Date().toISOString(),
+    });
   }
 
   private version(

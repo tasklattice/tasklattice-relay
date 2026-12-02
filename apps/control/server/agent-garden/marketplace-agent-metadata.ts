@@ -15,6 +15,304 @@ type MarketplaceDefinition = {
 };
 
 const marketplaceBriefs: Record<string, AgentMarketplaceBrief> = {
+  "a2a-git-activity-digest": {
+    tagline: "Summarize real commit activity, contributors, and code hotspots across any Git host.",
+    overview:
+      "Git Activity Digest clones any accessible GitHub, Bitbucket, GitLab, or self-hosted Git repository shallowly and analyzes recent commit history, contributor velocity, active code areas, and release tags into a concise engineering handoff.",
+    useCases: [
+      "Generate a daily or weekly engineering digest from any GitHub, Bitbucket, or GitLab repository.",
+      "Identify high-churn modules and active contributors before stand-up or sprint review.",
+      "Summarize pasted git logs without granting write access to source control.",
+    ],
+    inputs: [
+      "Any Git repository URL (GitHub, Bitbucket, GitLab, Gitea, or self-hosted Git)",
+      "Optional time window (e.g. 24h, 7d, 30d) or branch name",
+      "Or a pasted commit log for offline analysis",
+    ],
+    outputs: [
+      "Commit volume, diff churn, and commit-type breakdown",
+      "Top contributors and hottest repository areas",
+      "Recent commits and latest release tags",
+    ],
+    requirements: [
+      "Network reachability to the target Git remote (or pasted commit log)",
+      "Read-only repository access for public or reachable Git remotes",
+      "Compatible A2A caller or Agent Garden runner",
+    ],
+  },
+  "a2a-pull-request-risk-scanner": {
+    tagline: "Scan pull requests, branch diffs, and patches for merge risks across any Git provider.",
+    overview:
+      "Pull Request Risk Scanner inspects real diffs from GitHub PR URLs, Bitbucket PR URLs, GitLab MR URLs, arbitrary Git base..head revision ranges, or pasted unified diffs. It scores security, database migration, infrastructure, blast-radius, and missing-test signals and recommends concrete merge gates.",
+    useCases: [
+      "Scan a GitHub, Bitbucket, or GitLab pull request before requesting final approval.",
+      "Compare two branches or commits on any self-hosted Git server for auth and migration risks.",
+      "Paste a local git diff directly to get an instant risk score and merge checklist.",
+    ],
+    inputs: [
+      "GitHub PR URL, Bitbucket PR URL, or GitLab MR URL",
+      "Any Git repository URL with a base..head revision range",
+      "Or a pasted unified git diff",
+    ],
+    outputs: [
+      "Risk rating (HIGH / MEDIUM / LOW) and numeric score",
+      "Concrete file-level risk signals (auth, secrets, migrations, infra, missing tests)",
+      "Actionable merge gates and changed-file inventory",
+    ],
+    requirements: [
+      "Reachable Git remote or pasted unified diff",
+      "Read-only access — no branches or pull requests are modified",
+      "Human reviewer sign-off for high-risk merge gates",
+    ],
+  },
+  "a2a-release-notes-composer": {
+    tagline: "Generate customer and operator release notes from Git tags and commits on any Git repo.",
+    overview:
+      "Release Notes Composer inspects real Git tag or commit ranges across GitHub, Bitbucket, GitLab, or any Git repository. It categorizes Conventional Commits into breaking changes, new features, and fixes while automatically flagging migrations and deployment manifest changes for operators.",
+    useCases: [
+      "Draft customer-facing release notes between two Git tags (e.g. v1.2.0..v1.3.0).",
+      "Automatically surface database migration and Helm/Docker operator notes from commit diffs.",
+      "Turn a pasted list of commit messages into structured release notes.",
+    ],
+    inputs: [
+      "Any Git repository URL with an optional tag or commit range",
+      "Automatic latest-tag range detection when no range is specified",
+      "Or a pasted commit list",
+    ],
+    outputs: [
+      "Grouped breaking changes, features, and fixes with commit SHAs",
+      "Operator and migration rollout notes",
+      "Contributor summary for the release range",
+    ],
+    requirements: [
+      "Reachable Git repository or pasted commit list",
+      "Read-only Git access",
+      "Release owner review before external publication",
+    ],
+  },
+  "a2a-financial-compliance-screener": {
+    tagline: "Run air-gapped AML/KYC transaction screening without sending financial data outside the intranet.",
+    overview:
+      "Financial Risk & Compliance Screener evaluates CSV, Markdown, or JSON transaction ledgers entirely inside your private infrastructure. It detects structuring (smurfing), account velocity spikes, reciprocal round-tripping transfers, FATF high-risk jurisdictions, and reporting-threshold breaches with clear escalation gates.",
+    useCases: [
+      "Screen daily payment or wire-transfer exports for AML structuring and round-tripping.",
+      "Detect high-risk FATF jurisdiction exposure before settlement.",
+      "Generate auditable evidence packets for Tier-2 compliance analysts.",
+    ],
+    inputs: [
+      "CSV, Markdown, or JSON transaction ledger",
+      "Optional custom reporting threshold (e.g. threshold=5000)",
+    ],
+    outputs: [
+      "Overall risk rating (HIGH / MEDIUM / LOW) and numeric score",
+      "Flagged transactions grouped by AML/KYC rule",
+      "Actionable compliance holds and SAR escalation checklist",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Compliance analyst sign-off for holds or regulatory filings",
+    ],
+  },
+  "a2a-financial-reconciliation-analyst": {
+    tagline: "Automate dual-ledger reconciliation and financial ratio variance checks inside the corporate network.",
+    overview:
+      "Financial Statement & Reconciliation Analyst matches two internal CSV/JSON ledgers (such as General Ledger vs. Bank Statement) to surface exact amount variances, unmatched entries, and duplicate references, or analyzes single financial statements for key profitability, leverage, and period-over-period shifts.",
+    useCases: [
+      "Reconcile daily settlement batches against bank statements.",
+      "Identify duplicate invoice postings and missing counterparty entries.",
+      "Compute gross margin, net margin, debt-to-asset ratio, and QoQ/YoY deltas.",
+    ],
+    inputs: [
+      "Two CSV/JSON ledgers separated by `---` for reconciliation",
+      "Or a financial statement table for ratio and variance analysis",
+    ],
+    outputs: [
+      "Matched vs. exception summary with total dollar variance",
+      "Line-by-line mismatches, missing items, and duplicate alerts",
+      "Key financial ratios and significant period deltas",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Finance controller review before posting adjusting journal entries",
+    ],
+  },
+  "a2a-pii-financial-redactor": {
+    tagline: "Classify L1-L4 financial sensitivity and redact PII/payment cards offline before data leaves a boundary.",
+    overview:
+      "PII & Financial Data Redactor scans internal text, tickets, and logs completely offline using Luhn payment-card checksums, ISO 7064 Chinese national ID verification, SSN, IBAN, phone, email, and IPv4 detectors. It classifies data into L1-L4 sensitivity tiers and outputs ready-to-use redacted text.",
+    useCases: [
+      "Sanitize support transcripts and production logs before sharing with engineering or LLMs.",
+      "Classify exported financial files against L1-L4 data security tiers.",
+      "Mask Luhn-verified card numbers and national IDs without false positives on order IDs.",
+    ],
+    inputs: [
+      "Raw text, support tickets, CSV excerpts, or application logs",
+      "Purely local execution with no data leaving the cluster",
+    ],
+    outputs: [
+      "L1-L4 sensitivity classification and per-field hit counts",
+      "Cleanly redacted output with structured redaction tokens",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Data governance policy for downstream use of redacted artifacts",
+    ],
+  },
+  "a2a-secret-leak-scanner": {
+    tagline: "Detect leaked cloud keys, private keys, DB passwords, and high-entropy tokens offline.",
+    overview:
+      "Secret & Credential Leak Scanner combines precision pattern detectors (AWS, GitHub, GitLab, Slack, Stripe, PEM private keys, JWTs, database URLs) with Shannon entropy analysis to catch hardcoded credentials in code, configs, diffs, and logs without ever echoing raw secret values.",
+    useCases: [
+      "Scan configuration files, diffs, or logs before sharing or committing.",
+      "Catch high-entropy hardcoded API tokens missed by static regexes.",
+      "Produce masked incident evidence and immediate key-rotation steps.",
+    ],
+    inputs: [
+      "Source code snippets, .env files, diffs, or log excerpts",
+      "Purely offline scanning inside the Project cluster",
+    ],
+    outputs: [
+      "Verdict (CRITICAL / HIGH / CLEAN) and line-numbered masked findings",
+      "Immediate credential revocation and secret-store migration guidance",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Security/platform owner to rotate any confirmed leaked secrets",
+    ],
+  },
+  "a2a-k8s-iac-security-auditor": {
+    tagline: "Audit Kubernetes YAML, Dockerfiles, and Terraform HCL offline against enterprise security baselines.",
+    overview:
+      "K8s & IaC Security Auditor inspects container and infrastructure manifests entirely offline for privileged containers, host namespace sharing, hostPath mounts, wildcard RBAC, root Dockerfiles, mutable :latest tags, and unrestricted 0.0.0.0/0 or unencrypted Terraform resources.",
+    useCases: [
+      "Gate Kubernetes Deployment and RBAC YAML before cluster rollout.",
+      "Audit Dockerfiles for root execution and supply-chain anti-patterns.",
+      "Verify Terraform security groups and database encryption settings.",
+    ],
+    inputs: [
+      "Kubernetes YAML manifests, Dockerfiles, or Terraform HCL blocks",
+      "Purely local baseline inspection with zero cluster mutation",
+    ],
+    outputs: [
+      "Compliance verdict (PASS / WARN / FAIL) and 0-100 score",
+      "Rule-ID findings (K8S/DOC/TF) with concrete hardening fixes",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Platform engineering approval for any baseline exceptions",
+    ],
+  },
+  "a2a-openapi-contract-linter": {
+    tagline: "Enforce API security, pagination, error-contract, and REST governance on OpenAPI specs offline.",
+    overview:
+      "API Contract & OpenAPI Linter parses OpenAPI 3.x and Swagger 2.0 JSON/YAML specifications offline and grades them against production governance standards: authentication schemes, HTTPS server URLs, 4xx error contracts, collection pagination parameters, operationId coverage, and RESTful naming.",
+    useCases: [
+      "Review microservice OpenAPI specs before gateway publication.",
+      "Detect unauthenticated endpoints and missing pagination on list routes.",
+      "Standardize API error models across internal engineering teams.",
+    ],
+    inputs: [
+      "OpenAPI 3.x or Swagger 2.0 specification (JSON or YAML)",
+      "Purely offline contract linting",
+    ],
+    outputs: [
+      "Governance score (0-100, Grade A-D) and operation count",
+      "Rule-referenced findings with concrete contract remediation steps",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "API owner sign-off for intentional contract deviations",
+    ],
+  },
+  "a2a-dependency-license-auditor": {
+    tagline: "Audit package manifests and SBOMs offline for known high-risk CVEs, floating versions, and copyleft licenses.",
+    overview:
+      "Dependency & License Compliance Auditor parses package.json, CycloneDX SBOM JSON, requirements.txt, and go.mod offline to detect known high-severity vulnerabilities, unpinned wildcard dependencies, and copyleft license risks (GPL/AGPL/SSPL) without contacting external registries.",
+    useCases: [
+      "Screen third-party dependency manifests in air-gapped enterprise environments.",
+      "Flag AGPL/GPL copyleft obligations before shipping commercial software.",
+      "Enforce bounded version pinning across Node.js, Python, and Go repos.",
+    ],
+    inputs: [
+      "package.json, CycloneDX SBOM JSON, requirements.txt, or go.mod",
+      "Purely offline supply-chain analysis",
+    ],
+    outputs: [
+      "Supply-chain gate verdict (PASS / REVIEW / BLOCK)",
+      "Offline CVE hits, license alerts, and unpinned dependency list",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Legal or security review for copyleft or vulnerability waivers",
+    ],
+  },
+  "a2a-dataset-profiler": {
+    tagline: "Profile CSV/JSON datasets offline with quantiles, null rates, IQR/Z-Score outliers, and correlations.",
+    overview:
+      "Dataset Profiler & Anomaly Analyst ingests tabular CSV, TSV, Markdown, or JSON datasets completely offline, infers column types, calculates missing rates and full distribution quantiles, isolates statistical outlier rows using IQR and Z-Score thresholds, and surfaces strong Pearson correlations.",
+    useCases: [
+      "Run instant data-quality checks on exported financial or operational CSVs.",
+      "Pinpoint anomalous transactions, latency spikes, or corrupted rows.",
+      "Discover strongly correlated numeric KPIs before modeling.",
+    ],
+    inputs: [
+      "CSV, TSV, Markdown table, or JSON array payload",
+      "Purely local statistical computation",
+    ],
+    outputs: [
+      "Per-column type, null rate, cardinality, and quantile profiles",
+      "Exact outlier row indices with median and Z-score evidence",
+      "Strong numeric correlation pairs (|r| >= 0.70)",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "Analyst review to distinguish true anomalies from valid business spikes",
+    ],
+  },
+  "a2a-sql-schema-analyzer": {
+    tagline: "Audit SQL queries, EXPLAIN plans, and DDL migrations offline for lock hazards and Seq Scans.",
+    overview:
+      "SQL Query & Schema Analyzer inspects PostgreSQL/MySQL DDL scripts, application SQL queries, and EXPLAIN ANALYZE plans offline to flag blocking index creation, unsafe NOT NULL column additions, table-rewrite ALTER statements, leading-wildcard LIKE patterns, and large sequential scans.",
+    useCases: [
+      "Verify database migrations for zero-downtime safety before release.",
+      "Diagnose Seq Scan and disk-spill Sort bottlenecks from EXPLAIN output.",
+      "Catch destructive DROP/TRUNCATE or missing-WHERE mutations early.",
+    ],
+    inputs: [
+      "SQL queries, DDL migration scripts, or EXPLAIN ANALYZE output",
+      "Purely offline static & plan analysis",
+    ],
+    outputs: [
+      "Risk rating (HIGH / MEDIUM / LOW) and rule-indexed findings",
+      "Zero-downtime expand-and-contract and indexing recommendations",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "DBA or service-owner review for high-impact schema changes",
+    ],
+  },
+  "a2a-log-rca-analyzer": {
+    tagline: "Cluster internal application and Kubernetes logs offline to isolate root exceptions and 5xx bursts.",
+    overview:
+      "Production Log & Stacktrace RCA Analyzer normalizes dynamic timestamps, UUIDs, and IP addresses inside raw logs completely offline to deduplicate noisy error storms into ranked clusters, extract top exception classes, identify the first-seen failure timestamp, and summarize HTTP 5xx impact.",
+    useCases: [
+      "Triage noisy production Java, Node.js, Python, or Nginx error logs.",
+      "Identify the first-seen error timestamp and primary exception class.",
+      "Produce concise, token-normalized incident briefs for SRE handoff.",
+    ],
+    inputs: [
+      "Raw application logs, Kubernetes pod logs, or HTTP access logs",
+      "Purely local log clustering with zero external egress",
+    ],
+    outputs: [
+      "Severity rating, error/warning counts, HTTP 5xx count, and first-error time",
+      "Deduplicated error clusters ranked by frequency and top exception classes",
+    ],
+    requirements: [
+      "Purely internal execution — zero external API calls",
+      "On-call engineer verification before executing production mitigations",
+    ],
+  },
   "adk-customer-service": {
     tagline: "Turn multimodal support evidence into a reviewable resolution.",
     overview:

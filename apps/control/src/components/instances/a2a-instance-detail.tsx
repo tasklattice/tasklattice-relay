@@ -30,7 +30,6 @@ import {
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
-import { AgentInstanceActivityTab } from "./agent-instance-activity-tab";
 import { AgentLiveLogs } from "./agent-live-logs";
 import { DeleteInstanceSheet } from "./delete-instance-sheet";
 import type { InstanceDetailTab } from "./instance-detail-model";
@@ -94,7 +93,7 @@ function A2aHeader({
       actions={
         <>
           {detail.kind === "PROJECT_AGENT" ? (
-            <Button asChild className="min-h-11">
+            <Button asChild>
               <Link
                 to="/$projectId/agents/$agentId"
                 params={{ projectId, agentId: detail.definition.id }}
@@ -106,7 +105,6 @@ function A2aHeader({
             <Button
               type="button"
               variant="outline"
-              className="min-h-11"
               disabled={!canManage || refreshing}
               onClick={onRefresh}
               title={
@@ -122,7 +120,7 @@ function A2aHeader({
           {detail.kind === "A2A" ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="min-h-11">
+                <Button variant="outline">
                   More <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -469,18 +467,6 @@ function A2aLogs({
   );
 }
 
-function DisabledTerminal({ reason }: { reason: string }) {
-  return (
-    <div role="tabpanel" aria-label="Terminal" className="pt-5">
-      <InstanceUnavailablePanel
-        icon={SquareTerminal}
-        title="Executable terminal is not exposed"
-        reason={reason}
-      />
-    </div>
-  );
-}
-
 export function A2aInstanceDetail({
   activeTab,
   canManage,
@@ -498,10 +484,12 @@ export function A2aInstanceDetail({
   const navigate = useNavigate();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [rediscoverOpen, setRediscoverOpen] = useState(false);
+  const renderedTab: InstanceDetailTab =
+    activeTab === "terminal" ? "overview" : activeTab;
   const storedLogs = useQuery({
     queryKey: scope.key("agent-logs", detail.id),
     queryFn: () => api.getInstanceLogs(detail.id),
-    enabled: canViewLogs && (activeTab === "runs" || activeTab === "runtime"),
+    enabled: canViewLogs && renderedTab === "logs",
     retry: 1,
     staleTime: 5_000,
   });
@@ -553,17 +541,11 @@ export function A2aInstanceDetail({
       });
     },
   });
-  const terminal = {
-    enabled: false,
-    disabledReason:
-      detail.observability.terminal.reason ??
-      "This runtime does not expose an executable terminal.",
-  };
   const logs = {
     enabled: canViewLogs && detail.runtimeView.managed,
     disabledReason: !canViewLogs
       ? "You do not have permission to view Agent logs."
-      : "Runtime logs are available only for Agents hosted by Relay.",
+      : "Logs are available only for Agents hosted by Relay.",
   };
   return (
     <div>
@@ -578,35 +560,22 @@ export function A2aInstanceDetail({
         onDelete={() => setDeleteOpen(true)}
       />
       <InstanceTabs
-        active={activeTab}
+        active={renderedTab}
         instanceId={detail.id}
-        runtime={logs}
-        terminal={terminal}
+        logs={logs}
+        showTerminal={false}
       />
-      {activeTab === "overview" ? (
+      {renderedTab === "overview" ? (
         <A2aOverview detail={observedDetail} />
       ) : null}
-      {activeTab === "tools" ? (
+      {renderedTab === "tools" ? (
         <A2aCapabilities detail={observedDetail} />
       ) : null}
-      {activeTab === "identity" ? (
+      {renderedTab === "identity" ? (
         <A2aConfiguration detail={observedDetail} />
       ) : null}
-      {activeTab === "runs" ? (
-        <AgentInstanceActivityTab
-          detail={observedDetail}
-          loading={canViewLogs && storedLogs.isPending}
-          {...(canViewLogs && storedLogs.error
-            ? { error: storedLogs.error }
-            : {})}
-          onRetry={() => void storedLogs.refetch()}
-        />
-      ) : null}
-      {activeTab === "runtime" ? (
+      {renderedTab === "logs" ? (
         <A2aLogs detail={observedDetail} canViewLogs={canViewLogs} />
-      ) : null}
-      {activeTab === "terminal" ? (
-        <DisabledTerminal reason={terminal.disabledReason} />
       ) : null}
       <EntitySheet
         open={rediscoverOpen}

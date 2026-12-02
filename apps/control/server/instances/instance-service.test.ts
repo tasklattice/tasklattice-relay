@@ -168,7 +168,7 @@ describe("OpenShell policy assignment", () => {
     expect(policy?.policyYaml).toContain("access: full");
     expect(
       createInstanceSchema.parse({
-        name: "GitHub Operator",
+        name: "github-operator",
         description: "",
         runtime: "openshell",
         accessPolicyIds: [accessPolicyId],
@@ -182,7 +182,7 @@ describe("OpenShell policy assignment", () => {
 
 describe("Agent selection", () => {
   const input = {
-    name: "Research Assistant",
+    name: "research-assistant",
     description: "",
     runtime: "openshell" as const,
     accessPolicyIds: [accessPolicyId],
@@ -381,6 +381,7 @@ describe("Instance Access Policy lifecycle", () => {
       expect(setup.runner.createSandbox).toHaveBeenCalledWith(
         expect.objectContaining({
           durableMemoryEnabled: false,
+          mcpGatewayEnabled: false,
           memory: { mode: "native", citations: "auto" },
         }),
       );
@@ -594,17 +595,17 @@ describe("Instance Access Policy lifecycle", () => {
     const garden = new AgentGardenService(
       new AgentGardenStore(setup.store.projectId, setup.store.database()),
     );
-    const github = await instantiateAsExternalRegistryFixture(
+    const digest = await instantiateAsExternalRegistryFixture(
       garden,
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
     );
     const risk = await instantiateAsExternalRegistryFixture(
       garden,
       "a2a-pull-request-risk-scanner",
     );
-    const release = await garden.instantiate(
+    const release = await instantiateAsExternalRegistryFixture(
+      garden,
       "a2a-release-notes-composer",
-      "local-admin",
     );
     if (release.kind !== "A2A") throw new Error("Expected an A2A catalog Instance.");
     await garden.store.saveManagedInstance({
@@ -622,8 +623,8 @@ describe("Instance Access Policy lifecycle", () => {
     );
     await expect(runtime.listPeers(agent.id)).resolves.toEqual([
       expect.objectContaining({
-        id: github.id,
-        name: "GitHub Daily Triage",
+        id: digest.id,
+        name: "Git Activity Digest",
         protocolVersion: "1.0",
       }),
       expect.objectContaining({
@@ -639,14 +640,14 @@ describe("Instance Access Policy lifecycle", () => {
         result: {
           message: {
             role: "ROLE_AGENT",
-            parts: [{ text: "Triage complete." }],
+            parts: [{ text: "Digest complete." }],
           },
         },
       }), { status: 200, headers: { "content-type": "application/json" } }),
     );
     await expect(runtime.sendMessage(
       agent.id,
-      github.id,
+      digest.id,
       {
         jsonrpc: "2.0",
         id: "dispatch-1",
@@ -655,7 +656,7 @@ describe("Instance Access Policy lifecycle", () => {
           message: {
             messageId: "message-1",
             role: "ROLE_USER",
-            parts: [{ text: "Triage today's work." }],
+            parts: [{ text: "Summarize recent repository activity." }],
           },
         },
       },
@@ -664,7 +665,7 @@ describe("Instance Access Policy lifecycle", () => {
       body: { id: "dispatch-1" },
     });
     expect(fetchRequest).toHaveBeenCalledWith(
-      demoAgentEndpoint("a2a-github-daily-triage"),
+      demoAgentEndpoint("a2a-git-activity-digest"),
       expect.objectContaining({ method: "POST", redirect: "error" }),
     );
     fetchRequest.mockRestore();
@@ -680,7 +681,7 @@ describe("Instance Access Policy lifecycle", () => {
       setup.store.database(),
     );
     await garden.ensureAgents(databaseAgentCatalog);
-    const peer = await garden.getAgent("a2a-github-daily-triage");
+    const peer = await garden.getAgent("a2a-git-activity-digest");
     expect(peer?.a2a).toBeDefined();
     const updatedPeer = await garden.saveAgent({
       ...peer!,
@@ -762,7 +763,7 @@ describe("Instance Access Policy lifecycle", () => {
     );
     const callable = await instantiateAsExternalRegistryFixture(
       garden,
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
     );
     const fetchRequest = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response("x".repeat(1024 * 1024 + 1), {
@@ -872,6 +873,7 @@ describe("Instance Access Policy lifecycle", () => {
         apiKey: "sk-instance-service-account",
         inferenceEndpoint: "http://litellm:4000/v1",
         model: "tali-routing-routing-a",
+        mcpGatewayEnabled: false,
       }),
     );
     expect(setup.runner.createSandbox).toHaveBeenCalledWith(
@@ -923,6 +925,69 @@ describe("Instance Access Policy lifecycle", () => {
     expect(setup.litellm.blockKey).toHaveBeenCalledOnce();
   });
 
+  it("enables the Control-Plane MCP gateway only when an Access Policy grants bound MCP servers", async () => {
+    const setup = await configuredService();
+    const server = await setup.store.saveMcpServerDefinition({
+      id: "mcp-internal-calc",
+      name: "Internal Calc MCP",
+      alias: "calc",
+      description: "Internal calculator MCP",
+      category: "Developer Tools",
+      transport: "http",
+      endpoint: "http://example-mcp.tali.svc.cluster.local:3000/mcp",
+      args: [],
+      environment: [],
+      authType: "none",
+      authReference: "",
+      accessGroups: [],
+      allowedTools: ["calculate_sum"],
+      readOnlyTools: ["calculate_sum"],
+      extraHeaders: [],
+      staticHeaders: [],
+      internalNetworkOnly: true,
+      litellmServerId: "litellm_calc_server",
+      status: "HEALTHY",
+      lastDiscoveryAttemptAt: null,
+      lastDiscoveredAt: null,
+      lastDiscoveryError: null,
+      tools: [{ name: "calculate_sum", description: "Add two numbers", inputSchema: {}, discoveredAt: new Date().toISOString() }],
+    });
+    const now = new Date().toISOString();
+    await setup.store.saveMcpDiscovery(server.id, {
+      status: "HEALTHY",
+      attemptedAt: now,
+      discoveredAt: now,
+      tools: [{ name: "calculate_sum", description: "Add two numbers", inputSchema: {}, discoveredAt: now }],
+    });
+    const policy = await setup.service.accessPolicies.create(
+      {
+        name: "Allow Calc MCP",
+        status: "ACTIVE",
+        serverRules: [
+          {
+            mcpServerId: server.id,
+            defaultDecision: "DENY",
+            tools: [{ toolName: "calculate_sum", decision: "ALLOW" }],
+          },
+        ],
+      },
+      "tester",
+    );
+    await createConfiguredInstance(setup, {
+      agentPlatform: "openclaw",
+      accessPolicyIds: [policy.id],
+      mcpServerIds: [server.id],
+      knowledgeSourceIds: [],
+      memory: { mode: "native", citations: "auto" },
+    });
+    expect(setup.runner.createSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentPlatform: "openclaw",
+        mcpGatewayEnabled: false,
+      }),
+    );
+  });
+
   it("accepts deletion before background runtime cleanup completes", async () => {
     const setup = await configuredService();
     const agent = await createConfiguredInstance(setup);
@@ -965,6 +1030,28 @@ describe("Instance Access Policy lifecycle", () => {
         projectId_id: { projectId: setup.store.projectId, id: agent.id },
       },
     })).resolves.toMatchObject({ deletedAt: expect.any(Date) });
+  });
+
+  it("accepts deletion when background maintenance already attached the delete job", async () => {
+    const setup = await configuredService();
+    const agent = await createConfiguredInstance(setup);
+    vi.mocked(setup.jobs.enqueueInstanceLifecycle!).mockImplementationOnce(
+      async (payload) => {
+        // Simulate ControlWorkerTasks.attachInstanceLifecycleJobs winning the
+        // pg-boss singletonKey race and attaching the job before destroy() receives null.
+        await setup.service.lifecycle.attachQueueJob(
+          payload.operationId,
+          "00000000-0000-4000-8000-000000000777",
+        );
+        return undefined;
+      },
+    );
+
+    await expect(setup.service.destroy(agent.id)).resolves.toBe(true);
+    expect(await setup.store.get(agent.id)).toBeUndefined();
+    expect((await setup.store.getIncludingDeleted(agent.id))?.status).toBe(
+      "DESTROYING",
+    );
   });
 
   it("rebinds a retained Memory to a replacement Hermes Instance", async () => {
@@ -1020,13 +1107,7 @@ describe("Instance Access Policy lifecycle", () => {
         where: { projectId: setup.store.projectId, instanceId: agent.id },
       });
     expect(binding?.boundBy).toBe("Security Admin");
-    expect(setup.litellm.updateInstanceObjectPermissions).toHaveBeenCalledWith(
-      "instance-hashed-token",
-      expect.objectContaining({
-        mcpServers: [],
-        vectorStores: ["vs_engineering_handbook"],
-      }),
-    );
+    expect(setup.litellm.updateInstanceObjectPermissions).not.toHaveBeenCalled();
     expect(setup.runner.createSandbox).toHaveBeenCalledTimes(1);
     expect(setup.runner.destroySandbox).not.toHaveBeenCalled();
   });

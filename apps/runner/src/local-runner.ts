@@ -34,7 +34,9 @@ import {
   openShellWebUiOrigin,
   openShellWorkspace,
   provisionOpenShellSandbox,
+  reloadOpenShellSandboxSkills,
   startOpenShellSandbox,
+  type ReloadSandboxSkillsResult,
 } from "./openshell.js";
 import { getRunnerConfig } from "./runner-config.js";
 import {
@@ -73,6 +75,7 @@ const createSandboxInputSchema = z.object({
     .max(2_048)
     .optional(),
   durableMemoryEnabled: z.boolean().optional(),
+  mcpGatewayEnabled: z.boolean().optional(),
   sandboxImage: z.string().trim().min(3).max(500).regex(/^\S+$/).optional(),
   sandboxResources: z
     .object({
@@ -350,6 +353,9 @@ export class LocalOpenShellRunner {
       ...(parsedInput.durableMemoryEnabled !== undefined
         ? { durableMemoryEnabled: parsedInput.durableMemoryEnabled }
         : {}),
+      ...(parsedInput.mcpGatewayEnabled !== undefined
+        ? { mcpGatewayEnabled: parsedInput.mcpGatewayEnabled }
+        : {}),
       ...(parsedInput.sandboxImage
         ? { sandboxImage: parsedInput.sandboxImage }
         : {}),
@@ -588,6 +594,18 @@ export class LocalOpenShellRunner {
     const runtimeTarget = normalizeRuntimeTarget(rawTarget);
     if (!this.isOpenShell()) return [];
     return getOpenShellAuditEvents(name, resolveOpenShellTarget(runtimeTarget));
+  }
+
+  async reloadSandboxSkills(
+    name: string,
+    rawTarget?: RunnerRuntimeTarget,
+  ): Promise<ReloadSandboxSkillsResult> {
+    if (!this.isOpenShell()) {
+      return { status: "reloaded", skills: [], restarted: false };
+    }
+    const runtimeTarget = normalizeRuntimeTarget(rawTarget);
+    const openShellTarget = resolveOpenShellTarget(runtimeTarget);
+    return reloadOpenShellSandboxSkills(name, openShellTarget);
   }
 
   async destroySandbox(

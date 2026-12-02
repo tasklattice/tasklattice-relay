@@ -5,14 +5,13 @@ export const instanceDetailTabs = [
   "overview",
   "tools",
   "identity",
-  "runs",
-  "runtime",
   "logs",
   "terminal",
 ] as const;
 export type InstanceDetailTab = (typeof instanceDetailTabs)[number];
 
 export function normalizeInstanceDetailTab(value: unknown): InstanceDetailTab {
+  if (value === "runtime") return "logs";
   return typeof value === "string" &&
     instanceDetailTabs.includes(value as InstanceDetailTab)
     ? (value as InstanceDetailTab)

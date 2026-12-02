@@ -18,6 +18,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { formatConsoleTimestamp } from "@/components/shared/resource-table";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { AuditLogDetailPanel } from "./audit-log-detail-panel";
 import { AuditLogOutcomeMark } from "./audit-log-outcome-mark";
@@ -63,22 +64,20 @@ export function AuditLogTable({
         cell: ({ row }) => (
           <time
             dateTime={row.original.occurredAt}
-            className="block truncate font-mono text-[11px] tabular-nums text-muted-foreground"
+            title={formatPlatformDateTime(row.original.occurredAt)}
+            className="block truncate font-mono text-xs tabular-nums text-muted-foreground"
           >
-            {formatPlatformDateTime(row.original.occurredAt, {
-              dateStyle: "short",
-              timeStyle: "medium",
-            })}
+            {formatConsoleTimestamp(row.original.occurredAt)}
           </time>
         ),
       },
       {
         id: "actor",
-        header: "Authorized actor",
+        header: "Actor",
         enableSorting: false,
         cell: ({ row }) => (
           <span
-            className="block truncate text-[11px] font-medium"
+            className="block truncate text-sm font-medium text-foreground"
             title={row.original.actor.email ?? titleCase(row.original.actor.type)}
           >
             {row.original.actor.name}
@@ -87,14 +86,14 @@ export function AuditLogTable({
       },
       {
         accessorKey: "verb",
-        header: "Verb",
+        header: "Action",
         enableSorting: false,
         cell: ({ row }) => (
           <span
-            className="block truncate font-mono text-[10px] font-medium uppercase tracking-[0.04em] text-link"
+            className="block truncate text-xs font-medium text-link"
             title={row.original.action}
           >
-            {row.original.verb}
+            {titleCase(row.original.verb)}
           </span>
         ),
       },
@@ -103,12 +102,12 @@ export function AuditLogTable({
         header: "Object",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="block min-w-0 truncate text-[11px]">
+          <span className="block min-w-0 truncate text-xs">
             <span className="text-muted-foreground">
               {row.original.object.type}
               <span className="mx-1.5 text-border">/</span>
             </span>
-            <span className="font-medium">{row.original.object.name}</span>
+            <span className="font-mono text-xs text-foreground">{row.original.object.name}</span>
           </span>
         ),
       },
@@ -178,18 +177,18 @@ export function AuditLogTable({
     <div className="hidden overflow-x-auto lg:block">
       <table className="w-full table-fixed text-left">
         <colgroup>
-          <col className="w-[10.5rem]" />
-          <col className="w-[23%]" />
-          <col className="w-[7.25rem]" />
+          <col className="w-[12rem]" />
+          <col className="w-[21%]" />
+          <col className="w-[7rem]" />
           <col />
-          <col className="w-[5.5rem]" />
+          <col className="w-[6.75rem]" />
           <col className="w-10" />
         </colgroup>
-        <thead className="border-b bg-muted/20 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+        <thead className="border-b bg-transparent text-xs font-medium text-muted-foreground">
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
-                <th key={header.id} className="h-8 px-4 font-medium first:pr-1 last:px-1">
+                <th key={header.id} className="h-10 px-4 font-medium first:pr-1 last:px-1">
                   {header.isPlaceholder
                     ? null
                     : flexRender(header.column.columnDef.header, header.getContext())}

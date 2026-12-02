@@ -8,7 +8,7 @@ export function accessLogRecord(request: Request, status: number, startedAt: num
   try {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/_agent-ui/")) route = "agent-ui-proxy";
-    else if (/^\/[^/]+\/[^/]+\/ui(?:\/|$)/.test(path)) route = "agent-ui-document";
+    else if (/^\/[^/]+\/instances\/[^/]+\/ui(?:\/|$)/.test(path)) route = "agent-ui-document";
     else if (path === "/api/health") route = "health";
     else if (path === "/api/v1/access-context") route = "access-context";
     else if (path === "/api/auth/sign-in/username") route = "auth-sign-in";

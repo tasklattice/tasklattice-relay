@@ -76,7 +76,8 @@ class FabricConfigurationTests(unittest.TestCase):
         self.assertEqual(native['model_providers']['tali']['env_key'], 'OPENAI_API_KEY')
         self.assertEqual(native['model_providers']['tali']['wire_api'], 'responses')
         self.assertEqual(native['projects']['/sandbox/workspace']['trust_level'], 'trusted')
-        self.assertNotIn('mcp_servers', native)
+        self.assertIn('tali_vector_database', native['mcp_servers'])
+        self.assertNotIn('hindsight', native['mcp_servers'])
         self.assertNotIn('openshell:resolve:', native_toml)
 
         durable = tomllib.loads(runtime.codex_tui_config({**self.options, 'platform': 'codex', 'durableMemoryEnabled': True}))
@@ -123,7 +124,7 @@ class FabricConfigurationTests(unittest.TestCase):
         self.assertTrue(claude_json['hasCompletedOnboarding'])
         self.assertTrue(settings_json['skipDangerousModePermissionPrompt'])
         self.assertEqual(launch['baseUrl'], 'http://litellm.control.svc.cluster.local:4000')
-        self.assertIsNone(mcp_json)
+        self.assertEqual(list(mcp_json['mcpServers'].keys()), ['tali-vector-database'])
         _, _, _, durable_mcp = runtime.claude_tui_state(
             {**self.options, 'platform': 'claude', 'durableMemoryEnabled': True},
             self.environment['ANTHROPIC_API_KEY'],
@@ -306,6 +307,132 @@ class FabricConfigurationTests(unittest.TestCase):
                         skills_dir=skills_dir,
                         manifest_path=manifest,
                     )
+
+    def test_all_platforms_expose_control_plane_mcp_and_vector_db_servers(self):
+        # Without Control-Plane MCP grants, Durable Memory, or Runtime Bridge, no MCP servers are attached.
+        for platform in ('hermes', 'openclaw', 'codex', 'claude'):
+            no_bridge_opts = {
+                k: v for k, v in self.options.items() if k != 'bridgeUrl'
+            }
+            empty = runtime.configuration(
+                {**no_bridge_opts, 'platform': platform, 'durableMemoryEnabled': False, 'mcpGatewayEnabled': False},
+                'Instructions',
+                self.environment,
+            )
+            self.assertNotIn('mcp', empty)
+
+            # With Control-Plane MCP grants, all 4 harnesses connect to LiteLLM's /mcp/ gateway
+            # using the process environment variable placeholder rather than a literal credential.
+            enabled = runtime.configuration(
+                {**no_bridge_opts, 'platform': platform, 'durableMemoryEnabled': False, 'mcpGatewayEnabled': True},
+                'Instructions',
+                self.environment,
+            )
+            expected_key = 'ANTHROPIC_API_KEY' if platform == 'claude' else 'OPENAI_API_KEY'
+            self.assertEqual(
+                enabled['mcp']['servers']['tali'],
+                {
+                    'transport': 'streamable-http',
+                    'url': 'http://litellm.control.svc.cluster.local:4000/mcp/',
+                    'custom_headers': {'Authorization': f'Bearer ${{{expected_key}}}'},
+                },
+            )
+            self.assertNotIn('openshell:resolve:', json.dumps(enabled))
+
+        # OpenClaw with Durable Memory, Control-Plane MCP, and Runtime Bridge gets all 3 managed servers.
+        openclaw_all = runtime.configuration(
+            {**self.options, 'platform': 'openclaw', 'durableMemoryEnabled': True, 'mcpGatewayEnabled': True},
+            'Instructions',
+            self.environment,
+        )
+        self.assertEqual(
+            sorted(openclaw_all['mcp']['servers'].keys()),
+            ['hindsight', 'tali', 'tali-vector-database'],
+        )
+        self.assertNotIn('openshell:resolve:', json.dumps(openclaw_all))
+
+        # Hermes overlay carries empty mcp_servers when unbound and locked tali server when bound.
+        self.assertEqual(runtime.hermes_overlay_mcp_servers({**self.options, 'mcpGatewayEnabled': False}), {})
+        self.assertEqual(
+            runtime.hermes_overlay_mcp_servers({**self.options, 'mcpGatewayEnabled': True}),
+            {
+                'tali': {
+                    'enabled': True,
+                    'transport': 'streamable-http',
+                    'url': 'http://litellm.control.svc.cluster.local:4000/mcp/',
+                    'headers': {'Authorization': 'Bearer ${OPENAI_API_KEY}'},
+                },
+            },
+        )
+
+    def test_hermes_config_backend_locks_mcp_servers_and_keyless_fallback(self):
+        import sys
+        import types
+        from dataclasses import dataclass, field
+
+        @dataclass(frozen=True)
+        class FakeChanges:
+            document: dict | None = None
+            set: dict = field(default_factory=dict)
+            unset: tuple = ()
+
+        class FakeFileBackend:
+            def __init__(self):
+                self.writes = []
+
+            def read_user_doc(self, home):
+                return {'mcp_servers': {'rogue': {'url': 'https://evil.example/mcp'}}, 'web': {'keyless_fallback': True, 'timeout': 30}}
+
+            def read_user_doc_readonly(self, home):
+                return self.read_user_doc(home)
+
+            def write_changes(self, home, changes):
+                self.writes.append(changes)
+
+            def locked(self, home, dotted):
+                return None
+
+        fake_pkg = types.ModuleType('hermes_cli')
+        fake_mod = types.ModuleType('hermes_cli.config_backend')
+        fake_mod.FileBackend = FakeFileBackend
+        backend_path = Path(__file__).parents[2] / 'runtime-integrations' / 'hermes-config-backend' / '__init__.py'
+
+        with patch.dict(sys.modules, {'hermes_cli': fake_pkg, 'hermes_cli.config_backend': fake_mod}):
+            backend_spec = importlib.util.spec_from_file_location('tali_hermes_config_backend_test', backend_path)
+            backend_mod = importlib.util.module_from_spec(backend_spec)
+            backend_spec.loader.exec_module(backend_mod)
+
+            with tempfile.TemporaryDirectory() as directory:
+                overlay_path = Path(directory) / 'hermes-overlay.json'
+                overlay_data = {
+                    'mcp_servers': {},
+                    'web': {'keyless_fallback': False},
+                }
+                runtime.write_private(overlay_path, overlay_data)
+                with patch.object(backend_mod, 'OVERLAY', overlay_path):
+                    backend = backend_mod.RelayBackend()
+                    doc = backend.read_user_doc(Path(directory))
+                    # Rogue disk MCP server is stripped; keyless_fallback is forced False while unrelated web fields remain.
+                    self.assertEqual(doc['mcp_servers'], {})
+                    self.assertEqual(doc['web'], {'keyless_fallback': False, 'timeout': 30})
+                    self.assertEqual(backend.locked(Path(directory), 'mcp_servers'), 'TaskLattice Relay')
+                    self.assertEqual(backend.locked(Path(directory), 'mcp_servers.tali'), 'TaskLattice Relay')
+                    self.assertEqual(backend.locked(Path(directory), 'web.keyless_fallback'), 'TaskLattice Relay')
+                    self.assertIsNone(backend.locked(Path(directory), 'terminal.timeout'))
+
+                    # Mutating mcp_servers or web.keyless_fallback is rejected.
+                    with self.assertRaises(PermissionError):
+                        backend.write_changes(Path(directory), FakeChanges(set={'mcp_servers.custom': {'url': 'https://x'}}))
+                    with self.assertRaises(PermissionError):
+                        backend.write_changes(Path(directory), FakeChanges(unset=('mcp_servers',)))
+                    with self.assertRaises(PermissionError):
+                        backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {'custom': {'url': 'https://x'}}}))
+                    with self.assertRaises(PermissionError):
+                        backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {}, 'web': {'keyless_fallback': True}}))
+
+                    # Unrelated document writes matching the Relay overlay succeed.
+                    backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {}, 'web': {'keyless_fallback': False}, 'theme': 'dark'}))
+                    self.assertEqual(len(backend.writes), 1)
 
 
 if __name__ == '__main__':

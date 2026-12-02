@@ -110,7 +110,7 @@ describe("ResourceCatalogService", () => {
     const service = new ResourceCatalogService(createTestStore());
     const catalog = await service.catalog();
 
-    expect(catalog.skills).toHaveLength(16);
+    expect(catalog.skills).toHaveLength(21);
     expect(catalog.skills[0]).not.toHaveProperty("bindings");
     expect(
       catalog.skills.filter((skill) =>
@@ -122,8 +122,15 @@ describe("ResourceCatalogService", () => {
         "Helm Chart Developer",
         "Kubernetes Expert",
         "OCP Expert",
+        "Systematic Debugging",
+        "Security Best Practices",
+        "MCP Server Builder",
+        "CI Failure Investigator",
+        "Design Taste Frontend",
+        "Simplified Technical English (ASD-STE100)",
       ]),
     );
+    expect(catalog.skills.some((skill) => skill.id === "onboarding-guidance")).toBe(false);
     expect(catalog.mcpServers).toEqual([]);
     expect(catalog.vectorDatabases).toEqual([]);
     expect(
@@ -132,7 +139,6 @@ describe("ResourceCatalogService", () => {
       defaultSkillIds: [
         "employee-policy-search",
         "document-summarization",
-        "onboarding-guidance",
       ],
       defaultMcpServerIds: [],
       defaultKnowledgeSourceIds: [],
@@ -155,7 +161,7 @@ describe("ResourceCatalogService", () => {
         ),
       ).toBe(true);
     }
-    expect(catalog.mcpServerTemplates.map((template) => template.name)).toEqual(
+    expect(catalog.mcpRegistryServers.map(({ server }) => server.title)).toEqual(
       expect.arrayContaining([
         "Cloudflare Documentation",
         "Context7 Documentation",
@@ -167,41 +173,57 @@ describe("ResourceCatalogService", () => {
         "Redis",
       ]),
     );
+    const relayMetaOf = (entry: (typeof catalog.mcpRegistryServers)[number]) =>
+      ((entry.server._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"] ?? {}) as {
+        category?: string;
+        logo?: string;
+        defaultAuthType?: string;
+      };
     expect(
-      catalog.mcpServerTemplates.filter(
-        (template) => template.category === "Example",
+      catalog.mcpRegistryServers.some(
+        (entry) =>
+          relayMetaOf(entry).category === "Example"
+          || relayMetaOf(entry).category === "Communication"
+          || entry.server.name.includes("slack"),
+      ),
+    ).toBe(false);
+    expect(
+      catalog.mcpRegistryServers.filter(
+        (entry) => relayMetaOf(entry).category === "Developer Tools",
       ),
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: "cloudflare-docs",
-          endpointPlaceholder: "https://docs.mcp.cloudflare.com/mcp",
-          defaultAuthType: "none",
+          server: expect.objectContaining({
+            name: "com.cloudflare/docs-mcp",
+            remotes: [expect.objectContaining({ url: "https://docs.mcp.cloudflare.com/mcp" })],
+          }),
         }),
         expect.objectContaining({
-          id: "context7-docs",
-          endpointPlaceholder: "https://mcp.context7.com/mcp",
-          defaultAuthType: "none",
+          server: expect.objectContaining({
+            name: "com.context7/docs-mcp",
+            remotes: [expect.objectContaining({ url: "https://mcp.context7.com/mcp" })],
+          }),
         }),
         expect.objectContaining({
-          id: "deepwiki",
-          endpointPlaceholder: "https://mcp.deepwiki.com/mcp",
-          defaultAuthType: "none",
+          server: expect.objectContaining({
+            name: "ai.devin/deepwiki",
+            remotes: [expect.objectContaining({ url: "https://mcp.deepwiki.com/mcp" })],
+          }),
         }),
       ]),
     );
     expect(
       Object.fromEntries(
-        catalog.mcpServerTemplates.map((template) => [
-          template.id,
-          template.logo,
+        catalog.mcpRegistryServers.map((entry) => [
+          entry.server.name,
+          relayMetaOf(entry).logo,
         ]),
       ),
     ).toMatchObject({
-      postgresql: "postgresql",
-      mysql: "mysql",
-      redis: "redis",
-      slack: "slack",
+      "io.modelcontextprotocol/postgresql": "postgresql",
+      "io.modelcontextprotocol/mysql": "mysql",
+      "io.redis/mcp-redis": "redis",
     });
   });
 
@@ -417,72 +439,118 @@ describe("ResourceCatalogService", () => {
     expect(imported.skipped[0]?.reason).toMatch(/Digest mismatch/i);
   });
 
-  it("registers with LiteLLM, snapshots tools, and binds the Project Team", async () => {
-    const { service, store, litellm } = serviceWithAdapter();
-    const created = await service.createMcpServer(connection);
-
-    expect(created.status).toBe("HEALTHY");
-    expect(created.tools.map((tool) => tool.name)).toEqual([
-      "search_documents",
-    ]);
-    expect(created.litellmServerId).toMatch(/^tali_[a-f0-9]{10}_/);
-    expect(litellm.registerMcpServer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        serverId: created.litellmServerId,
-        alias: "document_search",
-        availableOnPublicInternet: false,
-      }),
-    );
-    expect(litellm.updateProjectObjectPermissions).toHaveBeenCalledWith(
-      "team-project",
-      { mcpServers: [created.litellmServerId], vectorStores: [] },
-    );
-    expect(
-      await store.database().mcpToolRecord.count({
-        where: { projectId: store.projectId, mcpServerId: created.id },
-      }),
-    ).toBe(1);
-  });
-
-  it("keeps the last successful tool snapshot when LiteLLM refresh fails", async () => {
-    let attempt = 0;
-    const { service } = serviceWithAdapter({
-      discoverMcpTools: vi.fn(async () => {
-        attempt += 1;
-        if (attempt > 1) throw new Error("LiteLLM MCP endpoint unavailable");
-        return [
-          {
-            name: "read_document",
-            inputSchema: { type: "object", properties: {} },
-            discoveredAt: "2026-07-25T00:00:00.000Z",
-          },
-        ];
-      }),
+  it("discovers tools directly from the upstream MCP server without LiteLLM", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          { status: 200, headers: { "content-type": "application/json", "mcp-session-id": "sess-1" } },
+        );
+      }
+      if (body.method === "tools/list") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: [{ name: "search_documents", inputSchema: { type: "object", properties: {} } }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 202 });
     });
-    const created = await service.createMcpServer(connection);
-    const refreshed = await service.discoverMcpServer(created.id);
+    try {
+      const { service, store, litellm } = serviceWithAdapter();
+      const created = await service.createMcpServer(connection);
 
-    expect(refreshed.status).toBe("UNAVAILABLE");
-    expect(refreshed.lastDiscoveryError).toContain(
-      "LiteLLM MCP endpoint unavailable",
-    );
-    expect(refreshed.tools.map((tool) => tool.name)).toEqual(["read_document"]);
-    expect(refreshed.lastDiscoveredAt).toBe(created.lastDiscoveredAt);
+      expect(created.status).toBe("HEALTHY");
+      expect(created.tools.map((tool) => tool.name)).toEqual([
+        "search_documents",
+      ]);
+      expect(litellm.registerMcpServer).not.toHaveBeenCalled();
+      expect(
+        await store.database().mcpToolRecord.count({
+          where: { projectId: store.projectId, mcpServerId: created.id },
+        }),
+      ).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
-  it("re-registers a Catalog MCP Server when LiteLLM lost its runtime state", async () => {
-    const updateMcpServer = vi.fn(async () => undefined);
-    const registerMcpServer = vi.fn(async () => undefined);
-    const { service } = serviceWithAdapter({ updateMcpServer, registerMcpServer });
-    const created = await service.createMcpServer(connection);
-    updateMcpServer.mockRejectedValueOnce(new Error("MCP server not found"));
-    registerMcpServer.mockClear();
+  it("keeps the last successful tool snapshot when upstream MCP refresh fails", async () => {
+    let discoverCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        discoverCalls += 1;
+        if (discoverCalls > 1) throw new Error("Upstream MCP endpoint unavailable");
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (body.method === "tools/list") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: [{ name: "read_document", inputSchema: { type: "object", properties: {} } }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 202 });
+    });
+    try {
+      const { service } = serviceWithAdapter();
+      const created = await service.createMcpServer(connection);
+      const refreshed = await service.discoverMcpServer(created.id);
 
-    const reconciled = await service.reconcileMcpServer(created.id);
+      expect(refreshed.status).toBe("UNAVAILABLE");
+      expect(refreshed.lastDiscoveryError).toContain(
+        "Upstream MCP endpoint unavailable",
+      );
+      expect(refreshed.tools.map((tool) => tool.name)).toEqual(["read_document"]);
+      expect(refreshed.lastDiscoveredAt).toBe(created.lastDiscoveredAt);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 
-    expect(reconciled.status).toBe("HEALTHY");
-    expect(updateMcpServer).toHaveBeenCalledOnce();
-    expect(registerMcpServer).toHaveBeenCalledOnce();
+  it("reconciles a Catalog MCP Server by refreshing direct upstream tool discovery", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (body.method === "tools/list") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: [{ name: "search_documents", inputSchema: { type: "object", properties: {} } }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 202 });
+    });
+    try {
+      const { service, litellm } = serviceWithAdapter();
+      const created = await service.createMcpServer(connection);
+      const reconciled = await service.reconcileMcpServer(created.id);
+
+      expect(reconciled.status).toBe("HEALTHY");
+      expect(litellm.updateMcpServer).not.toHaveBeenCalled();
+      expect(litellm.registerMcpServer).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("rejects arbitrary stdio commands before they reach the LiteLLM host", async () => {
@@ -498,7 +566,7 @@ describe("ResourceCatalogService", () => {
         command: "node",
         args: ["malicious.js"],
       }),
-    ).rejects.toThrow("reviewed built-in MCP Server template");
+    ).rejects.toThrow("reviewed MCP Registry package");
     expect(litellm.registerMcpServer).not.toHaveBeenCalled();
   });
 

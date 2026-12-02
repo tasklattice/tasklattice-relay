@@ -148,6 +148,25 @@ export class InstanceLifecycleOperationService {
     return row ? this.get(row.id) : undefined;
   }
 
+  async latestAttachedForInstance(
+    instanceId: string,
+    action: InstanceLifecycleAction,
+  ): Promise<InstanceLifecycleOperation | undefined> {
+    const row = await this.db.instanceLifecycleOperation.findFirst({
+      where: {
+        projectId: this.projectId,
+        instanceId,
+        action,
+        OR: [
+          { queueJobId: { not: null } },
+          { status: { in: ["running", "succeeded"] } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    return row ? this.get(row.id) : undefined;
+  }
+
   async start(operationId: string): Promise<void> {
     await this.append(operationId, {
       status: "running",

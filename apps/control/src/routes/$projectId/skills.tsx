@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import {
   activeSkillCompatibilityTargets,
   skillCategories,
@@ -12,28 +13,69 @@ import {
   type SkillTrustLevel,
 } from "@tali/contracts";
 import {
+  Activity,
+  Blocks,
+  BookOpen,
+  Bug,
   Check,
   ChevronDown,
   CircleHelp,
-  Cloud,
+  Code2,
+  Container,
   Copy,
   Database,
   Download,
+  ExternalLink,
+  FileCheck2,
+  FileCode2,
+  FileText,
   Globe,
+  Layers,
+  LoaderCircle,
+  MessageSquare,
+  Package,
+  Palette,
   Pencil,
   Search,
-  Package,
   Shield,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  Users,
+  Workflow,
+  type LucideIcon,
 } from "lucide-react";
+import {
+  siGithub,
+  siGithubactions,
+  siHelm,
+  siKubernetes,
+  siPostgresql,
+  siPrometheus,
+  siRedhatopenshift,
+  siTerraform,
+  type SimpleIcon,
+} from "simple-icons";
 import { PageHeader } from "@/components/layout/page-header";
+import { agentPlatformBrandAssets } from "@/lib/agent-platforms";
 import { formatPlatformDate } from "@/lib/platform-preferences";
+import {
+  CATALOG_CARD_CLASS,
+  CATALOG_CARD_GRID,
+  CATALOG_CARD_TITLE_CLASS,
+  CATALOG_ICON_BOX_CLASS,
+  CATALOG_SHELL_GRID,
+  CatalogFilterChip,
+  CatalogFilterGroup,
+  CatalogFilterSidebar,
+  formatEnumStatusLabel,
+} from "@/components/shared/catalog-primitives";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { StatusDot } from "@/components/shared/status-dot";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredMark } from "@/components/ui/label";
@@ -50,8 +92,14 @@ import { api } from "@/lib/api";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { downloadBlob } from "@/lib/file-download";
 import { getSkillAssurance } from "@/features/skills/skill-assurance";
+import { resolveSkillProvenance } from "@/features/skills/skill-provenance";
 
-export const Route = createFileRoute("/$projectId/skills")({ component: SkillCatalog });
+export const Route = createFileRoute("/$projectId/skills")({
+  validateSearch: z.object({
+    skill: z.string().optional(),
+  }),
+  component: SkillCatalog,
+});
 
 type SkillSort = "category" | "name";
 type SkillDraft = Pick<
@@ -132,6 +180,8 @@ function bufferToBase64(buffer: ArrayBuffer): string {
 function SkillCatalog() {
   const { t } = useTranslation("skills");
   const { projectId } = Route.useParams();
+  const { skill: selectedSkillParam } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const sourceLabels = useMemo(() => ({
     BUILT_IN: t("assurance.source.builtIn"),
     TRUSTED_SOURCE: t("assurance.source.markedTrusted"),
@@ -141,8 +191,7 @@ function SkillCatalog() {
   const scope = useProjectQueryScope();
   const catalog = useQuery({ queryKey: scope.key("resource-catalog"), queryFn: api.getResourceCatalog });
   const items = catalog.data?.skills ?? [];
-  const [selectedId, setSelectedId] = useState("");
-  const [detailOpen, setDetailOpen] = useState(false);
+  const selectedId = selectedSkillParam ?? "";
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [categories, setCategories] = useState<SkillDefinition["category"][]>([]);
@@ -223,10 +272,15 @@ function SkillCatalog() {
   );
   const activeFilterCount = categories.length + trustLevels.length + compatibilities.length;
   const selected = items.find((item) => item.id === selectedId);
+  const setSelectedSkillInUrl = (skillId?: string) => {
+    void navigate({
+      search: skillId ? { skill: skillId } : {},
+    });
+  };
   const saveSkill = useMutation({
     mutationFn: ({ id, input }: { id?: string; input: CreateSkillDefinitionInput }) => id ? api.updateSkill(id, input) : api.createSkill(input),
     onSuccess: async (skill, variables) => {
-      setSelectedId(skill.id);
+      setSelectedSkillInUrl(skill.id);
       setFormOpen(false);
       setFormError("");
       setNotice(variables.id ? "Skill metadata updated." : "Skill registered.");
@@ -248,7 +302,7 @@ function SkillCatalog() {
       });
     },
     onSuccess: async (skill) => {
-      setSelectedId(skill.id);
+      setSelectedSkillInUrl(skill.id);
       setUploadOpen(false);
       setUploadFile(null);
       setUploadVersion("");
@@ -299,8 +353,7 @@ function SkillCatalog() {
     mutationFn: (id: string) => api.deleteResource("skills", id),
     onSuccess: async () => {
       setDeleteOpen(false);
-      setDetailOpen(false);
-      setSelectedId("");
+      setSelectedSkillInUrl(undefined);
       setNotice("Skill removed.");
       await queryClient.invalidateQueries({ queryKey: scope.key("resource-catalog") });
     },
@@ -308,7 +361,6 @@ function SkillCatalog() {
 
   const openEdit = () => {
     if (!selected) return;
-    setDetailOpen(false);
     saveSkill.reset();
     setEditingId(selected.id);
     setDraft({
@@ -400,7 +452,6 @@ function SkillCatalog() {
   const remove = () => {
     if (!selected) return;
     deleteSkill.reset();
-    setDetailOpen(false);
     setDeleteOpen(true);
   };
 
@@ -410,14 +461,14 @@ function SkillCatalog() {
         title="Skills"
         actions={(
           <div className="flex items-center gap-2">
-            <Button variant="outline" className="h-9" onClick={copyDiscoveryUrl} title={discoveryPath}>
-              {copiedDiscovery ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+            <Button variant="outline" onClick={copyDiscoveryUrl} title={discoveryPath}>
+              {copiedDiscovery ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
               {copiedDiscovery ? "Copied index URL" : "Well-Known Index"}
             </Button>
-            <Button variant="outline" className="h-9" onClick={openImport}>
+            <Button variant="outline" onClick={openImport}>
               <Globe className="size-4" /> Import Registry
             </Button>
-            <Button className="h-9" onClick={openUpload}>
+            <Button onClick={openUpload}>
               <Upload className="size-4" /> Upload Skill
             </Button>
           </div>
@@ -455,108 +506,70 @@ function SkillCatalog() {
         </Select>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[208px_minmax(0,1fr)]">
-        <aside className="self-start border-b pb-5 lg:sticky lg:top-24 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-5">
-          <div className="flex min-h-11 items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 px-0 text-sm font-semibold lg:pointer-events-none"
-              aria-expanded={mobileFiltersOpen}
-              aria-controls="skill-filters"
-              onClick={() => setMobileFiltersOpen((current) => !current)}
-            >
-              Filters
-              {activeFilterCount ? (
-                <span className="grid size-5 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground">
-                  {activeFilterCount}
-                </span>
-              ) : null}
-              <ChevronDown
-                className={`ml-1 size-3.5 transition-transform lg:hidden ${
-                  mobileFiltersOpen ? "rotate-180" : ""
-                }`}
+      <div className={CATALOG_SHELL_GRID}>
+        <CatalogFilterSidebar
+          title="Filters"
+          controlsId="skill-filters"
+          activeCount={activeFilterCount}
+          mobileOpen={mobileFiltersOpen}
+          onToggleMobile={() => setMobileFiltersOpen((current) => !current)}
+          onClear={() => {
+            setCategories([]);
+            setTrustLevels([]);
+            setCompatibilities([]);
+          }}
+        >
+          <CatalogFilterGroup title="Capability domains">
+            {categoryOptions.map(({ category, count }) => (
+              <CatalogFilterChip
+                key={category}
+                active={categories.includes(category)}
+                count={count}
+                label={category}
+                onClick={() => setCategories(toggleFilter(categories, category))}
               />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 px-2"
-              disabled={!activeFilterCount}
-              onClick={() => {
-                setCategories([]);
-                setTrustLevels([]);
-                setCompatibilities([]);
-              }}
-            >
-              Clear
-            </Button>
-          </div>
-          <div
-            id="skill-filters"
-            className={`sm:grid-cols-2 lg:grid lg:grid-cols-1 ${
-              mobileFiltersOpen ? "grid" : "hidden"
-            }`}
-          >
-            <SkillCategoryGroup title="Capability domains">
-              <div className="grid gap-1 pt-1">
-                {categoryOptions.map(({ category, count }) => (
-                  <SkillCategoryOption
-                    key={category}
-                    active={categories.includes(category)}
-                    count={count}
-                    label={category}
-                    onClick={() => setCategories(toggleFilter(categories, category))}
-                  />
-                ))}
-              </div>
-            </SkillCategoryGroup>
-            <SkillCategoryGroup title={t("assurance.sourceFilter")}>
-              <div className="grid gap-1 pt-1">
-                {trustOptions.map(({ trustLevel, count }) => (
-                  <SkillCategoryOption
-                    key={trustLevel}
-                    active={trustLevels.includes(trustLevel)}
-                    count={count}
-                    label={sourceLabels[trustLevel]}
-                    onClick={() => setTrustLevels(toggleFilter(trustLevels, trustLevel))}
-                  />
-                ))}
-              </div>
-            </SkillCategoryGroup>
-            <SkillCategoryGroup title="Compatibility">
-              <div className="grid gap-1 pt-1">
-                {compatibilityOptions.map(({ target, count }) => (
-                  <SkillCategoryOption
-                    key={target}
-                    active={compatibilities.includes(target)}
-                    count={count}
-                    label={compatibilityLabels[target]}
-                    onClick={() => setCompatibilities(toggleFilter(compatibilities, target))}
-                  />
-                ))}
-              </div>
-            </SkillCategoryGroup>
-          </div>
-        </aside>
+            ))}
+          </CatalogFilterGroup>
+          <CatalogFilterGroup title={t("assurance.sourceFilter")}>
+            {trustOptions.map(({ trustLevel, count }) => (
+              <CatalogFilterChip
+                key={trustLevel}
+                active={trustLevels.includes(trustLevel)}
+                count={count}
+                label={sourceLabels[trustLevel]}
+                onClick={() => setTrustLevels(toggleFilter(trustLevels, trustLevel))}
+              />
+            ))}
+          </CatalogFilterGroup>
+          <CatalogFilterGroup title="Compatibility">
+            {compatibilityOptions.map(({ target, count }) => (
+              <CatalogFilterChip
+                key={target}
+                active={compatibilities.includes(target)}
+                count={count}
+                label={compatibilityLabels[target]}
+                onClick={() => setCompatibilities(toggleFilter(compatibilities, target))}
+              />
+            ))}
+          </CatalogFilterGroup>
+        </CatalogFilterSidebar>
 
         <section aria-label="Skill catalog">
           {catalog.isPending ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4" aria-label="Loading Skills">
+            <div className={CATALOG_CARD_GRID} aria-label="Loading Skills">
               {Array.from({ length: 6 }, (_, index) => (
-                <Skeleton key={index} className="h-64 rounded-lg" />
+                <Skeleton key={index} className="h-56 rounded-lg" />
               ))}
             </div>
           ) : visible.length ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
+            <div className={CATALOG_CARD_GRID}>
               {visible.map((skill) => (
                 <SkillCard
                   key={skill.id}
                   skill={skill}
                   onDetails={() => {
                     deleteSkill.reset();
-                    setSelectedId(skill.id);
-                    setDetailOpen(true);
+                    setSelectedSkillInUrl(skill.id);
                     setNotice("");
                   }}
                 />
@@ -573,94 +586,50 @@ function SkillCatalog() {
       </div>
 
       <EntitySheet
-        open={detailOpen && Boolean(selected)}
-        onOpenChange={setDetailOpen}
+        open={Boolean(selected) && !formOpen && !deleteOpen}
+        onOpenChange={(open) => {
+          if (!open) setSelectedSkillInUrl(undefined);
+        }}
         eyebrow="Skill"
         title={selected?.name ?? "Skill details"}
         description={selected?.description ?? "Review this Skill's source, ownership, and publication status."}
-        width="md"
+        width="lg"
         footer={(
-          <div className="grid w-full gap-2 sm:grid-cols-3">
-            <Button className="w-full" variant="outline" onClick={openEdit}>
-              <Pencil /> Update metadata
-            </Button>
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
             <Button
-              className="w-full"
-              disabled={
-                downloadSkill.isPending
-                || !hasVerifiedArtifact(selected)
-              }
-              onClick={downloadSelected}
-            >
-              <Download />{downloadSkill.isPending ? "Downloading…" : "Download .tar.gz"}
-            </Button>
-            <Button
-              className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              variant="outline"
+              variant="destructive"
+              className="h-9"
               disabled={deleteSkill.isPending}
               onClick={remove}
             >
               <Trash2 />{deleteSkill.isPending ? "Removing…" : "Remove Skill"}
             </Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              <Button variant="edit" className="h-9" onClick={openEdit}>
+                <Pencil /> Update metadata
+              </Button>
+              <Button
+                variant="default"
+                className="h-9"
+                disabled={
+                  downloadSkill.isPending
+                  || !hasVerifiedArtifact(selected)
+                }
+                onClick={downloadSelected}
+              >
+                <Download />{downloadSkill.isPending ? "Downloading…" : "Download .tar.gz"}
+              </Button>
+            </div>
           </div>
         )}
       >
         {selected ? (
-          <div className="space-y-5">
-            <div className="flex items-center gap-3">
-              <StatusDot label={selected.status} tone={selected.status === "PUBLISHED" ? "success" : "neutral"} />
-            </div>
-            <SkillAssuranceDetails skill={selected} />
-            <div className="divide-y border-y">
-              <SkillInformationSection title="What problem does it solve?">
-                <p>{selected.problemStatement}</p>
-              </SkillInformationSection>
-              <SkillInformationSection title="Best for">
-                <ul className="space-y-2">
-                  {selected.useCases.map((useCase) => (
-                    <li key={useCase} className="flex gap-2">
-                      <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
-                      <span>{useCase}</span>
-                    </li>
-                  ))}
-                </ul>
-              </SkillInformationSection>
-              <SkillInformationSection title="How to use">
-                <p>{selected.usageGuide}</p>
-              </SkillInformationSection>
-            </div>
-            <h3 className="text-sm font-semibold">Package metadata</h3>
-            <EntityDetailList items={[
-              { label: "Category", value: selected.category },
-              {
-                label: "Compatibility",
-                value: selected.compatibleAgents.map((target) => compatibilityLabels[target]).join(", "),
-              },
-              { label: "Version", value: `v${selected.version}`, mono: true },
-              { label: "Author", value: selected.author },
-              { label: "Owner", value: selected.owner },
-              { label: "Last updated", value: formatPlatformDate(selected.updatedAt) },
-              {
-                label: selected.endpoint.startsWith("tali+postgresql:")
-                  ? "Artifact storage"
-                  : "Source endpoint",
-                value: selected.endpoint.startsWith("tali+postgresql:")
-                  ? "Stored Skill archive"
-                  : selected.endpoint,
-                mono: !selected.endpoint.startsWith("tali+postgresql:"),
-              },
-              { label: "Content digest", value: selected.digest, mono: true },
-            ]} />
-            <div className="border-l-2 border-border bg-muted/30 px-4 py-3 text-sm leading-6">
-              {hasVerifiedArtifact(selected) ? (
-                <p className="flex gap-3"><Database className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Verified Skill bundle</strong>Published via Well-Known Discovery and materialized into Harness sandboxes before launch.</span></p>
-              ) : (
-                <p className="flex gap-3"><Cloud className="mt-1 size-4 shrink-0 text-link" /><span><strong className="block">Metadata only</strong>Upload a SKILL.md or .tar.gz bundle to enable sandbox deployment.</span></p>
-              )}
-            </div>
-            {notice ? <p role="status" className="border-l-2 border-primary bg-primary/5 p-3 text-sm">{notice}</p> : null}
-            {downloadSkill.error || deleteSkill.error ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 p-3 text-sm text-destructive">{(downloadSkill.error ?? deleteSkill.error)?.message}</p> : null}
-          </div>
+          <SkillDetailBody
+            skill={selected}
+            projectId={projectId}
+            notice={notice}
+            errorMessage={(downloadSkill.error ?? deleteSkill.error)?.message}
+          />
         ) : null}
       </EntitySheet>
 
@@ -967,6 +936,130 @@ function SkillCatalog() {
   );
 }
 
+const skillBrandAssets: Record<string, string> = {
+  "hindsight-coding-agent": "/assets/brands/hindsight-favicon.png",
+  "mcp-builder": "/assets/providers/anthropic.webp",
+  "security-best-practices": "/assets/providers/openai.webp",
+};
+
+const skillSimpleIconsById: Record<string, SimpleIcon> = {
+  "kubernetes-expert": siKubernetes,
+  "helm-chart-developer": siHelm,
+  "ocp-expert": siRedhatopenshift,
+  "infrastructure-change-review": siTerraform,
+  "skill-sql-query": siPostgresql,
+  "gh-fix-ci": siGithubactions,
+  "incident-triage": siPrometheus,
+};
+
+const skillIconsById: Record<string, LucideIcon> = {
+  "security-best-practices": ShieldCheck,
+  "mcp-builder": Blocks,
+  "systematic-debugging": Bug,
+  "gh-fix-ci": Workflow,
+  "skill-code-generation": Code2,
+  "kubernetes-expert": Container,
+  "helm-chart-developer": Container,
+  "ocp-expert": Container,
+  "incident-triage": Activity,
+  "infrastructure-change-review": Layers,
+  "skill-sql-query": Database,
+  "data-extraction": Database,
+  "skill-web-research": Search,
+  "citation-builder": BookOpen,
+  "document-summarization": FileText,
+  "knowledge-answering": FileText,
+  "employee-policy-search": Users,
+  "customer-conversation-summary": MessageSquare,
+  "design-taste-frontend": Palette,
+  "asd-ste100": FileCheck2,
+};
+
+const skillIconColorsById: Record<string, string> = {
+  "design-taste-frontend": "text-rose-600 dark:text-rose-400",
+  "asd-ste100": "text-sky-600 dark:text-sky-400",
+  "systematic-debugging": "text-amber-600 dark:text-amber-400",
+  "skill-code-generation": "text-emerald-600 dark:text-emerald-400",
+};
+
+const skillIconsByCategory: Partial<Record<SkillDefinition["category"], LucideIcon>> = {
+  "Developer Tools": Code2,
+  Operations: Activity,
+  Data: Database,
+  Research: BookOpen,
+  Knowledge: FileText,
+  HR: Users,
+  "Customer Support": MessageSquare,
+};
+
+const activeHarnessBadgeAssets: Partial<Record<SkillCompatibilityTarget, string>> = {
+  hermes: agentPlatformBrandAssets.hermes,
+  openclaw: agentPlatformBrandAssets.openclaw,
+  codex: agentPlatformBrandAssets.codex,
+  "claude-code": agentPlatformBrandAssets.claude,
+};
+
+function compactSkillAuthor(author: string): string {
+  return author.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
+function SimpleBrandSvg({
+  icon,
+  className = "size-5",
+  preserveMono = false,
+}: {
+  icon: SimpleIcon;
+  className?: string;
+  preserveMono?: boolean;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={preserveMono ? `${className} text-foreground` : className}
+      role="img"
+      style={preserveMono ? undefined : { color: `#${icon.hex}` }}
+      viewBox="0 0 24 24"
+    >
+      <path d={icon.path} fill="currentColor" />
+    </svg>
+  );
+}
+
+export function SkillCardIcon({
+  skill,
+  className,
+}: {
+  skill: SkillDefinition;
+  className?: string;
+}) {
+  const brandAsset = skillBrandAssets[skill.id];
+  if (brandAsset) {
+    return (
+      <span className={className ? `${CATALOG_ICON_BOX_CLASS} ${className}` : CATALOG_ICON_BOX_CLASS} aria-hidden="true">
+        <img src={brandAsset} alt="" className="size-6 object-contain" />
+      </span>
+    );
+  }
+  const simpleIcon = skillSimpleIconsById[skill.id];
+  if (simpleIcon) {
+    return (
+      <span className={className ? `${CATALOG_ICON_BOX_CLASS} ${className}` : CATALOG_ICON_BOX_CLASS} aria-hidden="true">
+        <SimpleBrandSvg icon={simpleIcon} className="size-5" />
+      </span>
+    );
+  }
+  const Icon =
+    skillIconsById[skill.id]
+    ?? skillIconsByCategory[skill.category]
+    ?? Sparkles;
+  const iconColor = skillIconColorsById[skill.id] ?? "text-link";
+  return (
+    <span className={className ? `${CATALOG_ICON_BOX_CLASS} ${className}` : CATALOG_ICON_BOX_CLASS} aria-hidden="true">
+      <Icon className={`size-5 ${iconColor}`} />
+    </span>
+  );
+}
+
 function SkillCard({
   onDetails,
   skill,
@@ -974,26 +1067,358 @@ function SkillCard({
   onDetails: () => void;
   skill: SkillDefinition;
 }) {
+  const activeTargets = activeSkillCompatibilityTargets.filter((target) =>
+    skill.compatibleAgents.includes(target),
+  );
+  const authorLabel = compactSkillAuthor(skill.author);
+
   return (
-    <article className="group flex min-h-64 flex-col rounded-lg border bg-card p-5 transition-colors hover:border-primary-border">
-      <div className="flex items-center justify-between gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" aria-hidden="true"><Sparkles className="size-4" /></span>
-        <StatusDot label={skill.status} tone={skill.status === "PUBLISHED" ? "success" : "neutral"} />
+    <article className={CATALOG_CARD_CLASS}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <SkillCardIcon skill={skill} />
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={onDetails}
+              title={skill.name}
+              aria-haspopup="dialog"
+              className="block max-w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <h2 className={`${CATALOG_CARD_TITLE_CLASS} truncate`}>{skill.name}</h2>
+            </button>
+            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground" title={skill.author}>
+              {authorLabel}
+              <span aria-hidden="true"> · </span>
+              <span className="font-mono">v{skill.version}</span>
+            </span>
+          </div>
+        </div>
+        <div className="shrink-0 pt-0.5">
+          <StatusDot
+            label={formatEnumStatusLabel(skill.status)}
+            tone={skill.status === "PUBLISHED" ? "success" : "neutral"}
+          />
+        </div>
       </div>
-      <button type="button" onClick={onDetails} aria-haspopup="dialog" className="mt-4 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <h2 className="text-sm font-semibold group-hover:text-link">{skill.name}</h2>
-        <span className="mt-2 line-clamp-2 block min-h-10 text-xs leading-5 text-muted-foreground">{skill.description}</span>
+
+      <button
+        type="button"
+        onClick={onDetails}
+        aria-haspopup="dialog"
+        className="mt-2.5 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="line-clamp-2 min-h-10 block text-xs leading-5 text-muted-foreground">
+          {skill.description}
+        </span>
       </button>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+
+      <div className="mt-3 mb-3.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
+        <Badge variant="secondary" className="shrink-0 whitespace-nowrap bg-primary-surface text-link">
+          {skill.category}
+        </Badge>
         <SkillSourceBadge source={skill.trustLevel} />
-        <span className="text-xs text-muted-foreground">{skill.category}</span>
+        {!hasVerifiedArtifact(skill) ? (
+          <Badge variant="outline" className="shrink-0 whitespace-nowrap text-muted-foreground">
+            Metadata only
+          </Badge>
+        ) : null}
       </div>
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">{skill.compatibleAgents.map((target) => compatibilityLabels[target]).join(" · ")}</p>
-      <footer className="mt-auto flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate" title={skill.author}>{skill.author} <span className="ml-1 font-mono">v{skill.version}</span></span>
-        <Button type="button" variant="ghost" size="sm" onClick={onDetails} aria-label={`Details for ${skill.name}`}>Details</Button>
+
+      <footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+        <div
+          className="flex items-center gap-2"
+          aria-label={
+            activeTargets.length
+              ? `Compatible with ${activeTargets.map((target) => compatibilityLabels[target]).join(", ")}`
+              : "Compatibility"
+          }
+        >
+          {activeTargets.map((target) => {
+            const asset = activeHarnessBadgeAssets[target];
+            const label = compatibilityLabels[target];
+            return asset ? (
+              <img
+                key={target}
+                src={asset}
+                alt={label}
+                title={label}
+                className="size-4 shrink-0 rounded-xs object-contain"
+              />
+            ) : null;
+          })}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-8 shrink-0 px-2 text-xs"
+          onClick={onDetails}
+          aria-label={`Details for ${skill.name}`}
+        >
+          Details
+        </Button>
       </footer>
     </article>
+  );
+}
+
+function SkillDetailBody({
+  errorMessage,
+  notice,
+  projectId,
+  skill,
+}: {
+  errorMessage?: string | undefined;
+  notice: string;
+  projectId: string;
+  skill: SkillDefinition;
+}) {
+  const { t } = useTranslation("skills");
+  const provenance = resolveSkillProvenance(skill);
+  const assurance = getSkillAssurance(skill.trustLevel);
+  const verifiedBundle = hasVerifiedArtifact(skill);
+  const activeTargets = activeSkillCompatibilityTargets.filter((target) =>
+    skill.compatibleAgents.includes(target),
+  );
+  const [copiedDigest, setCopiedDigest] = useState(false);
+  const [markdownOpen, setMarkdownOpen] = useState(false);
+
+  const skillMdUrl = `/api/v1/projects/${encodeURIComponent(projectId)}/skills/${encodeURIComponent(skill.id)}/SKILL.md`;
+  const markdownQuery = useQuery({
+    queryKey: ["skill-markdown", projectId, skill.id, skill.version],
+    enabled: markdownOpen && verifiedBundle,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const response = await fetch(skillMdUrl, { credentials: "same-origin" });
+      if (!response.ok) {
+        throw new Error(`Unable to load SKILL.md (HTTP ${response.status}).`);
+      }
+      return response.text();
+    },
+  });
+
+  const copyDigest = () => {
+    void navigator.clipboard?.writeText(skill.digest);
+    setCopiedDigest(true);
+    window.setTimeout(() => setCopiedDigest(false), 1600);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Identity & Compatibility summary */}
+      <div className="rounded-lg border bg-muted/20 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <SkillCardIcon skill={skill} className="size-11" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="font-mono text-xs text-foreground">{skill.id}</code>
+                <span className="font-mono text-xs text-muted-foreground">v{skill.version}</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="bg-primary/8 text-link">
+                  {skill.category}
+                </Badge>
+                <SkillSourceBadge source={skill.trustLevel} />
+                {verifiedBundle ? (
+                  <Badge variant="outline" className="border-success-border bg-success-surface text-success-foreground">
+                    <ShieldCheck aria-hidden="true" />
+                    SHA-256 Verified
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-muted-foreground">
+                    Metadata only
+                  </Badge>
+                )}
+              </div>
+            </div>
+          </div>
+          <StatusDot
+            label={formatEnumStatusLabel(skill.status)}
+            tone={skill.status === "PUBLISHED" ? "success" : "neutral"}
+          />
+        </div>
+
+        {activeTargets.length ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+            <span className="text-[11px] font-medium text-muted-foreground">Compatible Harnesses</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeTargets.map((target) => {
+                const asset = activeHarnessBadgeAssets[target];
+                const label = compatibilityLabels[target];
+                return (
+                  <span
+                    key={target}
+                    className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground shadow-2xs"
+                  >
+                    {asset ? <img src={asset} alt="" className="size-3.5 object-contain" /> : null}
+                    {label}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Source & Provenance */}
+      <section aria-labelledby="skill-provenance-heading" className="rounded-lg border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="skill-provenance-heading" className="text-sm font-semibold text-foreground">
+            Source &amp; Provenance
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary" className="font-normal">
+              {provenance.originType}
+            </Badge>
+            {provenance.license ? (
+              <Badge variant="outline" className="font-mono font-normal">
+                {provenance.license}
+              </Badge>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/25 px-3 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-7 shrink-0 place-items-center rounded-sm border bg-background">
+              {provenance.brandAsset ? (
+                <img src={provenance.brandAsset} alt="" className="size-4 object-contain" />
+              ) : provenance.repositoryUrl?.includes("github.com") ? (
+                <SimpleBrandSvg icon={siGithub} className="size-4" preserveMono />
+              ) : (
+                <Package className="size-4 text-link" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-foreground">{provenance.publisher}</p>
+              {provenance.repositoryLabel ? (
+                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                  {provenance.repositoryLabel}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {provenance.repositoryUrl ? (
+            <Button asChild variant="outline" size="xs" className="shrink-0">
+              <a href={provenance.repositoryUrl} target="_blank" rel="noreferrer">
+                View upstream <ExternalLink className="size-3" />
+              </a>
+            </Button>
+          ) : null}
+        </div>
+
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          {provenance.summary}
+        </p>
+
+        <div className="mt-3 grid gap-2 border-t border-border/60 pt-3 text-xs sm:grid-cols-3">
+          <div>
+            <span className="block text-[11px] text-muted-foreground">{t("assurance.sourceLabel")}</span>
+            <span className="mt-0.5 block font-medium text-foreground">
+              {t(`assurance.source.${assurance.source}`)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[11px] text-muted-foreground">Bundle integrity</span>
+            <span className="mt-0.5 block font-medium text-foreground">
+              {verifiedBundle ? "Verified .tar.gz" : "Metadata only"}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[11px] text-muted-foreground">Delivery</span>
+            <span className="mt-0.5 block font-medium text-foreground">
+              Well-Known Discovery
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Guidance */}
+      <div className="divide-y border-y">
+        <SkillInformationSection title="Problem solved">
+          <p>{skill.problemStatement}</p>
+        </SkillInformationSection>
+        <SkillInformationSection title="Best for">
+          <ul className="space-y-2">
+            {skill.useCases.map((useCase) => (
+              <li key={useCase} className="flex gap-2.5">
+                <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                <span>{useCase}</span>
+              </li>
+            ))}
+          </ul>
+        </SkillInformationSection>
+        <SkillInformationSection title="How to use">
+          <p>{skill.usageGuide}</p>
+        </SkillInformationSection>
+      </div>
+
+      {/* Live SKILL.md preview */}
+      {verifiedBundle ? (
+        <details
+          open={markdownOpen}
+          onToggle={(event) => setMarkdownOpen(event.currentTarget.open)}
+          className="group rounded-lg border bg-card"
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="inline-flex items-center gap-2">
+              <FileCode2 className="size-4 text-link" />
+              Inspect <code className="font-mono text-xs font-medium">SKILL.md</code>
+            </span>
+            <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="border-t px-4 py-3">
+            {markdownQuery.isPending ? (
+              <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
+                <LoaderCircle className="size-3.5 animate-spin" />
+                Loading SKILL.md from verified artifact…
+              </div>
+            ) : markdownQuery.error ? (
+              <p className="text-xs text-destructive">{markdownQuery.error.message}</p>
+            ) : markdownQuery.data ? (
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3 font-mono text-[11px] leading-5 text-foreground">
+                {markdownQuery.data}
+              </pre>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+
+      {/* Package & Distribution Metadata */}
+      <section className="space-y-2.5">
+        <h3 className="text-sm font-semibold text-foreground">Package metadata</h3>
+        <EntityDetailList items={[
+          { label: "Author", value: skill.author },
+          { label: "Owner", value: skill.owner },
+          { label: "Last updated", value: formatPlatformDate(skill.updatedAt) },
+          {
+            label: "Discovery path",
+            value: skillMdUrl,
+            mono: true,
+          },
+          {
+            label: "Content digest",
+            value: (
+              <span className="inline-flex max-w-full items-center gap-1.5">
+                <code className="truncate font-mono text-xs">{skill.digest}</code>
+                <button
+                  type="button"
+                  onClick={copyDigest}
+                  title="Copy SHA-256 digest"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  {copiedDigest ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
+                </button>
+              </span>
+            ),
+          },
+        ]} />
+      </section>
+
+      {notice ? <p role="status" className="border-l-2 border-primary bg-primary/5 px-3 py-2.5 text-sm">{notice}</p> : null}
+      {errorMessage ? <p role="alert" className="border-l-2 border-destructive bg-destructive/5 px-3 py-2.5 text-sm text-destructive">{errorMessage}</p> : null}
+    </div>
   );
 }
 
@@ -1005,9 +1430,9 @@ function SkillInformationSection({
   title: string;
 }) {
   return (
-    <section className="py-4">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <div className="mt-2 text-sm leading-6 text-muted-foreground">{children}</div>
+    <section className="py-3.5">
+      <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">{title}</h3>
+      <div className="mt-1.5 text-sm leading-6 text-foreground/90">{children}</div>
     </section>
   );
 }
@@ -1032,82 +1457,25 @@ function SkillFormSection({
   );
 }
 
-function SkillCategoryGroup({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title: string;
-}) {
-  return (
-    <details open className="group border-t py-4 first:border-t-0">
-      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between py-1 text-xs font-semibold focus-visible:outline-2">
-        {title}
-        <ChevronDown className="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="mt-2">{children}</div>
-    </details>
-  );
-}
-
-function SkillCategoryOption({
-  active,
-  count,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  count: number;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      className={
-        active
-          ? "flex min-h-11 items-center gap-2 rounded-md border border-primary-border bg-primary-surface px-3 py-2 text-left text-xs font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          : "flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-transparent px-3 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      }
-      onClick={onClick}
-    >
-      <span>{label}</span>
-      <span className={active ? "ml-auto tabular-nums text-accent-foreground" : "ml-auto tabular-nums text-muted-foreground"}>
-        {count}
-      </span>
-    </button>
-  );
-}
-
 function SkillSourceBadge({ source }: { source: SkillTrustLevel }) {
   const { t } = useTranslation("skills");
   const assurance = getSkillAssurance(source);
   const Icon = source === "BUILT_IN" ? Package : source === "TRUSTED_SOURCE" ? Shield : CircleHelp;
-  const label = t(`assurance.source.${assurance.source}`);
+  const fullLabel = t(`assurance.source.${assurance.source}`);
+  const shortLabel =
+    source === "BUILT_IN"
+      ? "Built-in"
+      : source === "TRUSTED_SOURCE"
+        ? "Verified"
+        : "Unverified";
   return (
-    <span
-      title={`${t("assurance.sourceLabel")}: ${label}`}
-      className="inline-flex items-center gap-1 rounded-sm bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground"
+    <Badge
+      variant="outline"
+      title={`${t("assurance.sourceLabel")}: ${fullLabel}`}
+      className="font-normal text-muted-foreground"
     >
-      <Icon className="size-3" aria-hidden="true" />
-      {label}
-    </span>
-  );
-}
-
-function SkillAssuranceDetails({ skill }: { skill: SkillDefinition }) {
-  const { t } = useTranslation("skills");
-  const assurance = getSkillAssurance(skill.trustLevel);
-  return (
-    <section aria-labelledby="skill-assurance-title" className="space-y-3">
-      <h3 id="skill-assurance-title" className="text-sm font-semibold">{t("assurance.title")}</h3>
-      <EntityDetailList items={[
-        { label: t("assurance.sourceLabel"), value: t(`assurance.source.${assurance.source}`) },
-        { label: t("assurance.sourceVerification"), value: t(`assurance.verification.${assurance.sourceVerification}`) },
-        { label: t("assurance.riskAssessment"), value: t(`assurance.risk.${assurance.riskAssessment}`) },
-      ]} />
-      <p className="text-xs leading-5 text-muted-foreground">{t("assurance.explanation")}</p>
-    </section>
+      <Icon aria-hidden="true" />
+      {shortLabel}
+    </Badge>
   );
 }

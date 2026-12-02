@@ -33,8 +33,6 @@ import {
 import { InstanceAuditorLogTab } from "@/components/instances/instance-auditor-log-tab";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
-import { InstanceRunsTracesTab } from "@/components/instances/instance-runs-traces-tab";
-import { InstanceRuntimeTab } from "@/components/instances/instance-runtime-tab";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -43,11 +41,13 @@ import { ApiError, api, projectScopedPath } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const tabSearch = z.preprocess(
-  (value) =>
-    typeof value === "string" &&
-    instanceDetailTabs.includes(value as InstanceDetailTab)
+  (value) => {
+    if (value === "runtime") return "logs";
+    return typeof value === "string" &&
+      instanceDetailTabs.includes(value as InstanceDetailTab)
       ? value
-      : undefined,
+      : undefined;
+  },
   z.enum(instanceDetailTabs).optional(),
 );
 
@@ -74,7 +74,7 @@ function AgentDetail() {
       !(error instanceof ApiError && error.status === 404) && failureCount < 2,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (activeTab === "terminal" || activeTab === "runtime") return 5_000;
+      if (activeTab === "terminal" || activeTab === "logs") return 5_000;
       if (status !== "PROVISIONING" && status !== "DESTROYING") return false;
       return typeof document !== "undefined" &&
         document.visibilityState === "hidden"
@@ -288,8 +288,9 @@ function SupervisorInstanceDetail({
         enabled: false,
         disabledReason: "You do not have permission to view runtime logs.",
       };
+  const showTerminalTab = agent.servingMode !== "service";
   const renderedTab = resolveAvailableInstanceDetailTab(
-    activeTab,
+    !showTerminalTab && activeTab === "terminal" ? "overview" : activeTab,
     access.terminal,
     logsAccess,
   );
@@ -451,6 +452,7 @@ function SupervisorInstanceDetail({
         active={renderedTab}
         instanceId={agentId}
         logs={logsAccess}
+        showTerminal={showTerminalTab}
         terminal={access.terminal}
       />
       {terminalNotice ? (
@@ -484,20 +486,6 @@ function SupervisorInstanceDetail({
           form={detail.form}
           {...(detail.protocols[0] ? { protocol: detail.protocols[0] } : {})}
           role={detail.role}
-        />
-      ) : null}
-      {renderedTab === "runs" ? (
-        <InstanceRunsTracesTab agent={visibleAgent} />
-      ) : null}
-      {renderedTab === "runtime" ? (
-        <InstanceRuntimeTab
-          canViewLogs={permissions.canViewAgentLogs}
-          detail={{ ...detail, instance: visibleAgent }}
-          lifecycleLoading={permissions.canViewAgentLogs && runtimeLogs.isPending}
-          {...(permissions.canViewAgentLogs && runtimeLogs.error
-            ? { lifecycleError: runtimeLogs.error }
-            : {})}
-          onRetryLifecycle={() => void runtimeLogs.refetch()}
         />
       ) : null}
       {renderedTab === "logs" ? (

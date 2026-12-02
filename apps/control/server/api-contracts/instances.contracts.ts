@@ -138,6 +138,41 @@ export const instanceContracts = defineContracts([
     responses: { 200: response("Updated Instance", instanceSchema) },
   }),
   projectRoute({
+    method: "put", path: "/instances/{instanceId}/capabilities", operationId: "updateInstanceCapabilities",
+    summary: "Bind or unbind Skills, MCP Servers, Vector Databases, and Memory for an Instance", tags: ["Instances"],
+    request: {
+      params: instanceParamsSchema,
+      body: z.object({
+        skillIds: z.array(z.string().trim().min(1).max(160)).max(64).optional(),
+        mcpServerIds: z.array(z.string().trim().min(1).max(160)).max(64).optional(),
+        knowledgeSourceIds: z.array(z.string().trim().min(1).max(160)).max(64).optional(),
+        durableMemoryId: z.string().uuid().nullable().optional(),
+      }).strict(),
+    },
+    responses: { 200: response("Updated Instance and optional reload result", openObjectSchema) },
+  }),
+  projectRoute({
+    method: "put", path: "/instances/{instanceId}/skills", operationId: "updateInstanceSkills",
+    summary: "Update Instance Skills and dynamically reload them in the Sandbox", tags: ["Instances"],
+    request: {
+      params: instanceParamsSchema,
+      body: z.object({ skillIds: z.array(z.string().trim().min(1).max(160)).max(64) }).strict(),
+    },
+    responses: { 200: response("Updated Instance and Skill reload result", openObjectSchema) },
+  }),
+  projectRoute({
+    method: "post", path: "/instances/{instanceId}/reload-skills", operationId: "reloadInstanceSkills",
+    summary: "Dynamically reload bound Skills inside a running Sandbox", tags: ["Instances"],
+    request: { params: instanceParamsSchema },
+    responses: { 200: response("Skill reload result", openObjectSchema) },
+  }),
+  projectRoute({
+    method: "get", path: "/instances/{instanceId}/resources", operationId: "getInstanceResources",
+    summary: "Read live CPU, Memory, and Workspace PVC usage for an Instance", tags: ["Instances"],
+    request: { params: instanceParamsSchema },
+    responses: { 200: response("Instance runtime resource usage", openObjectSchema) },
+  }),
+  projectRoute({
     method: "get", path: "/instances/{instanceId}/interaction", operationId: "getInstanceInteraction",
     summary: "Read Instance interaction access", tags: ["Instances"], request: { params: instanceParamsSchema },
     responses: { 200: response("Instance interaction access", openObjectSchema) },

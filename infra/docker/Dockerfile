@@ -73,7 +73,7 @@ ENV NODE_ENV=production \
     HELM_DATA_HOME=/tmp/helm/data
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client poppler-utils tar \
+    && apt-get install -y --no-install-recommends ca-certificates git openssl openssh-client poppler-utils tar \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 tali \
     && useradd --uid 10001 --gid 10001 --home-dir /tmp --no-create-home --shell /bin/sh tali
@@ -105,6 +105,9 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
 COPY apps/example-mcp-server/package.json apps/example-mcp-server/package.json

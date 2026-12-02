@@ -92,11 +92,11 @@ function AuditFiltersPopover({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-11">
+        <Button type="button" variant="outline" className="h-9">
           <Filter />
           Filters
           {activeCount ? (
-            <span className="grid size-5 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground">
+            <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-medium text-primary-foreground">
               {activeCount}
             </span>
           ) : null}
@@ -404,12 +404,10 @@ function AuditLogsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Audit Logs"
-        description="Review who performed an action, what changed, and whether authorization allowed it."
         actions={
           <Button
             type="button"
             variant="outline"
-            className="h-11"
             disabled={!totalCount || exporting}
             onClick={() => void exportLogs()}
           >
@@ -420,11 +418,11 @@ function AuditLogsPage() {
       />
 
       <Card variant="data">
-        <CardHeader className="border-b">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-            <label className="relative w-full lg:max-w-md lg:flex-1">
+        <CardHeader className="border-b py-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="relative min-w-[240px] flex-1 max-w-md">
               <span className="sr-only">Search audit logs</span>
-              <Search className="pointer-events-none absolute bottom-3.5 left-3 size-4 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={filters.query}
                 onChange={(event) => changeFilters({
@@ -432,27 +430,24 @@ function AuditLogsPage() {
                   query: event.target.value,
                 })}
                 placeholder="Search actor, action, object, or request ID"
-                className="h-11 pl-9"
+                className="h-9 pl-9"
               />
             </label>
-            <div className="ml-auto flex w-full flex-wrap items-end justify-end gap-3 lg:w-auto">
-              <label className="w-44">
-                <span className="mb-1 block text-xs text-muted-foreground">Time range</span>
-                <Select
-                  value={filters.timeRange}
-                  onValueChange={(timeRange) => changeFilters({
-                    ...filters,
-                    timeRange: timeRange as AuditTimeRange,
-                  })}
-                >
-                  <SelectTrigger size="lg" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {timeRanges.map((range) => (
-                      <SelectItem key={range.value} value={range.value}>{range.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <Select
+                value={filters.timeRange}
+                onValueChange={(timeRange) => changeFilters({
+                  ...filters,
+                  timeRange: timeRange as AuditTimeRange,
+                })}
+              >
+                <SelectTrigger className="h-9 w-40"><SelectValue aria-label="Time range" /></SelectTrigger>
+                <SelectContent>
+                  {timeRanges.map((range) => (
+                    <SelectItem key={range.value} value={range.value}>{range.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <AuditFiltersPopover
                 facets={logs.data?.facets ?? emptyFacets}
                 filters={filters}
@@ -461,8 +456,8 @@ function AuditLogsPage() {
               <Button
                 type="button"
                 variant="outline"
-                size="icon-lg"
-                className="size-11"
+                size="icon"
+                className="size-9"
                 disabled={logs.isFetching}
                 aria-label="Refresh audit logs"
                 onClick={() => setRefreshTick((current) => current + 1)}
@@ -471,7 +466,7 @@ function AuditLogsPage() {
               </Button>
             </div>
           </div>
-          <div className="mt-3 flex min-h-6 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <div className="mt-2.5 flex min-h-6 flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span aria-live="polite" className="tabular-nums">
               {logs.isPending
                 ? "Loading events…"
@@ -493,11 +488,11 @@ function AuditLogsPage() {
               {[0, 1, 2, 3, 4].map((item) => (
                 <div
                   key={item}
-                  className="grid min-h-16 grid-cols-[7rem_1fr_4rem] items-center gap-3 px-4 lg:min-h-11 lg:grid-cols-[10.5rem_1fr_7.25rem_1.4fr_5.5rem]"
+                  className="grid min-h-16 grid-cols-[7rem_1fr_4rem] items-center gap-3 px-4 lg:min-h-11 lg:grid-cols-[12rem_1fr_7rem_1.4fr_6.75rem]"
                 >
-                  <span className="h-2.5 animate-pulse rounded-sm bg-muted" />
-                  <span className="h-2.5 animate-pulse rounded-sm bg-muted/80" />
-                  <span className="h-2.5 animate-pulse rounded-sm bg-muted/70" />
+                  <span className="h-2.5 rounded-sm bg-muted" />
+                  <span className="h-2.5 rounded-sm bg-muted/80" />
+                  <span className="h-2.5 rounded-sm bg-muted/70" />
                 </div>
               ))}
             </div>

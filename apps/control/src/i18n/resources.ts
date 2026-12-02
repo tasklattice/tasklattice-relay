@@ -198,6 +198,7 @@ const enUS = {
     navigation: {
       description: "Navigate TaskLattice Relay resources.",
       groups: {
+        agents: "Agents",
         build: "Build",
         capabilities: "Capabilities",
         capabilityToolbox: "Capability toolbox",
@@ -206,7 +207,9 @@ const enUS = {
         evidence: "Evidence",
         governance: "Governance",
         home: "Home",
+        observability: "Observability",
         observe: "Observe",
+        resources: "Resources",
         runtime: "Runtime",
       },
       items: {
@@ -219,10 +222,11 @@ const enUS = {
         deployments: "Deployments",
         instances: "Agents",
         vectorDatabases: "Vector Databases",
-        mcpConnections: "MCP Connections",
+        mcpConnections: "MCP Servers",
         memory: "Memory",
         myAgents: "My Agents",
         overview: "Overview",
+        personas: "Personas",
         releaseRequests: "Release Requests",
         runtimePolicies: "Runtime Policies",
         skills: "Skills",
@@ -260,24 +264,28 @@ const enUS = {
   createInstance: {
     agentFoundation: {
       description:
-        "Name the Supervisor, select its Harness, and configure Memory continuity.",
-      stepDescription: "Set Supervisor name, Harness, and Memory",
-      title: "Supervisor Definition",
+        "Select a Harness compatible with your Persona and configure Memory continuity.",
+      stepDescription: "Choose a compatible Harness and Memory",
+      title: "Harness & Memory",
     },
-    progressLabel: "Create Supervisor progress",
+    progressLabel: "Create Agent progress",
     review: {
-      stepDescription: "Confirm and create the Supervisor",
+      stepDescription: "Confirm and create the Agent",
       title: "Review & Create",
     },
     securityBoundaries: {
-      stepDescription: "Set access, execution, and routing",
+      stepDescription: "Configure Access Policies and Runtime Policy",
       title: "Security Boundaries",
+    },
+    modelBudget: {
+      stepDescription: "Choose Model Routing and spend quotas",
+      title: "Model & Budget",
     },
     toolbox: {
       description:
-        "Start from a preset, then configure instructions, tools, and knowledge.",
-      stepDescription: "Choose instructions, tools, and knowledge",
-      title: "Toolbox",
+        "Start from a Persona (or stay blank), then adjust System Prompt, tools, and knowledge.",
+      stepDescription: "Choose a Persona or start blank",
+      title: "Persona & Capabilities",
     },
   },
   breadcrumbs: {
@@ -308,6 +316,7 @@ const enUS = {
       vectorDatabases: "Vector Databases",
       memory: "Memory",
       mcpServers: "MCP Servers",
+      personas: "Personas",
       modelRoutings: "Routing",
       notifications: "Notifications",
       account: "Account",
@@ -548,7 +557,10 @@ const zhCN = {
         develop: "开发",
         deliver: "交付",
         evidence: "运行记录",
+        agents: "智能体",
         governance: "治理",
+        observability: "观测与成本",
+        resources: "资源",
         home: "主页",
         observe: "可观测性",
         runtime: "运行",
@@ -563,7 +575,8 @@ const zhCN = {
         deployments: "部署",
         instances: "Agents",
         vectorDatabases: "向量数据库",
-        mcpConnections: "MCP 连接",
+        mcpConnections: "MCP 服务",
+        personas: "Personas",
         memory: "记忆",
         myAgents: "我的 Agents",
         overview: "概览",
@@ -604,23 +617,27 @@ const zhCN = {
   createInstance: {
     agentFoundation: {
       description:
-        "为 Supervisor 命名、选择可复用的 Agent 定义，并配置 Memory 连续性。",
-      stepDescription: "设置 Supervisor 名称、Agent 定义与 Memory",
-      title: "Supervisor 定义",
+        "选择与所选 Persona 兼容的 Harness 平台，并配置 Memory 连续性。",
+      stepDescription: "选择兼容的 Harness 与 Memory",
+      title: "Harness 与 Memory",
     },
-    progressLabel: "创建 Supervisor 进度",
+    progressLabel: "创建 Agent 进度",
     review: {
-      stepDescription: "确认并创建 Supervisor",
+      stepDescription: "确认并创建 Agent",
       title: "检查并创建",
     },
     securityBoundaries: {
-      stepDescription: "设置访问、执行与路由边界",
+      stepDescription: "配置访问策略与运行时隔离策略",
       title: "安全边界",
     },
+    modelBudget: {
+      stepDescription: "选择模型路由与预算配额",
+      title: "模型与预算",
+    },
     toolbox: {
-      description: "从预设开始，再配置 Instructions、工具与知识。",
-      stepDescription: "选择 Instructions、工具与知识",
-      title: "工具箱",
+      description: "先选择 Persona（或留空从零开始），再调整 System Prompt、工具与知识。",
+      stepDescription: "选择 Persona 或空白起步",
+      title: "Persona 与能力",
     },
   },
   breadcrumbs: {
@@ -651,6 +668,7 @@ const zhCN = {
       vectorDatabases: "向量数据库",
       memory: "记忆",
       mcpServers: "MCP 服务器",
+      personas: "Personas",
       modelRoutings: "路由",
       notifications: "通知",
       account: "账户",
@@ -890,7 +908,10 @@ const zhTW = {
         develop: "開發",
         deliver: "交付",
         evidence: "執行記錄",
+        agents: "智能体",
         governance: "治理",
+        observability: "观测与成本",
+        resources: "资源",
         home: "首頁",
         observe: "可觀測性",
         runtime: "執行",
@@ -905,7 +926,8 @@ const zhTW = {
         deployments: "部署",
         instances: "Agents",
         vectorDatabases: "向量資料庫",
-        mcpConnections: "MCP 連線",
+        mcpConnections: "MCP 伺服器",
+        personas: "Personas",
         memory: "記憶",
         myAgents: "我的 Agents",
         overview: "概覽",
@@ -946,23 +968,27 @@ const zhTW = {
   createInstance: {
     agentFoundation: {
       description:
-        "為 Supervisor 命名、選擇可重用的 Agent 定義，並設定 Memory 連續性。",
-      stepDescription: "設定 Supervisor 名稱、Agent 定義與 Memory",
-      title: "Supervisor 定義",
+        "為 Agent 命名、選擇與所選 Persona 相容的 Harness 平台，並設定 Memory 連續性。",
+      stepDescription: "選擇相容的 Harness、名稱與 Memory",
+      title: "Harness 與識別",
     },
-    progressLabel: "建立 Supervisor 進度",
+    progressLabel: "建立 Agent 進度",
     review: {
-      stepDescription: "確認並建立 Supervisor",
+      stepDescription: "確認並建立 Agent",
       title: "檢查並建立",
     },
     securityBoundaries: {
-      stepDescription: "設定存取、執行與路由邊界",
+      stepDescription: "設定存取原則與執行期隔離原則",
       title: "安全邊界",
     },
+    modelBudget: {
+      stepDescription: "選擇模型路由與預算配額",
+      title: "模型與預算",
+    },
     toolbox: {
-      description: "從預設開始，再設定 Instructions、工具與知識。",
-      stepDescription: "選擇 Instructions、工具與知識",
-      title: "工具箱",
+      description: "先選擇 Persona（或留空從零開始），再調整 System Prompt、工具與知識。",
+      stepDescription: "選擇 Persona 或空白起步",
+      title: "Persona 與能力",
     },
   },
   breadcrumbs: {
@@ -993,6 +1019,7 @@ const zhTW = {
       vectorDatabases: "向量資料庫",
       memory: "記憶",
       mcpServers: "MCP 伺服器",
+      personas: "Personas",
       modelRoutings: "路由",
       notifications: "通知",
       account: "帳戶",

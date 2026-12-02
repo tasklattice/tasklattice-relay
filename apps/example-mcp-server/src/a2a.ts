@@ -1,5 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { runLangGraphSupportDemo } from "@tali/expert-agent-runtime/library";
+import {
+  runDatasetProfiler,
+  runDependencyLicenseAuditor,
+  runFinancialComplianceScreener,
+  runFinancialReconciliationAnalyst,
+  runGitActivityDigest,
+  runK8sIacSecurityAuditor,
+  runLogRcaAnalyzer,
+  runOpenApiContractLinter,
+  runPiiFinancialRedactor,
+  runPullRequestRiskScanner,
+  runReleaseNotesComposer,
+  runSecretLeakScanner,
+  runSqlSchemaAnalyzer,
+  type GitAgentRunResult,
+} from "@tali/expert-agent-runtime/library";
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 
@@ -7,6 +22,8 @@ interface DemoA2aAgent {
   id: string;
   name: string;
   description: string;
+  executionRuntime: "GIT_CLI_ENGINE" | "LOCAL_ANALYSIS_ENGINE";
+  framework: string;
   skills: Array<{
     id: string;
     name: string;
@@ -14,113 +31,152 @@ interface DemoA2aAgent {
     tags: string[];
   }>;
   examples: string[];
-  trace: string[];
-  response(prompt: string): string;
+  execute(prompt: string): Promise<GitAgentRunResult>;
 }
+
+const legacyAliases: Record<string, string> = {
+  "a2a-github-daily-triage": "a2a-git-activity-digest",
+};
 
 const demoA2aAgents: DemoA2aAgent[] = [
   {
-    id: "a2a-github-daily-triage",
-    name: "GitHub Daily Triage",
-    description:
-      "Summarizes a day of repository activity, prioritizes issues and pull requests, and prepares a focused handoff.",
+    id: "a2a-git-activity-digest",
+    name: "Git Activity Digest",
+    description: "Summarizes recent commits, active contributors, and code hotspots across any Git repository.",
+    executionRuntime: "GIT_CLI_ENGINE",
+    framework: "Git CLI / A2A",
     skills: [
-      {
-        id: "daily-repository-triage",
-        name: "Daily repository triage",
-        description:
-          "Groups same-day issues, pull requests, and failed checks into an ordered work queue.",
-        tags: ["GitHub", "Triage"],
-      },
-      {
-        id: "prepare-engineering-handoff",
-        name: "Prepare engineering handoff",
-        description:
-          "Produces a concise summary with owners, risks, and recommended next actions.",
-        tags: ["Summary", "Handoff"],
-      },
+      { id: "git-activity-digest", name: "Git activity digest", description: "Summarizes commits, contributors, branches, and file churn.", tags: ["Git", "Activity"] },
+      { id: "prepare-engineering-handoff", name: "Prepare engineering handoff", description: "Highlights active code areas and recent tags.", tags: ["Summary", "Handoff"] },
     ],
-    examples: [
-      "Triage today's GitHub activity and give me the top three actions.",
-      "Summarize open pull requests that need attention before stand-up.",
-    ],
-    trace: ["Agent Card", "Collect activity", "Rank urgency", "Handoff"],
-    response: (prompt) => [
-      "Daily triage preview",
-      "",
-      "1. Review the authentication hotfix first — it is marked release-blocking and has one failing security check.",
-      "2. Assign the unowned API timeout issue — it has two new customer confirmations today.",
-      "3. Merge the documentation pull request after its final approval — all checks are green.",
-      "",
-      `Task interpreted as: “${prompt.slice(0, 180)}”`,
-      "No repository data was read or changed in this deterministic demo.",
-    ].join("\n"),
+    examples: ["Summarize recent activity for https://github.com/octocat/Hello-World"],
+    execute: (prompt) => runGitActivityDigest(prompt),
   },
   {
     id: "a2a-pull-request-risk-scanner",
     name: "Pull Request Risk Scanner",
-    description:
-      "Reviews a proposed change for release risk, missing evidence, and the approvals required before merge.",
+    description: "Scans a pull request, branch diff, or unified patch for security, migration, and test-coverage risks.",
+    executionRuntime: "GIT_CLI_ENGINE",
+    framework: "Git CLI / A2A",
     skills: [
-      {
-        id: "scan-pull-request-risk",
-        name: "Scan pull request risk",
-        description:
-          "Evaluates change surface, sensitive files, test evidence, and rollback readiness.",
-        tags: ["GitHub", "Risk"],
-      },
-      {
-        id: "recommend-merge-gates",
-        name: "Recommend merge gates",
-        description:
-          "Returns the checks and human approvals appropriate for the detected risk.",
-        tags: ["Governance", "Approval"],
-      },
+      { id: "scan-pull-request-risk", name: "Scan pull request risk", description: "Evaluates PR URLs, branch ranges, or unified diffs for risk signals.", tags: ["Git", "Risk"] },
+      { id: "recommend-merge-gates", name: "Recommend merge gates", description: "Returns required reviews, migration checks, and test gates.", tags: ["Governance", "Approval"] },
     ],
-    examples: [
-      "Assess PR #142 for merge risk and tell me which approvals are missing.",
-      "Review this payment-service change before I request final approval.",
-    ],
-    trace: ["Agent Card", "Inspect change", "Score risk", "Recommend gates"],
-    response: (prompt) => [
-      "Pull request risk preview",
-      "",
-      "Risk: Medium",
-      "• Change surface: API authentication and one database migration.",
-      "• Missing evidence: rollback rehearsal and an integration test for expired credentials.",
-      "• Recommended gate: security-owner approval plus a green migration smoke test.",
-      "",
-      `Task interpreted as: “${prompt.slice(0, 180)}”`,
-      "This preview uses sample evidence and does not inspect a real repository.",
-    ].join("\n"),
+    examples: ["Scan https://github.com/octocat/Hello-World HEAD~1..HEAD for merge risks"],
+    execute: (prompt) => runPullRequestRiskScanner(prompt),
   },
   {
-    id: "langgraph-support-escalation-router",
-    name: "Support Escalation Router",
-    description:
-      "Routes a support case through classification, policy checks, an approval gate, and a response handoff.",
+    id: "a2a-release-notes-composer",
+    name: "Release Notes Composer",
+    description: "Generates structured customer and operator release notes from Git tags or commit ranges.",
+    executionRuntime: "GIT_CLI_ENGINE",
+    framework: "Git CLI / A2A",
     skills: [
-      {
-        id: "route-support-escalation",
-        name: "Route support escalation",
-        description:
-          "Classifies a case, selects the responsible team, and records why escalation is required.",
-        tags: ["Support", "Routing"],
-      },
-      {
-        id: "prepare-approved-response",
-        name: "Prepare approved response",
-        description:
-          "Drafts the next response after policy and human-approval checkpoints.",
-        tags: ["Approval", "Response"],
-      },
+      { id: "compose-release-notes", name: "Compose release notes", description: "Groups commits by breaking changes, features, and fixes.", tags: ["Git", "Release"] },
+      { id: "flag-release-followups", name: "Flag release follow-ups", description: "Detects migrations and deployment config updates.", tags: ["Operations", "Documentation"] },
     ],
-    examples: [
-      "Route a billing dispute from an enterprise customer with a production outage.",
-      "Classify this support case and show where human approval is required.",
-    ],
-    trace: ["normalize-input", "classify-case", "policy-check", "approval-gate", "response-handoff", "end"],
-    response: () => "The LangGraph support runtime did not produce a response.",
+    examples: ["Generate release notes for https://github.com/octocat/Hello-World"],
+    execute: (prompt) => runReleaseNotesComposer(prompt),
+  },
+  {
+    id: "a2a-financial-compliance-screener",
+    name: "Financial Risk & Compliance Screener",
+    description: "Screens internal transaction ledgers offline for AML structuring, velocity spikes, round-tripping, and FATF risks.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal Policy Engine / A2A",
+    skills: [{ id: "screen-aml-transactions", name: "Screen AML/KYC transactions", description: "Offline structuring, round-tripping, and FATF checks.", tags: ["Finance", "Compliance"] }],
+    examples: ["tx_id,account,counterparty,amount,country\nTX1,ACC-1,V-1,9800,US\nTX2,ACC-1,V-1,9700,US"],
+    execute: (prompt) => runFinancialComplianceScreener(prompt),
+  },
+  {
+    id: "a2a-financial-reconciliation-analyst",
+    name: "Financial Statement & Reconciliation Analyst",
+    description: "Reconciles dual internal ledgers or computes financial statement ratios offline.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal Finance Engine / A2A",
+    skills: [{ id: "reconcile-financial-ledgers", name: "Reconcile financial ledgers", description: "Matches two CSV/JSON ledgers and flags variance and duplicates.", tags: ["Finance", "Audit"] }],
+    examples: ["ref,amount\nINV-1,1000\n---\nref,amount\nINV-1,950"],
+    execute: (prompt) => runFinancialReconciliationAnalyst(prompt),
+  },
+  {
+    id: "a2a-pii-financial-redactor",
+    name: "PII & Financial Data Redactor",
+    description: "Classifies L1-L4 financial sensitivity and redacts Luhn-verified cards, national IDs, and PII offline.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal DLP Engine / A2A",
+    skills: [{ id: "classify-financial-pii", name: "Classify & redact financial PII", description: "L1-L4 classification with Luhn and CN ID checksum verification.", tags: ["Privacy", "DLP"] }],
+    examples: ["Card 4532-0151-1283-0366, mobile 13800138000"],
+    execute: (prompt) => runPiiFinancialRedactor(prompt),
+  },
+  {
+    id: "a2a-secret-leak-scanner",
+    name: "Secret & Credential Leak Scanner",
+    description: "Scans code, configs, diffs, and logs offline with precision rules and Shannon entropy detection.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal AppSec Engine / A2A",
+    skills: [{ id: "scan-leaked-secrets", name: "Scan leaked secrets", description: "Detects keys, private keys, DB passwords, and high-entropy secrets.", tags: ["Security", "AppSec"] }],
+    examples: ["AWS_KEY=AKIAIOSFODNN7EXAMPLE"],
+    execute: (prompt) => runSecretLeakScanner(prompt),
+  },
+  {
+    id: "a2a-k8s-iac-security-auditor",
+    name: "K8s & IaC Security Auditor",
+    description: "Audits Kubernetes YAML, Dockerfiles, and Terraform HCL offline against security baselines.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal CloudSec Engine / A2A",
+    skills: [{ id: "audit-k8s-iac-baseline", name: "Audit K8s & IaC security baseline", description: "Checks privileged pods, RBAC, Dockerfiles, and Terraform exposure.", tags: ["Security", "CloudSec"] }],
+    examples: ["apiVersion: apps/v1\nkind: Deployment"],
+    execute: (prompt) => runK8sIacSecurityAuditor(prompt),
+  },
+  {
+    id: "a2a-openapi-contract-linter",
+    name: "API Contract & OpenAPI Linter",
+    description: "Lints OpenAPI 3.x and Swagger 2.0 specs offline for auth, HTTPS, pagination, and error contracts.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal API Governance / A2A",
+    skills: [{ id: "lint-openapi-contract", name: "Lint OpenAPI contract", description: "Grades API security, error models, and REST conventions.", tags: ["Coding", "OpenAPI"] }],
+    examples: ["{\"openapi\":\"3.0.3\",\"paths\":{\"/users\":{\"get\":{\"responses\":{\"200\":{\"description\":\"ok\"}}}}}}"],
+    execute: (prompt) => runOpenApiContractLinter(prompt),
+  },
+  {
+    id: "a2a-dependency-license-auditor",
+    name: "Dependency & License Compliance Auditor",
+    description: "Audits package manifests and SBOMs offline for known high-risk CVEs, floating versions, and copyleft licenses.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal Supply-Chain Engine / A2A",
+    skills: [{ id: "audit-dependencies-licenses", name: "Audit dependencies & licenses", description: "Checks offline CVE baselines, pinning, and copyleft licenses.", tags: ["Coding", "SBOM"] }],
+    examples: ["{\"dependencies\":{\"lodash\":\"4.17.15\"}}"],
+    execute: (prompt) => runDependencyLicenseAuditor(prompt),
+  },
+  {
+    id: "a2a-dataset-profiler",
+    name: "Dataset Profiler & Anomaly Analyst",
+    description: "Profiles CSV/JSON datasets offline with quantiles, null rates, IQR/Z-Score outliers, and correlations.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal Analytics Engine / A2A",
+    skills: [{ id: "profile-dataset-anomalies", name: "Profile dataset & detect outliers", description: "Column statistics, IQR/Z-score outliers, and correlations.", tags: ["Data", "Analytics"] }],
+    examples: ["id,amount\n1,100\n2,102\n3,98\n4,9500"],
+    execute: (prompt) => runDatasetProfiler(prompt),
+  },
+  {
+    id: "a2a-sql-schema-analyzer",
+    name: "SQL Query & Schema Analyzer",
+    description: "Audits SQL queries, EXPLAIN plans, and DDL migrations offline for Seq Scans and lock hazards.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal SQL Engine / A2A",
+    skills: [{ id: "analyze-sql-ddl", name: "Analyze SQL & zero-downtime DDL", description: "Detects blocking index builds, lock hazards, and query bottlenecks.", tags: ["Data", "SQL"] }],
+    examples: ["CREATE INDEX idx_u ON users(email);"],
+    execute: (prompt) => runSqlSchemaAnalyzer(prompt),
+  },
+  {
+    id: "a2a-log-rca-analyzer",
+    name: "Production Log & Stacktrace RCA Analyzer",
+    description: "Clusters internal production logs offline to deduplicate exceptions, pinpoint first-error times, and draft RCA briefs.",
+    executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+    framework: "Internal Diagnostics Engine / A2A",
+    skills: [{ id: "cluster-production-logs", name: "Cluster production logs & stacktraces", description: "Deduplicates error signatures and extracts root exceptions.", tags: ["Data", "Logs"] }],
+    examples: ["2026-12-01T08:01:12Z ERROR TimeoutException upstream status=504"],
+    execute: (prompt) => runLogRcaAnalyzer(prompt),
   },
 ];
 
@@ -140,7 +196,8 @@ const sendMessageSchema = z.object({
 }).passthrough();
 
 export function getDemoA2aAgent(id: string): DemoA2aAgent {
-  const agent = demoA2aAgents.find((candidate) => candidate.id === id);
+  const canonical = legacyAliases[id] ?? id;
+  const agent = demoA2aAgents.find((candidate) => candidate.id === canonical);
   if (!agent) {
     throw new Error(`Unknown demo A2A Agent: ${id}`);
   }
@@ -152,7 +209,7 @@ export function createDemoAgentCard(id: string, baseUrl: string) {
   return {
     name: agent.name,
     description: agent.description,
-    version: "0.1.0-demo",
+    version: "1.0.0",
     supportedInterfaces: [
       {
         url: baseUrl.replace(/\/$/, ""),
@@ -209,37 +266,19 @@ export async function runDemoA2aMessage(
   };
   emit("info", "agent.demo.run.started", { promptLength: prompt.length });
   try {
-    const graphRun = agent.id === "langgraph-support-escalation-router"
-      ? await runLangGraphSupportDemo(prompt)
-      : undefined;
-    const traceEvents = graphRun?.traceEvents ?? agent.trace.map((step) => ({
-      step,
-      status: "COMPLETED" as const,
-      attributes: { simulated: true },
-    }));
-    for (const traceEvent of traceEvents) {
-      const attributes: Record<string, boolean | number | string | null> =
-        traceEvent.attributes;
+    const run = await agent.execute(prompt);
+    for (const traceEvent of run.traceEvents) {
       emit(traceEvent.status === "FAILED" ? "error" : "info", "agent.demo.trace", {
         step: traceEvent.step,
         status: traceEvent.status,
-        simulated: !graphRun,
-        ...(typeof attributes.attempt === "number"
-          ? { attempt: attributes.attempt }
-          : {}),
-        ...(typeof attributes.outcome === "string"
-          ? { outcome: attributes.outcome }
-          : {}),
+        simulated: false,
       });
     }
-    const executionRuntime = graphRun
-      ? "LANGGRAPH_STATE_GRAPH"
-      : "DETERMINISTIC_SAMPLE";
     emit("info", "agent.demo.run.finished", {
       status: "SUCCEEDED",
       durationMs: Date.now() - startedAt,
-      executionRuntime,
-      traceEventCount: traceEvents.length,
+      executionRuntime: agent.executionRuntime,
+      traceEventCount: run.traceEvents.length,
     });
     return {
       jsonrpc: "2.0",
@@ -248,20 +287,20 @@ export async function runDemoA2aMessage(
         message: {
           messageId: randomUUID(),
           role: "ROLE_AGENT",
-          parts: [{ text: graphRun?.text ?? agent.response(prompt) }],
+          parts: [{ text: run.text }],
           metadata: {
-            demo: true,
+            demo: false,
             agentId: agent.id,
             protocol: "A2A 1.0",
-            framework: graphRun ? "LangGraph" : "A2A SDK",
-            executionRuntime,
-            simulatedBehavior: !graphRun,
-            trace: traceEvents
+            framework: agent.framework,
+            executionRuntime: agent.executionRuntime,
+            simulatedBehavior: false,
+            trace: run.traceEvents
               .filter((event) => event.status === "COMPLETED")
               .map((event) => event.step),
-            traceEvents,
+            traceEvents: run.traceEvents,
             runtimeLogs,
-            ...(graphRun ? { data: graphRun.data } : {}),
+            data: run.data,
           },
         },
       },
@@ -286,11 +325,11 @@ export function startA2aServer(agentId: string): void {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb", type: ["application/json", "application/a2a+json"] }));
   app.get("/healthz", (_request, response) => {
-    response.status(200).json({ agentId, service: "demo-test-a2a", status: "ok" });
+    response.status(200).json({ agentId: agent.id, service: "demo-test-a2a", status: "ok" });
   });
   const serveCard = (request: Request, response: Response) => {
     const baseUrl = configuredBaseUrl || `${request.protocol}://${request.get("host")}`;
-    response.status(200).json(createDemoAgentCard(agentId, baseUrl));
+    response.status(200).json(createDemoAgentCard(agent.id, baseUrl));
   };
   app.get("/.well-known/agent-card.json", serveCard);
   app.get("/agent-card", serveCard);
@@ -302,7 +341,7 @@ export function startA2aServer(agentId: string): void {
         level: "warn",
         event: "agent.demo.request.rejected",
         component: "demo-test-a2a",
-        agentId,
+        agentId: agent.id,
         errorType: "INVALID_A2A_REQUEST",
       }));
       response.status(400).json({
@@ -315,11 +354,22 @@ export function startA2aServer(agentId: string): void {
       });
       return;
     }
-    response.status(200).json(await runDemoA2aMessage(
-      agentId,
-      parsed.data,
-      (line) => console.log(line),
-    ));
+    try {
+      response.status(200).json(await runDemoA2aMessage(
+        agent.id,
+        parsed.data,
+        (line) => console.log(line),
+      ));
+    } catch (error) {
+      response.status(422).json({
+        jsonrpc: "2.0",
+        id: parsed.data.id,
+        error: {
+          code: -32000,
+          message: error instanceof Error ? error.message : "Agent execution failed.",
+        },
+      });
+    }
   });
 
   const httpServer = app.listen(port, host, () => {
@@ -328,7 +378,7 @@ export function startA2aServer(agentId: string): void {
       level: "info",
       event: "agent.demo.server.listening",
       component: "demo-test-a2a",
-      agentId,
+      agentId: agent.id,
       agentName: agent.name,
       host,
       port,

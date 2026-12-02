@@ -6,10 +6,10 @@ vi.mock("./access", async (importOriginal) => {
   return { agentUiUrl: actual.agentUiUrl, createAgentUiSession: mocks.session };
 });
 vi.mock("./proxy", () => ({ proxyAgentRequest: mocks.proxy }));
-import entry from "../routes/[projectId]/[instanceId]/ui/index.get";
-import resource from "../routes/[projectId]/[instanceId]/ui/[...path].get";
+import entry from "../routes/[projectId]/instances/[instanceId]/ui/index.get";
+import resource from "../routes/[projectId]/instances/[instanceId]/ui/[...path].get";
 
-const base = "/project-a/instance-a/ui/";
+const base = "/project-a/instances/instance-a/ui/";
 const contentUrl = `/_agent-ui/session/${"a".repeat(43)}/`;
 type Event = { req: Request; context: { params: { projectId: string; instanceId: string } } };
 const serve = entry as unknown as (event: Event) => Promise<Response>;

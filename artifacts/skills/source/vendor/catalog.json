@@ -3,19 +3,24 @@
   "skills": [
     { "id": "employee-policy-search", "version": "1.2.0" },
     { "id": "document-summarization", "version": "2.0.1" },
-    { "id": "onboarding-guidance", "version": "1.1.0" },
     { "id": "data-extraction", "version": "1.3.0" },
     { "id": "citation-builder", "version": "1.5.0" },
-    { "id": "incident-triage", "version": "2.2.0" },
-    { "id": "infrastructure-change-review", "version": "1.8.0" },
+    { "id": "incident-triage", "version": "3.0.0" },
+    { "id": "infrastructure-change-review", "version": "2.0.0" },
     { "id": "customer-conversation-summary", "version": "1.4.0" },
     { "id": "knowledge-answering", "version": "2.3.0" },
-    { "id": "skill-sql-query", "version": "1.4.2" },
-    { "id": "skill-code-generation", "version": "0.9.0" },
+    { "id": "skill-sql-query", "version": "2.0.0" },
+    { "id": "skill-code-generation", "version": "2.0.0" },
     { "id": "skill-web-research", "version": "2.1.0" },
     { "id": "helm-chart-developer", "version": "1.0.0" },
-    { "id": "kubernetes-expert", "version": "1.0.0" },
+    { "id": "kubernetes-expert", "version": "2.0.0" },
     { "id": "ocp-expert", "version": "1.0.0" },
-    { "id": "hindsight-coding-agent", "version": "0.8.2" }
+    { "id": "hindsight-coding-agent", "version": "0.8.2" },
+    { "id": "systematic-debugging", "version": "1.0.0" },
+    { "id": "security-best-practices", "version": "1.0.0" },
+    { "id": "mcp-builder", "version": "1.0.0" },
+    { "id": "gh-fix-ci", "version": "1.0.0" },
+    { "id": "design-taste-frontend", "version": "2.0.0" },
+    { "id": "asd-ste100", "version": "0.4.0" }
   ]
 }

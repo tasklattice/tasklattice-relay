@@ -48,7 +48,7 @@ export function BrandLogo({
           <strong className="block truncate font-sans text-[15px] font-medium tracking-[0.3em]">
             TALI
           </strong>
-          <span className="mt-1 block truncate font-mono text-[9px] tracking-[0.12em] text-current opacity-55">
+          <span className="mt-1 block truncate font-mono text-[11px] tracking-[0.06em] text-current opacity-65">
             TaskLattice Relay
           </span>
         </span>

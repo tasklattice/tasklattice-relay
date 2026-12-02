@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { K8S_DNS_LABEL_MAX_LENGTH, createK8sResourceNameSchema } from "./k8s-name.js";
 
 export const memoryStatuses = [
   "provisioning",
@@ -114,12 +115,12 @@ export interface MemoryPage<T> {
 }
 
 export const memoryCreateInputSchema = z.object({
-  displayName: z.string().trim().min(1).max(120),
+  displayName: createK8sResourceNameSchema(2, K8S_DNS_LABEL_MAX_LENGTH),
   retentionPolicy: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
 export const memoryRenameInputSchema = z.object({
-  displayName: z.string().trim().min(1).max(120),
+  displayName: createK8sResourceNameSchema(2, K8S_DNS_LABEL_MAX_LENGTH),
 }).strict();
 
 export const memoryFactUpdateInputSchema = z.object({

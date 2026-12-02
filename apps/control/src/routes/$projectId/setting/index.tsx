@@ -140,7 +140,7 @@ function ProjectSettingsPage() {
         </span>
         <h1
           id="project-settings-restricted"
-          className="mt-5 font-display text-2xl font-medium"
+          className="mt-5 font-display text-2xl font-semibold leading-8 tracking-[-0.025em]"
         >
           Project settings are restricted
         </h1>
@@ -220,7 +220,6 @@ function ProjectGeneralSettings({
             </p>
           </div>
           <Button
-            className="h-11"
             variant="destructive"
             onClick={() => setDeleteOpen(true)}
           >

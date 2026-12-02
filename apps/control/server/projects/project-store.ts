@@ -532,6 +532,14 @@ export class ProjectStore {
   listAgentSpecializations(): Promise<AgentSpecializationDefinition[]> {
     return this.listResourceRecords("agentSpecializationRecord");
   }
+  saveAgentSpecialization(
+    profile: AgentSpecializationDefinition,
+  ): Promise<AgentSpecializationDefinition> {
+    return this.saveResourceRecord("agentSpecializationRecord", profile);
+  }
+  deleteAgentSpecialization(id: string): Promise<boolean> {
+    return this.deleteResourceRecord("agentSpecializationRecord", id);
+  }
 
   private decodeMcpServer(row: {
     id: string;

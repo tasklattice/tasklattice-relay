@@ -1130,8 +1130,21 @@ export const sandboxPolicyIdSchema = z
   .max(80)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers, and hyphens.");
 
+export {
+  K8S_DNS_LABEL_HINT,
+  K8S_DNS_LABEL_MAX_LENGTH,
+  K8S_DNS_LABEL_PATTERN,
+  createK8sResourceNameSchema,
+  k8sResourceNameSchema,
+  normalizeK8sResourceName,
+} from "./k8s-name.js";
+import {
+  K8S_DNS_LABEL_MAX_LENGTH,
+  createK8sResourceNameSchema,
+} from "./k8s-name.js";
+
 export const sandboxPolicyInputSchema = z.object({
-  name: z.string().trim().min(3).max(80),
+  name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
   description: z.string().trim().min(10).max(320),
   networkAccess: z.string().trim().min(3).max(160),
   policyYaml: z.string().trim().min(10).max(64_000),
@@ -1303,7 +1316,7 @@ export const mcpSecretReferenceSchema = z.string().trim().min(1).max(500).refine
 const optionalMcpSecretReferenceSchema = z.string().trim()
   .max(500, "Use no more than 500 characters.")
   .refine(
-    (value) => !value || /^(?:k8s|memory):\/\//.test(value),
+    (value) => !value || /^(?:k8s|memory|internal):\/\//.test(value),
     "Credentials must use a supported Secret reference.",
   );
 
@@ -1396,7 +1409,13 @@ export const mcpServerDefinitionSchema = z.object({
   lastDiscoveryError: z.string().max(4_000).nullable(),
 }).strict().superRefine(validateMcpServerConnection);
 
-export const createMcpServerDefinitionSchema = mcpServerConnectionSchema;
+export const createMcpServerDefinitionSchema = z
+  .object({
+    ...mcpServerConnectionFields,
+    name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
+  })
+  .strict()
+  .superRefine(validateMcpServerConnection);
 export const updateMcpServerDefinitionSchema = createMcpServerDefinitionSchema;
 
 export const accessPolicyStatuses = ["DRAFT", "ACTIVE"] as const;
@@ -1415,29 +1434,100 @@ export const accessPolicyServerRuleSchema = z.object({
 }).strict();
 
 export const createAccessPolicySchema = z.object({
-  name: z.string().trim().min(3).max(120),
+  name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
   status: z.enum(accessPolicyStatuses).default("DRAFT"),
   serverRules: z.array(accessPolicyServerRuleSchema).max(1_000),
 }).strict();
 
 export const updateAccessPolicySchema = z.object({
-  name: z.string().trim().min(3).max(120).optional(),
+  name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH).optional(),
   status: z.enum(accessPolicyStatuses).optional(),
   serverRules: z.array(accessPolicyServerRuleSchema).max(1_000).optional(),
 }).strict();
 
-export const mcpServerTemplateSchema = z.object({
-  id: z.string().trim().min(1).max(120),
-  name: z.string().trim().min(2).max(120),
-  description: z.string().trim().min(10).max(1_000),
-  category: z.string().trim().min(2).max(80),
-  logo: z.string().trim().min(1).max(120),
-  sourceUrl: z.string().trim().url(),
-  transport: mcpTransportSchema,
-  endpointPlaceholder: z.string().trim().max(500).optional(),
-  command: z.string().trim().max(240).optional(),
-  args: z.array(z.string().max(1_000)).max(64).default([]),
-  defaultAuthType: mcpAuthTypeSchema,
+export const MCP_REGISTRY_SERVER_SCHEMA_URL =
+  "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
+
+export const mcpRegistryKeyValueInputSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(500).optional(),
+  value: z.string().max(1_000).optional(),
+  isRequired: z.boolean().optional(),
+  isSecret: z.boolean().optional(),
+  format: z.enum(["string", "number", "boolean", "filepath"]).optional(),
+  default: z.string().max(500).optional(),
+  placeholder: z.string().max(500).optional(),
+}).passthrough();
+
+export const mcpRegistryRemoteSchema = z.object({
+  type: z.enum(["streamable-http", "sse"]),
+  url: z.string().trim().url().max(1_000),
+  headers: z.array(mcpRegistryKeyValueInputSchema).max(64).optional(),
+}).passthrough();
+
+export const mcpRegistryPackageArgumentSchema = z.object({
+  type: z.enum(["positional", "named"]),
+  name: z.string().trim().max(200).optional(),
+  value: z.string().max(1_000).optional(),
+  valueHint: z.string().max(200).optional(),
+  description: z.string().max(500).optional(),
+  isRequired: z.boolean().optional(),
+}).passthrough();
+
+export const mcpRegistryPackageSchema = z.object({
+  registryType: z.enum(["npm", "pypi", "oci", "nuget", "mcpb"]),
+  identifier: z.string().trim().min(1).max(400),
+  version: z.string().trim().max(120).optional(),
+  registryBaseUrl: z.string().trim().url().max(500).optional(),
+  runtimeHint: z.string().trim().max(120).optional(),
+  transport: z.object({
+    type: z.enum(["stdio", "streamable-http", "sse"]),
+    url: z.string().trim().url().max(1_000).optional(),
+  }).passthrough(),
+  packageArguments: z.array(mcpRegistryPackageArgumentSchema).max(64).optional(),
+  environmentVariables: z.array(mcpRegistryKeyValueInputSchema).max(64).optional(),
+}).passthrough();
+
+export const mcpRegistryRepositorySchema = z.object({
+  url: z.string().trim().url().max(500),
+  source: z.string().trim().max(120).optional(),
+  id: z.string().trim().max(200).optional(),
+  subfolder: z.string().trim().max(200).optional(),
+}).passthrough();
+
+export const mcpRegistryServerSchema = z.object({
+  $schema: z.string().trim().url().max(500).optional(),
+  name: z.string().trim().min(3).max(200).regex(
+    /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/,
+    "Server name must follow reverse-DNS format (e.g. io.tasklattice/my-server).",
+  ),
+  title: z.string().trim().min(1).max(160).optional(),
+  description: z.string().trim().min(1).max(1_000),
+  version: z.string().trim().min(1).max(120),
+  websiteUrl: z.string().trim().url().max(500).optional(),
+  repository: mcpRegistryRepositorySchema.optional(),
+  remotes: z.array(mcpRegistryRemoteSchema).max(16).optional(),
+  packages: z.array(mcpRegistryPackageSchema).max(16).optional(),
+  _meta: z.record(z.string(), z.unknown()).optional(),
+}).passthrough();
+
+export const mcpRegistryServerResponseSchema = z.object({
+  server: mcpRegistryServerSchema,
+  _meta: z.record(z.string(), z.unknown()).optional(),
+}).passthrough();
+
+export const mcpRegistryListResponseSchema = z.object({
+  servers: z.array(mcpRegistryServerResponseSchema),
+  metadata: z.object({
+    nextCursor: z.string().optional(),
+    count: z.number().int().nonnegative(),
+  }).passthrough(),
+}).passthrough();
+
+export const discoverMcpRegistryInputSchema = z.object({
+  registryUrl: z.string().trim().url().max(1_000),
+  search: z.string().trim().max(200).optional(),
+  limit: z.number().int().min(1).max(100).default(50),
 }).strict();
 
 export const vectorDatabaseFormLimits = {
@@ -1582,11 +1672,16 @@ function validateKnowledgeSourceProvider(
 export const knowledgeSourceDefinitionSchema = knowledgeSourceDefinitionBaseSchema
   .superRefine(validateKnowledgeSourceProvider);
 
-export const createKnowledgeSourceDefinitionSchema = knowledgeSourceDefinitionBaseSchema.omit({
-  id: true,
-  status: true,
-  lastReconciliationError: true,
-}).superRefine(validateKnowledgeSourceProvider);
+export const createKnowledgeSourceDefinitionSchema = knowledgeSourceDefinitionBaseSchema
+  .omit({
+    id: true,
+    status: true,
+    lastReconciliationError: true,
+  })
+  .extend({
+    name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
+  })
+  .superRefine(validateKnowledgeSourceProvider);
 export const updateKnowledgeSourceDefinitionSchema = createKnowledgeSourceDefinitionSchema;
 
 export const knowledgeVectorChunkInputSchema = z.object({
@@ -1818,16 +1913,47 @@ export const vectorDatabaseSearchResultSchema = z.object({
   }).strict()),
 }).strict().meta({ id: "VectorDatabaseSearchResult" });
 
+export const agentProfileIconIds = [
+  "briefcase",
+  "headphones",
+  "settings",
+  "sparkles",
+  "telescope",
+  "users",
+] as const;
+
 export const agentSpecializationDefinitionSchema = z.object({
   id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(2).max(120),
   roleLabel: z.string().trim().min(2).max(120),
   description: z.string().trim().min(10).max(500),
-  icon: z.enum(["briefcase", "headphones", "settings", "sparkles", "telescope", "users"]),
+  icon: z.enum(agentProfileIconIds),
   systemPrompt: z.string().max(8_000),
   defaultSkillIds: z.array(z.string().trim().min(1).max(160)).max(64),
   defaultMcpServerIds: z.array(z.string().trim().min(1).max(160)).max(64),
   defaultKnowledgeSourceIds: z.array(z.string().trim().min(1).max(160)).max(64),
+  defaultMemoryId: z.string().uuid().nullable().optional(),
+  updatedAt: z.string().optional(),
+});
+
+export const agentProfileSchema = agentSpecializationDefinitionSchema.meta({
+  id: "AgentProfile",
+});
+
+export const createAgentProfileSchema = z.object({
+  name: createK8sResourceNameSchema(2, K8S_DNS_LABEL_MAX_LENGTH),
+  roleLabel: z.string().trim().min(2).max(120).default("Specialist"),
+  description: z.string().trim().min(10).max(500),
+  icon: z.enum(agentProfileIconIds).default("sparkles"),
+  systemPrompt: z.string().max(8_000).default(""),
+  defaultSkillIds: z.array(z.string().trim().min(1).max(160)).max(64).default([]),
+  defaultMcpServerIds: z.array(z.string().trim().min(1).max(160)).max(64).default([]),
+  defaultKnowledgeSourceIds: z.array(z.string().trim().min(1).max(160)).max(64).default([]),
+  defaultMemoryId: z.string().uuid().nullable().optional(),
+}).strict().meta({ id: "CreateAgentProfileInput" });
+
+export const updateAgentProfileSchema = createAgentProfileSchema.meta({
+  id: "UpdateAgentProfileInput",
 });
 
 export const agentGardenBuiltInTypeIds = [
@@ -2121,8 +2247,53 @@ const agentAccessPolicyIdsSchema = z
     "Access Policy bindings must be unique.",
   );
 
+export const agentBudgetPresetIds = ["inherit", "light", "standard", "custom"] as const;
+export const agentBudgetWindowDurations = ["5h", "1d", "7d", "30d"] as const;
+
+export const agentBudgetConfigurationSchema = z
+  .object({
+    preset: z.enum(agentBudgetPresetIds).default("inherit"),
+    windowBudgetUsd: z.number().positive().max(100_000).nullable().optional(),
+    windowDuration: z.enum(agentBudgetWindowDurations).nullable().optional(),
+    totalBudgetUsd: z.number().positive().max(1_000_000).nullable().optional(),
+    rpmLimit: z.number().int().positive().max(100_000).nullable().optional(),
+    tpmLimit: z.number().int().positive().max(100_000_000).nullable().optional(),
+    alertThresholdPercent: z.number().int().min(50).max(99).nullable().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.windowBudgetUsd !== undefined &&
+      value.windowBudgetUsd !== null &&
+      !value.windowDuration
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["windowDuration"],
+        message: "Select a window duration when a window budget is configured.",
+      });
+    }
+    if (
+      value.windowBudgetUsd !== undefined &&
+      value.windowBudgetUsd !== null &&
+      value.totalBudgetUsd !== undefined &&
+      value.totalBudgetUsd !== null &&
+      value.totalBudgetUsd < value.windowBudgetUsd
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["totalBudgetUsd"],
+        message: "Total quota must be greater than or equal to the window quota.",
+      });
+    }
+  });
+
+export type AgentBudgetPresetId = (typeof agentBudgetPresetIds)[number];
+export type AgentBudgetWindowDuration = (typeof agentBudgetWindowDurations)[number];
+export type AgentBudgetConfiguration = z.infer<typeof agentBudgetConfigurationSchema>;
+
 export const createInstanceSchema = z.object({
-  name: z.string().trim().min(3).max(64),
+  name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
   description: z.string().trim().max(300).default(""),
   runtime: z.literal("openshell"),
   agentPlatform: z.enum(agentPlatformIds).default(defaultAgentPlatformId),
@@ -2137,12 +2308,8 @@ export const createInstanceSchema = z.object({
   knowledgeSourceIds: z.array(z.string().trim().min(1).max(160)).max(64).optional(),
   memory: agentMemoryConfigurationSchema.optional(),
   durableMemoryId: z.string().uuid().optional(),
+  budget: agentBudgetConfigurationSchema.optional(),
 }).strict().superRefine((value, context) => {
-  if (value.agentPlatform !== "hermes") {
-    for (const field of ["mcpServerIds", "knowledgeSourceIds"] as const) {
-      if (value[field]?.length) context.addIssue({ code: "custom", path: [field], message: `${getAgentPlatformDefinition(value.agentPlatform).name} currently supports native console tools only.` });
-    }
-  }
   if (value.memory && value.durableMemoryId) {
     context.addIssue({
       code: "custom",
@@ -2205,7 +2372,7 @@ export const updateProjectQuotaSchema = z.object({
 });
 
 export const createInferenceGatewaySchema = z.object({
-  name: z.string().trim().min(3).max(64),
+  name: createK8sResourceNameSchema(3, K8S_DNS_LABEL_MAX_LENGTH),
   baseUrl: z.string().trim().url(),
   adminUiUrl: z.string().trim().url(),
   adminCredentialRef: z.string().trim().min(1).max(160),
@@ -2342,7 +2509,7 @@ const modelRoutingAuditPolicySchema = modelRoutingAuditPolicyValueSchema.default
 });
 
 const createModelRoutingBaseSchema = z.object({
-  name: z.string().trim().min(2).max(64),
+  name: createK8sResourceNameSchema(2, K8S_DNS_LABEL_MAX_LENGTH),
   description: z.string().trim().max(300).default(""),
   gatewayId: z.string().trim().min(1),
   routingPolicy: modelRoutingPolicySchema,
@@ -2355,7 +2522,7 @@ const createModelRoutingBaseSchema = z.object({
 export const createModelRoutingSchema = createModelRoutingBaseSchema;
 
 export const updateModelRoutingSchema = z.object({
-  name: z.string().trim().min(2).max(64).optional(),
+  name: createK8sResourceNameSchema(2, K8S_DNS_LABEL_MAX_LENGTH).optional(),
   description: z.string().trim().max(300).optional(),
   isDefault: z.boolean().optional(),
   keyPolicy: modelRoutingKeyPolicyValueSchema.optional(),
@@ -2391,7 +2558,12 @@ export type ImportSkillsFromRegistryInput = z.infer<typeof importSkillsFromRegis
 export type McpServerDefinition = z.infer<typeof mcpServerDefinitionSchema>;
 export type McpServerConnection = z.infer<typeof mcpServerConnectionSchema>;
 export type McpToolDefinition = z.infer<typeof mcpToolDefinitionSchema>;
-export type McpServerTemplate = z.infer<typeof mcpServerTemplateSchema>;
+export type McpRegistryRemote = z.infer<typeof mcpRegistryRemoteSchema>;
+export type McpRegistryPackage = z.infer<typeof mcpRegistryPackageSchema>;
+export type McpRegistryServer = z.infer<typeof mcpRegistryServerSchema>;
+export type McpRegistryServerResponse = z.infer<typeof mcpRegistryServerResponseSchema>;
+export type McpRegistryListResponse = z.infer<typeof mcpRegistryListResponseSchema>;
+export type DiscoverMcpRegistryInput = z.infer<typeof discoverMcpRegistryInputSchema>;
 export type CreateMcpServerDefinitionInput = z.infer<typeof createMcpServerDefinitionSchema>;
 export type UpdateMcpServerDefinitionInput = z.infer<typeof updateMcpServerDefinitionSchema>;
 export type AccessPolicyStatus = (typeof accessPolicyStatuses)[number];
@@ -2463,6 +2635,9 @@ export type VectorDatabaseOverview = z.infer<typeof vectorDatabaseOverviewSchema
 export type VectorDatabaseSearchInput = z.infer<typeof vectorDatabaseSearchInputSchema>;
 export type VectorDatabaseSearchResult = z.infer<typeof vectorDatabaseSearchResultSchema>;
 export type AgentSpecializationDefinition = z.infer<typeof agentSpecializationDefinitionSchema>;
+export type AgentProfile = z.infer<typeof agentProfileSchema>;
+export type CreateAgentProfileInput = z.infer<typeof createAgentProfileSchema>;
+export type UpdateAgentProfileInput = z.infer<typeof updateAgentProfileSchema>;
 export type ResourceKind = z.infer<typeof resourceKindSchema>;
 export type ProviderConnectionDraft = z.infer<typeof providerConnectionDraftSchema>;
 export type DiscoverProviderModelsInput = z.infer<typeof discoverProviderModelsSchema>;
@@ -2596,7 +2771,7 @@ export interface ModelRoutingAuditEvent {
 export interface ResourceCatalog {
   skills: SkillDefinition[];
   mcpServers: McpServerDefinition[];
-  mcpServerTemplates: McpServerTemplate[];
+  mcpRegistryServers: McpRegistryServerResponse[];
   vectorDatabases: VectorDatabaseDefinition[];
   specializations: AgentSpecializationDefinition[];
 }
@@ -3113,6 +3288,7 @@ export interface Instance extends Omit<CreateInstanceInput, "policyId"> {
   modelRoutingCapabilities: ModelRoutingCapabilities;
   modelRoutingKeyFingerprint: string;
   modelRoutingLastSynchronizedAt?: string;
+  budget?: AgentBudgetConfiguration;
   costKeyAlias: string;
   liteLLMTokenId?: string;
   liteLLMKeyBlockedAt?: string;

@@ -7,7 +7,7 @@ import {
 
 describe("database Agent marketplace catalog", () => {
   it("publishes a complete brief for every callable catalog entry", () => {
-    expect(agentCatalogSeedVersion).toBe("2026-08-31.1");
+    expect(agentCatalogSeedVersion).toBe("2026-12-01.3");
 
     for (const agent of databaseAgentCatalog) {
       const brief = JSON.parse(
@@ -30,17 +30,15 @@ describe("database Agent marketplace catalog", () => {
     }
   });
 
-  it("keeps domain-specific marketplace content for the imported blueprints", () => {
-    const customerService = databaseAgentCatalog.find(
-      (agent) => agent.id === "adk-customer-service",
+  it("keeps domain-specific marketplace content for the real Git A2A services", () => {
+    const riskScanner = databaseAgentCatalog.find(
+      (agent) => agent.id === "a2a-pull-request-risk-scanner",
     );
     const brief = JSON.parse(
-      customerService?.configuration.marketplaceBrief ?? "{}",
+      riskScanner?.configuration.marketplaceBrief ?? "{}",
     ) as AgentMarketplaceBrief;
 
-    expect(brief.tagline).toContain("multimodal support evidence");
-    expect(brief.requirements).toContain(
-      "Human approval policy for credits, refunds, or account changes",
-    );
+    expect(brief.tagline).toContain("any Git provider");
+    expect(brief.inputs.join(" ")).toContain("Bitbucket");
   });
 });

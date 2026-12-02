@@ -18,7 +18,7 @@ export const sessionLifetimeMs = 5 * 60_000;
 export const maximumSessionLifetimeMs = 60 * 60_000;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const generation = (instance: Instance) => `${instance.createdAt}:${instance.operationId ?? ""}`;
-export const agentUiUrl = (projectId: string, instanceId: string) => `/${encodeURIComponent(projectId)}/${encodeURIComponent(instanceId)}/ui/`;
+export const agentUiUrl = (projectId: string, instanceId: string) => `/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/ui/`;
 async function requireAgentPrincipal(request: Request) {
   try { return await requireAuth(request); }
   catch { throw new Response("Login to Relay is required.", { status: 401 }); }

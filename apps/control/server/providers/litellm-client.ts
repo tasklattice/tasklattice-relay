@@ -157,6 +157,10 @@ export interface LiteLLMInstanceServiceAccountInput {
   };
   metadata: Record<string, string>;
   objectPermissions: LiteLLMObjectPermissions;
+  maxBudget?: number | null;
+  budgetDuration?: string | null;
+  rpmLimit?: number | null;
+  tpmLimit?: number | null;
 }
 
 export interface LiteLLMMcpServerInput {
@@ -717,6 +721,18 @@ export class LiteLLMClient implements LiteLLMAdminClient {
         models: input.models,
         aliases: input.aliases ?? {},
         ...(input.routerSettings ? { router_settings: input.routerSettings } : {}),
+        ...(input.maxBudget !== undefined && input.maxBudget !== null
+          ? { max_budget: input.maxBudget }
+          : {}),
+        ...(input.budgetDuration
+          ? { budget_duration: input.budgetDuration }
+          : {}),
+        ...(input.rpmLimit !== undefined && input.rpmLimit !== null
+          ? { rpm_limit: input.rpmLimit }
+          : {}),
+        ...(input.tpmLimit !== undefined && input.tpmLimit !== null
+          ? { tpm_limit: input.tpmLimit }
+          : {}),
         metadata: input.metadata,
         object_permission: liteLLMObjectPermission(input.objectPermissions),
       }),

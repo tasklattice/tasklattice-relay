@@ -129,7 +129,7 @@ describe("Access Policy enforcement", () => {
   it("accepts permission rules without policy description metadata", () => {
     expect(
       createAccessPolicySchema.parse({
-        name: "Research read-only",
+        name: "research-read-only",
         serverRules: [
           {
             mcpServerId: server.id,
@@ -139,7 +139,7 @@ describe("Access Policy enforcement", () => {
         ],
       }),
     ).toEqual({
-      name: "Research read-only",
+      name: "research-read-only",
       status: "DRAFT",
       serverRules: [
         {
@@ -154,12 +154,12 @@ describe("Access Policy enforcement", () => {
   it("accepts an empty deny-all permission baseline", () => {
     expect(
       createAccessPolicySchema.parse({
-        name: "No MCP access",
+        name: "no-mcp-access",
         status: "ACTIVE",
         serverRules: [],
       }),
     ).toEqual({
-      name: "No MCP access",
+      name: "no-mcp-access",
       status: "ACTIVE",
       serverRules: [],
     });
@@ -260,15 +260,8 @@ describe("Access Policy enforcement", () => {
     );
 
     expect(updated.revision).toBe(2);
-    expect(litellm.updateInstanceObjectPermissions).toHaveBeenCalledWith(
-      "instance-token-a",
-      {
-        mcpServers: ["litellm-documents"],
-        mcpAccessGroups: ["knowledge"],
-        mcpToolPermissions: { "litellm-documents": ["search"] },
-        vectorStores: [],
-      },
-    );
+    expect(updated.lastReconciledAt).toBeTruthy();
+    expect(litellm.updateInstanceObjectPermissions).not.toHaveBeenCalled();
     expect(
       (await service.versions(created.id)).map((version) => version.revision),
     ).toEqual([2, 1]);

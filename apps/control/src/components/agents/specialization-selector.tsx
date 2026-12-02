@@ -1,20 +1,22 @@
-import { BriefcaseBusiness, Eye, Headphones, Settings2, Sparkles, Telescope, Users, type LucideIcon } from "lucide-react";
+import { Eye } from "lucide-react";
+import { AccountAvatar } from "@/components/account/account-avatar";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Specialization, SpecializationId } from "./specializations";
 
-const icons: Record<Specialization["icon"], LucideIcon> = {
-  briefcase: BriefcaseBusiness,
-  headphones: Headphones,
-  settings: Settings2,
-  sparkles: Sparkles,
-  telescope: Telescope,
-  users: Users,
-};
-
-export function SpecializationIcon({ specialization, className = "size-4" }: { specialization: Specialization; className?: string }) {
-  const Icon = icons[specialization.icon];
-  return <Icon className={className} />;
+export function SpecializationIcon({
+  specialization,
+  className = "size-6",
+}: {
+  specialization: Pick<Specialization, "id" | "name">;
+  className?: string;
+}) {
+  return (
+    <AccountAvatar
+      identity={{ id: specialization.id, name: specialization.name }}
+      className={className}
+    />
+  );
 }
 
 export function SpecializationSelector({ items, onChange, value }: { items: readonly Specialization[]; onChange: (id: SpecializationId) => void; value: Specialization }) {
@@ -59,7 +61,7 @@ export function SpecializationSummary({ knowledgeCount, mcpCount, onViewPrompt, 
       <div className="flex min-h-14 items-center justify-between gap-4 rounded-md border px-4 py-3">
         <div>
           <strong className="block text-xs">System instructions</strong>
-          <span className="mt-0.5 block text-xs text-muted-foreground">{specialization.id === "general-purpose" ? "Uses the default Agent instructions" : `Managed by ${specialization.name} specialization`}</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{`Managed by ${specialization.name} profile`}</span>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={onViewPrompt}><Eye /> View prompt</Button>
       </div>

@@ -44,11 +44,20 @@ export function agentStatusLabel(
   return "Ready";
 }
 
+export function isLiveAgent(agent: AgentGardenEntry): boolean {
+  return agent.configuration.previewMode === "LIVE";
+}
+
 export function isPreviewAgent(agent: AgentGardenEntry): boolean {
   return agent.configuration.previewMode === "DETERMINISTIC";
 }
 
+export function canTryAgent(agent: AgentGardenEntry): boolean {
+  return isLiveAgent(agent) || isPreviewAgent(agent);
+}
+
 export function previewAgentLabel(agent: AgentGardenEntry): string {
+  if (isLiveAgent(agent)) return "Live";
   return agent.configuration.catalogKind === "EXAMPLE_BLUEPRINT"
     ? "Blueprint"
     : "Demo";

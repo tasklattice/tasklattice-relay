@@ -33,6 +33,8 @@ import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
 import { agentMarketplaceBrief } from "@/components/agent-garden/agent-marketplace-profile";
 import {
   agentStatusLabel,
+  canTryAgent,
+  isLiveAgent,
   isPreviewAgent,
   previewAgentLabel,
   usageModeLabel,
@@ -518,15 +520,15 @@ function MarketplaceActions({
             {agent.source === "PROJECT_DEVELOPED" ? "Release Instance" : "Create Instance"} <ArrowRight />
           </Button>
         ) : null}
-        {isPreviewAgent(agent) ? (
+        {canTryAgent(agent) ? (
           <Button
             type="button"
             variant="outline"
-            className="h-11 w-full"
+            className="h-9 w-full"
             onClick={onTry}
           >
             <Play />
-            Try preview
+            {isLiveAgent(agent) ? "Try" : "Try preview"}
           </Button>
         ) : null}
         {agent.source === "BUILT_IN" &&

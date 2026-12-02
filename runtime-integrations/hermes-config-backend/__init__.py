@@ -9,25 +9,48 @@ import stat
 from hermes_cli.config_backend import FileBackend
 
 OVERLAY = Path('/sandbox/.tali/hermes-overlay.json')
-LOCKED = ('a2a_registry', 'vector_database_registry', 'memory.provider')
+ALLOWED_OVERLAY_KEYS = frozenset({
+    'a2a_registry',
+    'vector_database_registry',
+    'memory',
+    'mcp_servers',
+    'web',
+})
+LOCKED = (
+    'a2a_registry',
+    'vector_database_registry',
+    'memory.provider',
+    'mcp_servers',
+    'web.keyless_fallback',
+)
+
+
+def _is_locked_key(dotted):
+    return any(dotted == key or dotted.startswith(key + '.') for key in LOCKED)
 
 
 class RelayBackend(FileBackend):
     name = 'tali'
 
-    def overlay(self, document):
+    def _load_overlay(self):
         metadata = OVERLAY.lstat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077:
             raise ValueError('Unsafe Relay runtime configuration')
         additions = json.loads(OVERLAY.read_text())
-        if not isinstance(additions, dict) or set(additions) - {'a2a_registry', 'vector_database_registry', 'memory'}:
+        if not isinstance(additions, dict) or set(additions) - ALLOWED_OVERLAY_KEYS:
             raise ValueError('Invalid Relay runtime configuration')
+        return additions
+
+    def overlay(self, document):
+        additions = self._load_overlay()
         result = copy.deepcopy(document or {})
         for key, value in additions.items():
-            if key == 'memory':
-                result[key] = {**result.get(key, {}), **value}
+            if key in ('memory', 'web'):
+                existing = result.get(key)
+                base = existing if isinstance(existing, dict) else {}
+                result[key] = {**base, **copy.deepcopy(value)}
             else:
-                result[key] = value
+                result[key] = copy.deepcopy(value)
         return result
 
     def read_user_doc(self, home):
@@ -36,8 +59,28 @@ class RelayBackend(FileBackend):
     def read_user_doc_readonly(self, home):
         return self.overlay(super().read_user_doc_readonly(home))
 
+    def write_changes(self, home, changes):
+        additions = self._load_overlay()
+        for key in (changes.set or {}):
+            if _is_locked_key(key):
+                raise PermissionError(f"Setting '{key}' is managed by TaskLattice Relay")
+        for key in (changes.unset or ()):
+            if _is_locked_key(key):
+                raise PermissionError(f"Setting '{key}' is managed by TaskLattice Relay")
+        if changes.document is not None:
+            if 'mcp_servers' in additions:
+                incoming_mcp = changes.document.get('mcp_servers') or {}
+                if incoming_mcp != additions['mcp_servers']:
+                    raise PermissionError('MCP servers are managed by TaskLattice Relay')
+            if 'web' in additions and 'keyless_fallback' in additions['web']:
+                incoming_web = changes.document.get('web')
+                if isinstance(incoming_web, dict) and 'keyless_fallback' in incoming_web:
+                    if incoming_web['keyless_fallback'] != additions['web']['keyless_fallback']:
+                        raise PermissionError("Setting 'web.keyless_fallback' is managed by TaskLattice Relay")
+        super().write_changes(home, changes)
+
     def locked(self, home, dotted):
-        if any(dotted == key or dotted.startswith(key + '.') for key in LOCKED):
+        if _is_locked_key(dotted):
             return 'TaskLattice Relay'
         return super().locked(home, dotted)
 

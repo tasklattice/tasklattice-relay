@@ -11,6 +11,7 @@ import {
   Database,
   FileClock,
   FileLock2,
+  Layers,
   Plug,
   ShieldCheck,
   Sparkles,
@@ -76,6 +77,7 @@ type ProjectRoute =
   | "/$projectId/vector-databases"
   | "/$projectId/memory"
   | "/$projectId/mcp-servers"
+  | "/$projectId/personas"
   | "/$projectId/skills"
   | "/$projectId/requests"
   | "/$projectId/agents";
@@ -84,6 +86,7 @@ type NavItemDefinition = {
   icon: LucideIcon;
   labelKey:
     | "instances"
+    | "profiles"
     | "memory"
     | "agentGarden"
     | "skills"
@@ -101,24 +104,25 @@ type NavItemDefinition = {
 
 type NavGroupDefinition = {
   items: NavItemDefinition[];
-  labelKey: "home" | "capabilities" | "governance" | "evidence" | "develop" | "runtime";
+  labelKey: "agents" | "resources" | "governance" | "observability";
 };
 
 export const navGroups: NavGroupDefinition[] = [
   {
-    labelKey: "home",
+    labelKey: "agents",
     items: [
       { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
-      { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
+      { icon: Layers, labelKey: "personas", to: "/$projectId/personas" },
+      { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
     ],
   },
   {
-    labelKey: "capabilities",
+    labelKey: "resources",
     items: [
-      { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
-      { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
       { icon: Plug, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
+      { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
       { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
+      { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
     ],
   },
   {
@@ -133,7 +137,7 @@ export const navGroups: NavGroupDefinition[] = [
     ],
   },
   {
-    labelKey: "evidence",
+    labelKey: "observability",
     items: [
       { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
       { icon: FileClock, labelKey: "auditLogs", to: "/$projectId/audit-logs" },
@@ -144,26 +148,38 @@ export const navGroups: NavGroupDefinition[] = [
 
 export const developerNavGroups: NavGroupDefinition[] = [
   {
-    labelKey: "develop",
+    labelKey: "agents",
     items: [
+      { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
+      { icon: Layers, labelKey: "personas", to: "/$projectId/personas" },
       { icon: Bot, labelKey: "agents", to: "/$projectId/agents", exact: true },
       { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
     ],
   },
   {
-    labelKey: "runtime",
+    labelKey: "resources",
     items: [
-      { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
-      { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
+      { icon: Plug, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
+      { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
+      { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
+      { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
     ],
   },
   {
-    labelKey: "capabilities",
+    labelKey: "governance",
     items: [
-      { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
-      { icon: Plug, labelKey: "mcpConnections", to: "/$projectId/mcp-servers" },
-      { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
-      { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
+      {
+        icon: ShieldCheck,
+        labelKey: "accessPolicies",
+        to: "/$projectId/access-policies",
+      },
+      { icon: FileLock2, labelKey: "runtimePolicies", to: "/$projectId/runtime-policies" },
+    ],
+  },
+  {
+    labelKey: "observability",
+    items: [
+      { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
     ],
   },
 ];

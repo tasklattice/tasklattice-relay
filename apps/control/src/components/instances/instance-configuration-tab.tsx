@@ -8,7 +8,7 @@ import type {
 } from "@tali/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Eye, Pencil, ShieldCheck } from "lucide-react";
+import { Pencil, ShieldCheck } from "lucide-react";
 import { EntitySheet } from "@/components/shared/entity-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,6 @@ import {
   DefinitionList,
   DetailCardHeader,
 } from "./instance-detail-shared";
-import { InstanceInstructionsDialog } from "./instance-instructions-dialog";
 
 export function InstanceConfigurationTab({
   agent,
@@ -45,7 +44,6 @@ export function InstanceConfigurationTab({
       "CAP_AGENT_INSTANCE_ACCESS_POLICY_ASSIGN",
     ) ?? false;
   const [policiesOpen, setPoliciesOpen] = useState(false);
-  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [selectedAccessPolicyIds, setSelectedAccessPolicyIds] = useState(
     agent.accessPolicyIds,
   );
@@ -107,39 +105,19 @@ export function InstanceConfigurationTab({
   useEffect(() => {
     if (!policiesOpen) setSelectedAccessPolicyIds(agent.accessPolicyIds);
   }, [agent.accessPolicyIds, policiesOpen]);
+
   const role = catalog.data?.specializations.find(
     (item) => item.id === agent.specializationId,
   );
   const managedBy =
     role?.name ?? (agent.specializationId ? agent.specializationId : "Custom");
+
   return (
     <div
       role="tabpanel"
       aria-label="Identity & Access"
-      className="grid items-start gap-4 pt-5 lg:grid-cols-2"
+      className="grid items-stretch gap-5 pt-5 lg:grid-cols-2"
     >
-      <Card>
-        <DetailCardHeader
-          title="Instructions"
-          {...(agent.specializationId === "custom"
-            ? {}
-            : { description: `Managed by ${managedBy}` })}
-        />
-        <CardContent className="flex min-h-40 flex-col items-start justify-between gap-4">
-          <pre className="line-clamp-5 w-full whitespace-pre-wrap break-words border bg-muted/25 px-3.5 py-3 font-mono text-xs leading-5 text-foreground/90">
-            {agent.systemPrompt || "Instruction content is unavailable."}
-          </pre>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!agent.systemPrompt}
-            onClick={() => setInstructionsOpen(true)}
-          >
-            <Eye />
-            View full instructions
-          </Button>
-        </CardContent>
-      </Card>
       <Card>
         <DetailCardHeader title="Identity" />
         <CardContent>
@@ -174,18 +152,20 @@ export function InstanceConfigurationTab({
                 label: "A2A role",
                 value: protocol?.direction.join(" + ") ?? "Not exposed",
               },
-              { label: "Work profile", value: managedBy },
+              { label: "Persona", value: managedBy },
             ]}
           />
         </CardContent>
       </Card>
-      <Card className="lg:col-span-2">
+
+      <Card>
         <DetailCardHeader
           title="Access Policies"
           action={
             <Button
               type="button"
               variant="outline"
+              size="sm"
               disabled={!canEditPolicies}
               onClick={() => {
                 setSelectedAccessPolicyIds(agent.accessPolicyIds);
@@ -193,11 +173,11 @@ export function InstanceConfigurationTab({
                 setPoliciesOpen(true);
               }}
             >
-              <Pencil /> Edit policies
+              <Pencil className="size-3.5" /> Edit policies
             </Button>
           }
         />
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {currentAccessPolicies.length ? (
               currentAccessPolicies.map((policy) => (
@@ -205,7 +185,7 @@ export function InstanceConfigurationTab({
                   key={policy.id}
                   to="/$projectId/access-policies/$policyId"
                   params={{ projectId, policyId: policy.id }}
-                  className="inline-flex min-h-9 items-center gap-2 border bg-muted/20 px-3 text-xs font-medium transition-colors hover:bg-muted/50"
+                  className="inline-flex min-h-9 items-center gap-2 rounded-md border bg-muted/20 px-3 text-xs font-medium transition-colors hover:bg-muted/50"
                 >
                   <ShieldCheck className="size-3.5 text-link" />
                   {policy.name}
@@ -244,6 +224,7 @@ export function InstanceConfigurationTab({
           ) : null}
         </CardContent>
       </Card>
+
       <Card className="lg:col-span-2">
         <DetailCardHeader title="Credentials & Managed Inference" />
         <CardContent>
@@ -303,6 +284,7 @@ export function InstanceConfigurationTab({
           />
         </CardContent>
       </Card>
+
       <EntitySheet
         open={policiesOpen}
         onOpenChange={setPoliciesOpen}
@@ -310,7 +292,7 @@ export function InstanceConfigurationTab({
         width="md"
         eyebrow="Instance access"
         title="Edit Access Policies"
-        description={`${agent.name} · ${agent.status}. Applying changes updates this Instance's MCP tool permissions.`}
+        description={`${agent.name} · ${agent.status}. Applying changes updates this Instance's MCP tool permissions immediately.`}
         footer={
           <>
             <Button
@@ -460,12 +442,6 @@ export function InstanceConfigurationTab({
           ) : null}
         </div>
       </EntitySheet>
-      <InstanceInstructionsDialog
-        managedBy={managedBy}
-        prompt={agent.systemPrompt}
-        open={instructionsOpen}
-        onOpenChange={setInstructionsOpen}
-      />
     </div>
   );
 }

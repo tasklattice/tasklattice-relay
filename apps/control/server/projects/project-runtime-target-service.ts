@@ -2,6 +2,7 @@ import { validateWorkerImageSources } from "../kubernetes/project-image-pull-rea
 import { getWorkerConfig } from "../config/worker-config";
 import { randomUUID } from "node:crypto";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
+import { ResourceCatalogService } from "../catalog/resource-catalog-service";
 import { ProjectStore } from "./project-store";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
@@ -179,9 +180,18 @@ export class ProjectRuntimeTargetService implements ProjectRuntimeNamespaceProvi
       };
       await stillCurrent();
       if (platformRuntime.litellm.masterKey) {
-        await new ProjectQuotaService(
-          new ProjectStore(projectId, this.db),
-        ).sync();
+        const projectStore = new ProjectStore(projectId, this.db);
+        await new ProjectQuotaService(projectStore).sync();
+        if (platformRuntime.controlInternalUrl) {
+          await new ResourceCatalogService(projectStore)
+            .ensureBuiltInControlPlaneMcpServer()
+            .catch((error) => {
+              console.warn(
+                `[project-runtime] Built-in Control Plane MCP registration deferred for ${projectId}:`,
+                error instanceof Error ? error.message : String(error),
+              );
+            });
+        }
       }
       await stillCurrent();
       if (runtime.enabled) {

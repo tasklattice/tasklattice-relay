@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AgentGardenIcon } from "./agent-garden-icon";
+import { isLiveAgent } from "./agent-garden-presentation";
 import { EntitySheet } from "@/components/shared/entity-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,8 @@ export function TryDemoAgentSheet({
   onOpenChange: (open: boolean) => void;
   open: boolean;
 }) {
+  const live = agent ? isLiveAgent(agent) : false;
+  const isGitAgent = agent?.configuration.catalogKind === "TALI_GIT_AGENT";
   const suggestions = agent
     ? [
         agent.configuration.examplePrompt1,
@@ -123,9 +126,15 @@ export function TryDemoAgentSheet({
     <EntitySheet
       open={open && Boolean(agent)}
       onOpenChange={onOpenChange}
-      eyebrow="Interaction preview"
+      eyebrow={live ? "Live A2A runner" : "Interaction preview"}
       title={agent?.name ?? "Try Agent"}
-      description="Send one task through the Agent's advertised interface and inspect the returned path."
+      description={
+        live
+          ? isGitAgent
+            ? "Run a real A2A 1.0 task against a GitHub, Bitbucket, GitLab, or self-hosted Git repository."
+            : "Run a real A2A 1.0 task inside the internal offline analysis engine — zero external network calls."
+          : "Send one task through the Agent's advertised interface and inspect the returned path."
+      }
       width="lg"
       footer={(
         <>
@@ -147,7 +156,7 @@ export function TryDemoAgentSheet({
             ) : (
               <Send />
             )}
-            {running ? "Running preview…" : "Send task"}
+            {running ? (live ? "Running…" : "Running preview…") : (live ? "Run task" : "Send task")}
           </Button>
         </>
       )}
@@ -168,7 +177,7 @@ export function TryDemoAgentSheet({
                 >
                   {agent.platformLabel}
                 </Badge>
-                <Badge variant="outline">Demo</Badge>
+                <Badge variant="outline">{live ? "Live" : "Demo"}</Badge>
               </div>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 {agent.description}
@@ -176,15 +185,23 @@ export function TryDemoAgentSheet({
             </div>
           </div>
 
-          <p className="border-l-2 border-amber-500 bg-amber-500/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
-            <strong className="block text-foreground">
-              Safe interaction sample
-            </strong>
-            The response and execution trace use deterministic sample data.
-            {agent.configuration.framework === "LangGraph"
-              ? " The workflow itself runs on a real LangGraph StateGraph."
-              : ""} No repository, ticket, or external Agent is read or changed.
-          </p>
+          {live ? (
+            <p className="border-l-2 border-primary/40 bg-primary/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
+              <strong className="block text-foreground">
+                {isGitAgent ? "Read-only Git analysis" : "Pure internal offline runtime"}
+              </strong>
+              {isGitAgent
+                ? "Accepts any accessible GitHub, Bitbucket, GitLab, or self-hosted Git URL, or a pasted diff / commit list. No repository is modified."
+                : "Executes deterministically inside your private Relay control plane with zero external API calls or data egress."}
+            </p>
+          ) : (
+            <p className="border-l-2 border-amber-500 bg-amber-500/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
+              <strong className="block text-foreground">
+                Safe interaction sample
+              </strong>
+              The response and execution trace use deterministic sample data. No repository, ticket, or external Agent is read or changed.
+            </p>
+          )}
 
           <section className="space-y-3">
             <div>
@@ -254,7 +271,13 @@ export function TryDemoAgentSheet({
                 <CheckCircle2 className="size-4 text-emerald-600" />
                 <h3 className="text-sm font-semibold">Completed</h3>
                 <Badge variant="outline" className="ml-auto">
-                  {result.simulatedBehavior ? "Sample runtime" : "Real StateGraph"}
+                  {result.simulatedBehavior
+                    ? "Sample runtime"
+                    : result.executionRuntime === "GIT_CLI_ENGINE"
+                      ? "Live Git execution"
+                      : result.executionRuntime === "LOCAL_ANALYSIS_ENGINE"
+                        ? "Live offline engine"
+                        : "Live runtime"}
                 </Badge>
               </div>
               {result.trace.length ? (

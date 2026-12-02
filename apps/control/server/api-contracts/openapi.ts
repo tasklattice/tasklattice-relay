@@ -29,6 +29,7 @@ const tagDescriptions: Record<string, string> = {
   Providers: "Provider credentials and model discovery.",
   Quota: "Project budget and resource quotas.",
   "Resource catalog": "Skills, MCP servers, and Vector Databases available to a Project.",
+  "Vector Databases": "Project-scoped Vector Databases, folders, documents, chunks, and recall testing.",
   Runtime: "Runtime and runner health.",
   "Runtime Bridge": "Project-isolated capability discovery and A2A delegation proxy.",
   "Runtime policies": "Sandbox execution constraints used by runtime Instances.",
@@ -177,12 +178,59 @@ function errorResponses(contract: (typeof apiContracts)[number]) {
   if ((contract.auth ?? "session") !== "public") errors["401"] = problem;
   if (
     contract.path.startsWith("/projects/{projectId}")
+    || contract.path.startsWith("/departments/{departmentId}")
     || contract.path.startsWith("/platform/")
   ) errors["403"] = problem;
   if (contract.path.includes("{") && !contract.responses[404]) errors["404"] = problem;
   errors["500"] = problem;
   return errors;
 }
+
+type ApiScope =
+  | "platform"
+  | "department"
+  | "project"
+  | "personal"
+  | "runtime-bridge"
+  | "public";
+
+function scopeForContract(contract: (typeof apiContracts)[number]): ApiScope {
+  if ((contract.auth ?? "session") === "public") return "public";
+  if (contract.auth === "runtime-bridge" || contract.auth === "expert-agent-runtime") {
+    return "runtime-bridge";
+  }
+  if (contract.path.startsWith("/platform/")) return "platform";
+  if (contract.path.startsWith("/departments")) return "department";
+  if (contract.path.startsWith("/projects")) return "project";
+  return "personal";
+}
+
+const tagGroups: ReadonlyArray<{ name: string; tags: readonly string[] }> = [
+  {
+    name: "Identity & Personal",
+    tags: ["Authentication", "Profile", "Notifications", "Personal onboarding"],
+  },
+  {
+    name: "Platform Administration",
+    tags: ["Platform administration"],
+  },
+  {
+    name: "Department Governance",
+    tags: ["Departments", "Providers", "Models", "Inference gateways", "Model routing"],
+  },
+  {
+    name: "Project Core & Access",
+    tags: ["Projects", "Project members", "Authorization", "Quota", "Access policies", "Runtime policies"],
+  },
+  {
+    name: "Project Agents, Memory & Catalog",
+    tags: ["Instances", "Memory", "Resource catalog", "Vector Databases", "Agent Garden", "Agent Developer", "Works"],
+  },
+  {
+    name: "Observability, Runtime & Bridge",
+    tags: ["Costs", "Audit logs", "Traces", "Runtime", "Runtime Bridge", "Agent Runtime", "Demo Agents"],
+  },
+];
 
 function concretePath(path: string): string {
   const examples: Record<string, string> = {
@@ -237,6 +285,7 @@ function operation(contract: (typeof apiContracts)[number]) {
       },
     } : {}),
     responses: { ...successResponses(contract), ...errorResponses(contract) },
+    "x-tali-scope": scopeForContract(contract),
     ...(admission ? {
       "x-tali-capabilities": admission.requirements.map(({ capability }) => capability),
       "x-tali-resource-relation": admission.relation,
@@ -267,6 +316,7 @@ export function createOpenApiDocument() {
     },
     servers: [{ url: "/api/v1", description: "Same-origin business API" }],
     tags: Object.entries(tagDescriptions).map(([name, description]) => ({ name, description })),
+    "x-tagGroups": tagGroups.map(({ name, tags }) => ({ name, tags: [...tags] })),
     paths: paths(),
     components: {
       securitySchemes: {

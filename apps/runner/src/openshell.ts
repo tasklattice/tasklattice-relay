@@ -983,6 +983,61 @@ export function openShellNemoClawProbeArguments(
   ], target);
 }
 
+export interface ReloadSandboxSkillsResult {
+  status: string;
+  platform?: string;
+  skills: string[];
+  restarted: boolean;
+}
+
+export async function reloadOpenShellSandboxSkills(
+  name: string,
+  target?: OpenShellTarget,
+): Promise<ReloadSandboxSkillsResult> {
+  const result = await runCommand(
+    openShellBinary(),
+    openShellArguments(
+      [
+        "sandbox",
+        "exec",
+        "--name",
+        name,
+        "--",
+        "/usr/local/bin/tali-fabric",
+        "reload-skills",
+      ],
+      target,
+    ),
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.trim() ||
+        result.stdout.trim() ||
+        "Failed to reload Agent Skills in Sandbox.",
+    );
+  }
+  const lastLine = result.stdout.trim().split("\n").at(-1) ?? "";
+  try {
+    return JSON.parse(lastLine) as ReloadSandboxSkillsResult;
+  } catch {
+    return { status: "reloaded", skills: [], restarted: false };
+  }
+}
+
+export async function execOpenShellSandboxCommand(
+  name: string,
+  command: string[],
+  target?: OpenShellTarget,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return runCommand(
+    openShellBinary(),
+    openShellArguments(
+      ["sandbox", "exec", "--name", name, "--", ...command],
+      target,
+    ),
+  );
+}
+
 export function openShellTerminalArguments(
   name: string,
   agentPlatform: AgentPlatformId,
@@ -1558,7 +1613,16 @@ export async function provisionOpenShellSandbox(
   const telemetryFile = capabilities.embeddedRunTelemetry
     ? join(temporaryDirectory, "tali-run-telemetry.env")
     : undefined;
-  const hermesRuntimeInstructions = input.agentPlatform === "hermes"
+  const vectorDatabaseInstructions = projectRuntimeBridgeUrl
+    ? [
+        "",
+        "## Project Vector Databases",
+        "Project Vector Databases are shared, live Project resources rather than Instance memory.",
+        "Use vector_database_list to discover the current Project databases and vector_database_search for questions about uploaded documents or Project-specific knowledge.",
+        "Ground answers in the returned chunks and cite filename, page, and section when available. Never claim that a document says something when the search results do not support it.",
+      ].join("\n")
+    : "";
+  const hermesRuntimeInstructions = (input.agentPlatform === "hermes"
     ? [
         "",
         "## Project orchestration",
@@ -1566,11 +1630,6 @@ export async function provisionOpenShellSandbox(
         "Use a2a_list and a2a_discover to inspect Project-enabled remote specialists.",
         "Before every a2a_call, create a Kanban card with assignee 'tali-a2a' and initial_status 'blocked'; pass that card's task_id to a2a_call.",
         "The A2A tool claims that reserved card as running and records dispatch events. Add returned evidence, then complete or block the card explicitly.",
-        "",
-        "## Project Vector Databases",
-        "Project Vector Databases are shared, live Project resources rather than Instance memory.",
-        "Use vector_database_list to discover the current Project databases and vector_database_search for questions about uploaded documents or Project-specific knowledge.",
-        "Ground answers in the returned chunks and cite filename, page, and section when available. Never claim that a document says something when the search results do not support it.",
       ].join("\n")
     : input.agentPlatform === "openclaw"
       ? [
@@ -1579,7 +1638,7 @@ export async function provisionOpenShellSandbox(
           "Delegate self-contained tasks with a2a_call using only ids returned by a2a_list.",
           "If a remote task is still working, use a2a_get_task with its returned task id. Report returned evidence; never claim success before the task completes.",
         ].join("\n")
-      : "";
+      : "") + vectorDatabaseInstructions;
   try {
     await writeFile(
       instructionsFile,
@@ -1600,6 +1659,7 @@ export async function provisionOpenShellSandbox(
         Boolean(input.durableMemoryEnabled),
         input.servingMode,
         input.instanceName,
+        Boolean(input.mcpGatewayEnabled),
       ),
       { mode: 0o600 },
     );

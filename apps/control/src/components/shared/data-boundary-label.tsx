@@ -2,15 +2,16 @@ import {
   complianceDomainCatalog,
   type ComplianceDomain,
 } from "@tali/contracts";
+import { Globe, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const dataBoundarySymbols: Record<ComplianceDomain, string> = {
-  GLOBAL: "🌐",
-  CN_MAINLAND: "🇨🇳",
-  EU_EEA: "🇪🇺",
-  US: "🇺🇸",
-  UK: "🇬🇧",
-  APAC_EX_CN: "🌏",
+const dataBoundaryCodes: Record<ComplianceDomain, string> = {
+  GLOBAL: "GLB",
+  CN_MAINLAND: "CN",
+  EU_EEA: "EU",
+  US: "US",
+  UK: "UK",
+  APAC_EX_CN: "APAC",
 };
 
 export function dataBoundaryLabel(domain: ComplianceDomain): string {
@@ -20,7 +21,7 @@ export function dataBoundaryLabel(domain: ComplianceDomain): string {
 }
 
 export function dataBoundaryOptionLabel(domain: ComplianceDomain): string {
-  return `${dataBoundarySymbols[domain]}  ${dataBoundaryLabel(domain)}`;
+  return `[${dataBoundaryCodes[domain]}] ${dataBoundaryLabel(domain)}`;
 }
 
 export function DataBoundaryLabel({
@@ -30,11 +31,10 @@ export function DataBoundaryLabel({
   className?: string;
   domain: ComplianceDomain;
 }) {
+  const Icon = domain === "GLOBAL" ? Globe : MapPin;
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
-      <span aria-hidden="true" className="text-sm leading-none">
-        {dataBoundarySymbols[domain]}
-      </span>
+    <span className={cn("inline-flex items-center gap-1.5", className)}>
+      <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       <span>{dataBoundaryLabel(domain)}</span>
     </span>
   );

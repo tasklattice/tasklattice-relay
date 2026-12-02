@@ -31,6 +31,7 @@ export function originRule(method: string, pathname: string): OriginRule {
   if (
     underPath(pathname, "/api/health")
     || underPath(pathname, "/api/metrics")
+    || underPath(pathname, "/api/internal")
     || underPath(pathname, "/api/v1/runtime-bridge")
   ) {
     return { cookieCsrf: false, opaqueOrigin: "allow" };

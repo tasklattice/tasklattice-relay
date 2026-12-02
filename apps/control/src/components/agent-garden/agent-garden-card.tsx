@@ -1,18 +1,27 @@
-import type {
-  AgentGardenEntry,
-} from "@tali/contracts";
+import type { AgentGardenEntry } from "@tali/contracts";
 import {
   ArrowRight,
   ExternalLink,
+  Globe,
   Play,
+  Server,
+  Terminal,
+  User,
+  Waypoints,
+  Workflow,
 } from "lucide-react";
+import { classifyAgentEntry } from "./agent-garden-facets";
 import { AgentGardenIcon } from "./agent-garden-icon";
 import {
   agentStatusLabel,
-  isPreviewAgent,
-  previewAgentLabel,
-  usageModeLabel,
+  canTryAgent,
+  isLiveAgent,
 } from "./agent-garden-presentation";
+import {
+  CATALOG_CARD_CLASS,
+  CATALOG_CARD_TITLE_CLASS,
+} from "@/components/shared/catalog-primitives";
+import { StatusDot } from "@/components/shared/status-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -33,123 +42,136 @@ export function AgentGardenCard({
   onTry: () => void;
 }) {
   const ready = agent.status === "READY";
-  const interactiveAction =
-    agent.usageCapabilities.interactive && ready;
-  const callableAction =
-    agent.usageCapabilities.acceptsDelegation && ready;
-  const preview = isPreviewAgent(agent);
-  const language = agent.configuration.language;
-  const cardTags = agent.tags
-    .filter((tag) => tag !== language && tag !== "Demo")
-    .slice(0, language ? 1 : 2);
+  const interactiveAction = agent.usageCapabilities.interactive && ready;
+  const callableAction = agent.usageCapabilities.acceptsDelegation && ready;
+  const live = isLiveAgent(agent);
+  const tryable = canTryAgent(agent);
+  const meta = classifyAgentEntry(agent);
+
+  const sourceLabel =
+    agent.source === "BUILT_IN"
+      ? "Built-in"
+      : agent.source === "PROJECT_DEVELOPED"
+        ? "Developed"
+        : "Registered";
+
+  const statusTone =
+    agent.status === "READY"
+      ? "success"
+      : agent.status === "UNAVAILABLE"
+        ? "danger"
+        : agent.status === "COMING_SOON"
+          ? "neutral"
+          : "warning";
+
+  const ModeIcon =
+    meta.modeKind === "hybrid"
+      ? Workflow
+      : meta.modeKind === "interactive"
+        ? User
+        : Server;
+
+  const ExposureIcon =
+    meta.exposureKind === "web-ui"
+      ? Globe
+      : meta.exposureKind === "terminal"
+        ? Terminal
+        : Waypoints;
 
   return (
     <article
       className={cn(
-        "group flex min-h-52 flex-col rounded-lg border bg-card p-4 shadow-xs transition-[border-color,background-color,box-shadow,transform] duration-200",
-        "hover:border-primary/25 hover:bg-accent/20",
+        CATALOG_CARD_CLASS,
         agent.status === "COMING_SOON" && "bg-muted/25",
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <AgentGardenIcon
-          type={agent.integrationType}
-          catalogIcon={agent.configuration.icon}
-        />
-        <div className="text-right">
-          <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            {agent.source === "BUILT_IN"
-              ? "Built-in"
-              : agent.source === "PROJECT_DEVELOPED"
-                ? "Developed"
-                : "Registered"}
-          </span>
-          {preview ? (
-            <span className="mt-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-link">
-              {previewAgentLabel(agent)}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <AgentGardenIcon
+            type={agent.integrationType}
+            catalogIcon={agent.configuration.icon}
+          />
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={onDetails}
+              title={agent.name}
+              className="block max-w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <h2 className={`${CATALOG_CARD_TITLE_CLASS} truncate`}>
+                {agent.name}
+              </h2>
+            </button>
+            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+              {sourceLabel}
+              {instanceCount ? (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-medium tabular-nums text-link">
+                    {instanceCount} running
+                  </span>
+                </>
+              ) : null}
             </span>
-          ) : null}
-          {instanceCount ? (
-            <span className="mt-1 block text-[10px] text-link">
-              {instanceCount} instantiated
-            </span>
-          ) : null}
+          </div>
+        </div>
+        <div className="shrink-0 pt-0.5">
+          <StatusDot label={agentStatusLabel(agent.status)} tone={statusTone} />
         </div>
       </div>
 
       <button
         type="button"
         onClick={onDetails}
-        className="mt-4 min-h-11 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="mt-2.5 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <strong className="block text-sm leading-6 group-hover:text-link">
-          {agent.name}
-        </strong>
-        <span className="mt-1 line-clamp-2 block text-xs leading-5 text-muted-foreground">
+        <span className="line-clamp-2 min-h-10 block text-xs leading-5 text-muted-foreground">
           {agent.description}
         </span>
       </button>
 
-      <div className="mt-3 flex flex-wrap gap-1.5">
+      <div className="mt-3 mb-3.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
         <Badge
           variant="secondary"
-          className="bg-primary/8 text-link"
+          className={cn(
+            "shrink-0 whitespace-nowrap",
+            meta.modeKind === "service"
+              ? "bg-success-surface text-success"
+              : "bg-primary-surface text-link",
+          )}
         >
-          {agent.platformLabel}
+          <ModeIcon aria-hidden="true" />
+          {meta.modeLabel}
         </Badge>
-        {agent.a2a ? (
-          <Badge variant="outline">
-            A2A {agent.a2a.protocolVersion}
-          </Badge>
-        ) : null}
-        {language ? (
-          <Badge variant="secondary" className="font-normal">
-            {language}
-          </Badge>
-        ) : null}
-        <Badge variant="outline">
-          {usageModeLabel(agent.usageMode)}
+        <Badge variant="outline" className="shrink-0 whitespace-nowrap font-normal">
+          <ExposureIcon aria-hidden="true" />
+          {meta.exposureLabel}
         </Badge>
-        {cardTags.map((tag) => (
-          <Badge
-            key={tag}
-            variant="secondary"
-            className="font-normal text-muted-foreground"
-          >
-            {tag}
-          </Badge>
-        ))}
-        {agent.status !== "READY" ? (
-          <Badge
-            variant={
-              agent.status === "UNAVAILABLE"
-                ? "destructive"
-                : "outline"
-            }
-          >
-            {agentStatusLabel(agent.status)}
+        {meta.domainLabel ? (
+          <Badge variant="secondary" className="min-w-0 truncate font-normal text-muted-foreground">
+            {meta.domainLabel}
           </Badge>
         ) : null}
       </div>
 
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+      <footer className="mt-auto flex flex-nowrap items-center justify-between gap-2 border-t border-border/60 pt-3">
         <Button
           type="button"
           variant="ghost"
-          className="h-11 px-2"
+          className="h-8 shrink-0 px-2 text-xs"
           onClick={onDetails}
         >
           Details
         </Button>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {preview ? (
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {tryable ? (
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               onClick={onTry}
             >
-              <Play /> Try demo
+              <Play /> {live ? "Try" : "Try demo"}
             </Button>
           ) : null}
           {interactiveAction &&
@@ -158,39 +180,39 @@ export function AgentGardenCard({
             <Button
               asChild
               variant="outline"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
             >
               <a
                 href={agent.endpoint}
                 target="_blank"
                 rel="noreferrer"
               >
-                Open Agent <ExternalLink />
+                Open <ExternalLink />
               </a>
             </Button>
           ) : null}
           {interactiveAction && agent.source === "BUILT_IN" ? (
             <Button
               type="button"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               onClick={onCreateInstance}
             >
-              Create Instance <ArrowRight />
+              Create <ArrowRight />
             </Button>
           ) : null}
           {agent.source === "PROJECT_DEVELOPED" ? (
             <Button
               type="button"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               onClick={onDetails}
             >
-              Open Agent <ArrowRight />
+              Open <ArrowRight />
             </Button>
           ) : null}
           {callableAction && agent.source !== "PROJECT_DEVELOPED" ? (
             <Button
               type="button"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               disabled={!canManage}
               title={
                 canManage
@@ -199,14 +221,14 @@ export function AgentGardenCard({
               }
               onClick={onCreateInstance}
             >
-              {instanceCount ? "View Instance" : "Create Instance"} <ArrowRight />
+              {instanceCount ? "Instance" : "Deploy"} <ArrowRight />
             </Button>
           ) : null}
           {!ready && agent.status === "COMING_SOON" ? (
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               disabled
             >
               Coming soon
@@ -216,14 +238,14 @@ export function AgentGardenCard({
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="h-8 px-2.5 text-xs"
               onClick={onDetails}
             >
               Review status
             </Button>
           ) : null}
         </div>
-      </div>
+      </footer>
     </article>
   );
 }

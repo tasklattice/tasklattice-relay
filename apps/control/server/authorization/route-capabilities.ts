@@ -221,8 +221,20 @@ export function projectRouteAdmissionPolicy(
     if (tail.length === 3 && tail[2] === "log-sessions" && method === "POST") {
       return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_LOG_VIEW", "AgentInstance")], instanceId);
     }
+    if (tail.length === 3 && tail[2] === "resources" && method === "GET") {
+      return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_VIEW", "AgentInstance")], instanceId);
+    }
     if (tail.length === 3 && tail[2] === "access-policies" && method === "PUT") {
       return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_ACCESS_POLICY_ASSIGN", "AgentInstance")], instanceId);
+    }
+    if (tail.length === 3 && tail[2] === "skills" && method === "PUT") {
+      return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_CREATE", "AgentInstance")], instanceId);
+    }
+    if (tail.length === 3 && tail[2] === "capabilities" && method === "PUT") {
+      return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_CREATE", "AgentInstance")], instanceId);
+    }
+    if (tail.length === 3 && tail[2] === "reload-skills" && method === "POST") {
+      return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_CREATE", "AgentInstance")], instanceId);
     }
     if (tail.length === 3 && tail[2] === "audit" && method === "GET") {
       return policy("INSTANCE", [
@@ -448,6 +460,54 @@ export function projectRouteAdmissionPolicy(
     if (method === "POST" && tail.length === 2 && (tail[1] === "upload" || tail[1] === "import")) {
       return policy("PROJECT", [requirement("CAP_SKILL_CREATE", "Skill")]);
     }
+  }
+
+  if (tail[0] === "profiles") {
+    if (tail.length === 1 && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_AGENT_SPECIALIZATION_VIEW", "AgentSpecialization")]);
+    }
+    if (tail.length === 1 && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_SPECIALIZATION_CREATE", "AgentSpecialization")]);
+    }
+    if (tail.length === 2 && method === "PUT") {
+      return policy("PROJECT", [requirement("CAP_AGENT_SPECIALIZATION_UPDATE", "AgentSpecialization")], tail[1]);
+    }
+    if (tail.length === 2 && method === "DELETE") {
+      return policy("PROJECT", [requirement("CAP_AGENT_SPECIALIZATION_DELETE", "AgentSpecialization")], tail[1]);
+    }
+    return undefined;
+  }
+
+  if (tail[0] === "mcp-registry") {
+    if (
+      tail.length === 3
+      && tail[1] === "v0.1"
+      && tail[2] === "servers"
+      && method === "GET"
+    ) {
+      return policy("PROJECT", [requirement("CAP_MCP_SERVER_VIEW", "McpServer")]);
+    }
+    if (
+      tail.length === 6
+      && tail[1] === "v0.1"
+      && tail[2] === "servers"
+      && tail[4] === "versions"
+      && method === "GET"
+    ) {
+      return policy("PROJECT", [requirement("CAP_MCP_SERVER_VIEW", "McpServer")], tail[3]);
+    }
+    if (
+      tail.length === 3
+      && tail[1] === "v0.1"
+      && tail[2] === "publish"
+      && method === "POST"
+    ) {
+      return policy("PROJECT", [requirement("CAP_MCP_SERVER_CREATE", "McpServer")]);
+    }
+    if (tail.length === 2 && tail[1] === "discover" && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_MCP_SERVER_DISCOVER", "McpServer")]);
+    }
+    return undefined;
   }
 
   if (tail[0] === "catalog") {

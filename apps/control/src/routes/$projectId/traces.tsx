@@ -166,7 +166,7 @@ function TracesPage() {
           )}
         </>
       ) : (
-        <section className="grid min-h-80 place-items-center border border-dashed px-6 text-center">
+        <section className="grid place-items-center rounded-lg border border-dashed px-6 py-12 text-center">
           <div>
             <FlaskConical className="mx-auto size-6 text-muted-foreground" />
             <h2 className="mt-3 font-sans text-base font-semibold">No Agent traces yet</h2>

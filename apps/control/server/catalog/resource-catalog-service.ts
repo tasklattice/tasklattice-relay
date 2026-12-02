@@ -13,9 +13,12 @@ import {
   type AgentSkillDiscoveryEntry,
   type AgentSkillsDiscoveryIndex,
   type CreateVectorFolderInput,
+  type AgentProfile,
+  type CreateAgentProfileInput,
   type CreateKnowledgeSourceDefinitionInput,
   type CreateMcpServerDefinitionInput,
   type CreateSkillDefinitionInput,
+  type UpdateAgentProfileInput,
   type ImportSkillsFromRegistryInput,
   type ResourceCatalog,
   type ResourceKind,
@@ -59,12 +62,29 @@ import {
 import { ProjectStore } from "../projects/project-store";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
 import { createSecretStore, type SecretStore } from "../secrets/secret-store";
-import { mcpServerTemplates } from "./mcp-server-templates";
+import {
+  builtInMcpRegistryServers,
+  resolveStdioCommandFromPackage,
+} from "./mcp-registry";
 import { KnowledgeVectorDatabase } from "./knowledge-vector-database";
 import {
   vectorStoreBridgeApiBase,
   vectorStoreBridgeApiKey,
 } from "./vector-store-bridge-auth";
+import {
+  BUILT_IN_CONTROL_PLANE_MCP_ALIAS,
+  BUILT_IN_CONTROL_PLANE_MCP_ID,
+  BUILT_IN_CONTROL_PLANE_MCP_NAME,
+  CONTROL_PLANE_MCP_AUTH_REF_PREFIX,
+  controlPlaneMcpAuthReference,
+  controlPlaneMcpEndpointUrl,
+} from "./control-plane-mcp-auth";
+import { discoverUpstreamMcpTools } from "../mcp/relay-mcp-client";
+import {
+  CONTROL_PLANE_MCP_READ_ONLY_TOOLS,
+  CONTROL_PLANE_MCP_TOOL_NAMES,
+  controlPlaneMcpToolDefinitions,
+} from "./control-plane-mcp-server";
 import {
   VectorDocumentService,
   type UploadedVectorDocument,
@@ -120,10 +140,51 @@ export class ResourceCatalogService {
     return {
       skills: [developmentResourceCatalog.skills.find(skill => skill.id === hindsightCodingSkillId)!, ...(await this.store.listSkillDefinitions()).filter(skill => skill.id !== hindsightCodingSkillId)],
       mcpServers: await this.store.listMcpServerDefinitions(),
-      mcpServerTemplates,
+      mcpRegistryServers: builtInMcpRegistryServers,
       vectorDatabases: await this.store.listKnowledgeSourceDefinitions(),
       specializations: await this.store.listAgentSpecializations(),
     };
+  }
+
+  async listProfiles(): Promise<AgentProfile[]> {
+    return this.store.listAgentSpecializations();
+  }
+
+  async createProfile(input: CreateAgentProfileInput): Promise<AgentProfile> {
+    const slugBase = input.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "profile";
+    const id = `${slugBase}-${randomUUID().slice(0, 8)}`;
+    return this.store.saveAgentSpecialization({
+      id,
+      ...input,
+      defaultMemoryId: input.defaultMemoryId ?? null,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  async updateProfile(
+    id: string,
+    input: UpdateAgentProfileInput,
+  ): Promise<AgentProfile | undefined> {
+    const existing = (await this.store.listAgentSpecializations()).find(
+      (profile) => profile.id === id,
+    );
+    if (!existing) return undefined;
+    return this.store.saveAgentSpecialization({
+      ...existing,
+      ...input,
+      id,
+      defaultMemoryId: input.defaultMemoryId ?? null,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  async deleteProfile(id: string): Promise<boolean> {
+    return this.store.deleteAgentSpecialization(id);
   }
 
   async createSkill(input: CreateSkillDefinitionInput): Promise<SkillDefinition> {
@@ -452,41 +513,21 @@ export class ResourceCatalogService {
       lastDiscoveredAt: null,
       lastDiscoveryError: null,
     });
-    try {
-      await this.requireAdapter("registerMcpServer")(await this.liteLLMInput(server));
-      await this.syncProjectObjectPermissions();
-      return await this.discoverMcpServer(server.id);
-    } catch (error) {
-      return this.store.saveMcpDiscovery(server.id, {
-        status: this.failureStatus(error),
-        attemptedAt: new Date().toISOString(),
-        error: safeError(error),
-      });
-    }
+    return this.discoverMcpServer(server.id);
   }
 
   async updateMcpServer(id: string, input: UpdateMcpServerDefinitionInput): Promise<McpServerDefinition> {
     this.assertSafeRegistration(input);
     const current = await this.store.getMcpServerDefinition(id);
     if (!current) throw new Error("MCP server was not found.");
-    const next = await this.store.saveMcpServerDefinition({
+    await this.store.saveMcpServerDefinition({
       ...current,
       ...input,
       id,
       status: "UNCHECKED",
       lastDiscoveryError: null,
     });
-    try {
-      await this.requireAdapter("updateMcpServer")(await this.liteLLMInput(next));
-      await this.syncProjectObjectPermissions();
-      return await this.discoverMcpServer(id);
-    } catch (error) {
-      return this.store.saveMcpDiscovery(id, {
-        status: this.failureStatus(error),
-        attemptedAt: new Date().toISOString(),
-        error: safeError(error),
-      });
-    }
+    return this.discoverMcpServer(id);
   }
 
   async discoverMcpServer(id: string): Promise<McpServerDefinition> {
@@ -494,7 +535,14 @@ export class ResourceCatalogService {
     if (!current) throw new Error("MCP server was not found.");
     const attemptedAt = new Date().toISOString();
     try {
-      const tools = await this.requireAdapter("discoverMcpTools")(current.litellmServerId);
+      const tools =
+        current.id === BUILT_IN_CONTROL_PLANE_MCP_ID
+          ? controlPlaneMcpToolDefinitions(attemptedAt)
+          : await discoverUpstreamMcpTools(
+              current,
+              this.secrets,
+              this.store.projectId,
+            );
       return this.store.saveMcpDiscovery(id, {
         status: "HEALTHY",
         attemptedAt,
@@ -511,24 +559,45 @@ export class ResourceCatalogService {
   }
 
   async reconcileMcpServer(id: string): Promise<McpServerDefinition> {
-    const current = await this.store.getMcpServerDefinition(id);
-    if (!current) throw new Error("MCP server was not found.");
-    const attemptedAt = new Date().toISOString();
-    try {
-      const input = await this.liteLLMInput(current);
-      await this.requireAdapter("updateMcpServer")(input).catch(async (error) => {
-        if (!isRemoteNotFound(error)) throw error;
-        await this.requireAdapter("registerMcpServer")(input);
-      });
-      await this.syncProjectObjectPermissions();
-      return this.discoverMcpServer(id);
-    } catch (error) {
-      return this.store.saveMcpDiscovery(id, {
-        status: this.failureStatus(error),
-        attemptedAt,
-        error: safeError(error),
-      });
-    }
+    return this.discoverMcpServer(id);
+  }
+
+  async ensureBuiltInControlPlaneMcpServer(): Promise<McpServerDefinition> {
+    const endpoint = await controlPlaneMcpEndpointUrl(
+      this.store.projectId,
+      this.store.database(),
+    );
+    const id = BUILT_IN_CONTROL_PLANE_MCP_ID;
+    const now = new Date().toISOString();
+    const existing = await this.store.getMcpServerDefinition(id);
+    const tools = controlPlaneMcpToolDefinitions(now);
+    const server = await this.store.saveMcpServerDefinition({
+      id,
+      litellmServerId: existing?.litellmServerId ?? liteLLMServerId(this.store.projectId, id),
+      name: BUILT_IN_CONTROL_PLANE_MCP_NAME,
+      alias: BUILT_IN_CONTROL_PLANE_MCP_ALIAS,
+      description:
+        "Built-in Control Plane MCP server exposing Project-scoped Agent, Durable Memory, Access Policy, Model Routing, and Catalog management tools.",
+      category: "Platform Control",
+      transport: "http",
+      endpoint,
+      args: [],
+      environment: [],
+      authType: "bearer_token",
+      authReference: controlPlaneMcpAuthReference(this.store.projectId),
+      accessGroups: [],
+      allowedTools: [...CONTROL_PLANE_MCP_TOOL_NAMES],
+      readOnlyTools: [...CONTROL_PLANE_MCP_READ_ONLY_TOOLS],
+      extraHeaders: [],
+      staticHeaders: [],
+      internalNetworkOnly: true,
+      status: "HEALTHY",
+      tools,
+      lastDiscoveryAttemptAt: now,
+      lastDiscoveredAt: now,
+      lastDiscoveryError: null,
+    });
+    return server;
   }
 
   async createKnowledgeSource(input: CreateKnowledgeSourceDefinitionInput): Promise<KnowledgeSourceDefinition> {
@@ -607,13 +676,7 @@ export class ResourceCatalogService {
     if (kind === "mcp-servers") {
       const server = await this.store.getMcpServerDefinition(id);
       if (!server) return false;
-      await this.requireAdapter("deleteMcpServer")(server.litellmServerId)
-        .catch((error) => {
-          if (!isRemoteNotFound(error)) throw error;
-        });
-      const deleted = await this.store.deleteMcpServerDefinition(id);
-      await this.syncProjectObjectPermissions();
-      return deleted;
+      return this.store.deleteMcpServerDefinition(id);
     }
     const source = await this.store.getKnowledgeSourceDefinition(id);
     if (!source) return false;
@@ -791,14 +854,11 @@ export class ResourceCatalogService {
 
   private async syncProjectObjectPermissions(): Promise<void> {
     const teamId = await this.quotas.ensureProjectTeam();
-    const [mcpServers, vectorStores] = await Promise.all([
-      this.store.listMcpServerDefinitions()
-        .then((servers) => servers.map((server) => server.litellmServerId)),
-      this.store.listKnowledgeSourceDefinitions()
-        .then((sources) => sources.map((source) => source.vectorStoreId)),
-    ]);
+    const vectorStores = await this.store
+      .listKnowledgeSourceDefinitions()
+      .then((sources) => sources.map((source) => source.vectorStoreId));
     await this.requireAdapter("updateProjectObjectPermissions")(teamId, {
-      mcpServers,
+      mcpServers: [],
       vectorStores,
     });
   }
@@ -855,8 +915,15 @@ export class ResourceCatalogService {
   }
 
   private async liteLLMInput(server: McpServerDefinition): Promise<LiteLLMMcpServerInput> {
+    const isBuiltInControlPlane =
+      server.id === BUILT_IN_CONTROL_PLANE_MCP_ID
+      && Boolean(server.authReference?.startsWith(CONTROL_PLANE_MCP_AUTH_REF_PREFIX));
     const [credential, staticHeaders, environment] = await Promise.all([
-      server.authReference ? this.secrets.get(server.authReference) : Promise.resolve(undefined),
+      isBuiltInControlPlane
+        ? Promise.resolve(controlPlaneMcpBearerToken(this.store.projectId))
+        : server.authReference
+          ? this.secrets.get(server.authReference)
+          : Promise.resolve(undefined),
       this.resolveReferences(server.staticHeaders.map((entry) => [entry.name, entry.valueReference])),
       this.resolveReferences(server.environment.map((entry) => [entry.name, entry.valueReference])),
     ]);
@@ -945,13 +1012,23 @@ export class ResourceCatalogService {
   }
 
   private assertSafeRegistration(input: CreateMcpServerDefinitionInput): void {
+    if (input.authReference?.startsWith(CONTROL_PLANE_MCP_AUTH_REF_PREFIX) || input.authReference?.startsWith("internal://")) {
+      throw new Error("Internal Control Plane secret references cannot be used for custom MCP servers.");
+    }
     if (input.transport !== "stdio") return;
-    const template = mcpServerTemplates.find((candidate) => candidate.id === input.templateId);
-    const usesReviewedCommand = template?.transport === "stdio"
-      && template.command === input.command
-      && JSON.stringify(template.args) === JSON.stringify(input.args);
+    const matched = builtInMcpRegistryServers.find(
+      ({ server }) => server.name === input.templateId,
+    );
+    const reviewedStdio = matched?.server.packages
+      ?.map(resolveStdioCommandFromPackage)
+      .find(Boolean);
+    const usesReviewedCommand = Boolean(
+      reviewedStdio
+      && reviewedStdio.command === input.command
+      && JSON.stringify(reviewedStdio.args) === JSON.stringify(input.args),
+    );
     if (!usesReviewedCommand) {
-      throw new Error("Custom stdio commands are not allowed. Select a reviewed built-in MCP Server template.");
+      throw new Error("Custom stdio commands are not allowed. Select a reviewed MCP Registry package.");
     }
   }
 

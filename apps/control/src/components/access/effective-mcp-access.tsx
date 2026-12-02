@@ -4,6 +4,8 @@ import type {
   McpServerDefinition,
 } from "@tali/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -58,7 +60,14 @@ export function effectiveTools(
   );
 }
 
-export function EffectiveMcpAccess({ agent }: { agent: Agent }) {
+export function EffectiveMcpAccess({
+  agent,
+  defaultExpanded = false,
+}: {
+  agent: Agent;
+  defaultExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const scope = useProjectQueryScope();
   const policies = useQuery({
     queryKey: scope.key("access-policies"),
@@ -82,94 +91,116 @@ export function EffectiveMcpAccess({ agent }: { agent: Agent }) {
   const activePolicyCount = bound.filter(
     (policy) => policy.status === "ACTIVE",
   ).length;
+  const allowedCount = tools.filter((tool) => tool.decision === "ALLOW").length;
 
   return (
     <section
       aria-label="Effective MCP access"
-      className="space-y-3 border-t pt-4"
+      className="space-y-3 border-t pt-3"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h4 className="text-xs font-medium">Effective tool access</h4>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-4 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <span className="flex items-center gap-1.5 text-xs font-medium">
+          {expanded ? (
+            <ChevronDown className="size-3.5 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="size-3.5 text-muted-foreground" />
+          )}
+          Effective tool access
+        </span>
         {!policies.isLoading &&
         !catalog.isLoading &&
         !policies.isError &&
         !catalog.isError ? (
-          <p className="text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {activePolicyCount} active{" "}
-            {activePolicyCount === 1 ? "policy" : "policies"} ·{" "}
-            {tools.filter((tool) => tool.decision === "ALLOW").length} allowed
-            tools
-          </p>
+            {activePolicyCount === 1 ? "policy" : "policies"} · {allowedCount}{" "}
+            allowed tools
+          </span>
         ) : null}
-      </div>
-      {policies.isError || catalog.isError ? (
-        <div
-          className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
-          role="alert"
-        >
-          <p>{policies.error?.message ?? catalog.error?.message}</p>
-          <Button
-            className="mt-3"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              void Promise.all([policies.refetch(), catalog.refetch()])
-            }
+      </button>
+      {expanded ? (
+        policies.isError || catalog.isError ? (
+          <div
+            className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
+            role="alert"
           >
-            Try again
-          </Button>
-        </div>
-      ) : policies.isLoading || catalog.isLoading ? (
-        <p className="text-xs text-muted-foreground">
-          Calculating effective access…
-        </p>
-      ) : !tools.length ? (
-        selectedServers.length ? (
+            <p>{policies.error?.message ?? catalog.error?.message}</p>
+            <Button
+              className="mt-3"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void Promise.all([policies.refetch(), catalog.refetch()])
+              }
+            >
+              Try again
+            </Button>
+          </div>
+        ) : policies.isLoading || catalog.isLoading ? (
           <p className="text-xs text-muted-foreground">
-            No tools discovered from the attached MCP Servers.
+            Calculating effective access…
           </p>
-        ) : null
-      ) : (
-        <div className="overflow-x-auto border">
-          <table
-            aria-label="Effective MCP tool permissions"
-            className="w-full min-w-[680px] text-left text-sm"
-          >
-            <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">MCP server</th>
-                <th className="px-4 py-3 font-medium">Tool</th>
-                <th className="px-4 py-3 font-medium">Decision</th>
-                <th className="px-4 py-3 font-medium">Policy source</th>
-                <th className="px-4 py-3 font-medium">Enforced by</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {tools.map((tool) => (
-                <tr key={`${tool.server.id}:${tool.toolName}`}>
-                  <td className="px-4 py-4 font-medium">{tool.server.name}</td>
-                  <td className="px-4 py-4 font-mono text-xs">
-                    {tool.toolName}
-                  </td>
-                  <td className="px-4 py-4">
-                    <Badge
-                      variant={
-                        tool.decision === "ALLOW" ? "secondary" : "outline"
-                      }
-                    >
-                      {tool.decision}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-4 text-xs text-muted-foreground">
-                    {tool.policies.join(", ") || "No active policy"}
-                  </td>
-                  <td className="px-4 py-4 text-xs">LiteLLM key permission</td>
+        ) : !tools.length ? (
+          selectedServers.length ? (
+            <p className="text-xs text-muted-foreground">
+              No tools discovered from the attached MCP Servers.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              No MCP Servers attached.
+            </p>
+          )
+        ) : (
+          <div className="overflow-x-auto rounded-md border">
+            <table
+              aria-label="Effective MCP tool permissions"
+              className="w-full min-w-[680px] text-left text-sm"
+            >
+              <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">MCP server</th>
+                  <th className="px-4 py-3 font-medium">Tool</th>
+                  <th className="px-4 py-3 font-medium">Decision</th>
+                  <th className="px-4 py-3 font-medium">Policy source</th>
+                  <th className="px-4 py-3 font-medium">Enforced by</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody className="divide-y">
+                {tools.map((tool) => (
+                  <tr key={`${tool.server.id}:${tool.toolName}`}>
+                    <td className="px-4 py-3.5 font-medium">
+                      {tool.server.name}
+                    </td>
+                    <td className="px-4 py-3.5 font-mono text-xs">
+                      {tool.toolName}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <Badge
+                        variant={
+                          tool.decision === "ALLOW" ? "secondary" : "outline"
+                        }
+                      >
+                        {tool.decision}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-muted-foreground">
+                      {tool.policies.join(", ") || "No active policy"}
+                    </td>
+                    <td className="px-4 py-3.5 text-xs">
+                      Relay MCP Gateway
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : null}
     </section>
   );
 }

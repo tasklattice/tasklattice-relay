@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { EntitySheet } from "@/components/shared/entity-sheet";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export function InstanceInstructionsDialog({ managedBy, onOpenChange, open, prompt }: {
   managedBy: string;
@@ -22,22 +22,37 @@ export function InstanceInstructionsDialog({ managedBy, onOpenChange, open, prom
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setCopyState("idle"); }}>
-      <DialogContent className="w-[min(calc(100%-2rem),42rem)]">
-        <DialogHeader>
-          <DialogTitle>{managedBy} instructions</DialogTitle>
-          <DialogDescription>Read-only system instructions captured when this Instance was created.</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 overflow-y-auto p-6">
-          {prompt ? <pre className="whitespace-pre-wrap break-words border bg-muted/30 p-4 font-mono text-xs leading-6">{prompt}</pre> : <p className="text-sm text-muted-foreground">Instruction content is not available from the current API.</p>}
-        </div>
-        <DialogFooter className="sm:justify-between">
-          <DialogClose asChild><Button type="button" variant="outline">Close</Button></DialogClose>
-          <Button type="button" variant="secondary" disabled={!prompt} onClick={() => void copy()}>
-            {copyState === "copied" ? <Check /> : <Copy />}{copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "Copy instructions"}
+    <EntitySheet
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) setCopyState("idle");
+      }}
+      width="lg"
+      eyebrow="System Prompt"
+      title={`${managedBy} prompt`}
+      description="Read-only system prompt captured when this Agent was created."
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Close
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <Button type="button" variant="secondary" disabled={!prompt} onClick={() => void copy()}>
+            {copyState === "copied" ? <Check className="size-4" /> : <Copy className="size-4" />}
+            {copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "Copy prompt"}
+          </Button>
+        </>
+      }
+    >
+      {prompt ? (
+        <pre className="whitespace-pre-wrap break-words rounded-lg border bg-muted/25 p-4 font-mono text-xs leading-6 text-foreground/90">
+          {prompt}
+        </pre>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No system prompt is attached to this Agent.
+        </p>
+      )}
+    </EntitySheet>
   );
 }

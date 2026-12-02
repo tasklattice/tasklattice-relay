@@ -11,20 +11,25 @@ import {
 } from "@tali/contracts";
 import { useTranslation } from "react-i18next";
 import {
-  BookOpenText,
-  Boxes,
+  BrainCircuit,
   ChevronDown,
   CircleHelp,
+  Cpu,
+  Database,
   Info,
-  Network,
+  Layers,
   Pencil,
+  Plug,
   Plus,
-  ServerCog,
+  RefreshCw,
+  Sparkles,
   X,
 } from "lucide-react";
 import { nativeMemorySelection, supportsNativeMemoryPlatform, supportsDurableMemoryPlatform } from "./durable-memory-selection";
 import { AgentSelect } from "@/components/agents/agent-select";
+import type { HarnessCompatibility } from "@/components/agents/persona-harness-compatibility";
 import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-model-setup-notice";
+import { agentPlatformPresentations } from "@/lib/agent-platforms";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,7 +72,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { cn } from "@/lib/utils";
 import { SpecializationIcon } from "./specialization-selector";
-import type { Specialization, SpecializationId } from "./specializations";
+import { BLANK_PERSONA, BLANK_PERSONA_ID, type Specialization, type SpecializationId } from "./specializations";
 import { SystemPromptViewer } from "./system-prompt-viewer";
 
 const SERVING_MODE_META: Record<
@@ -81,6 +86,7 @@ const SERVING_MODE_META: Record<
 
 export function AgentFoundationStep({
   agentPlatform,
+  compatibilityByPlatform,
   durableMemories,
   durableMemoriesLoading,
   durableMemoryAvailable,
@@ -92,11 +98,12 @@ export function AgentFoundationStep({
   name,
   onAgentPlatformChange,
   onDurableMemoryIdChange,
-  onNameChange,
+  onRegenerateName,
   onServingModeChange,
   servingMode,
 }: {
   agentPlatform: AgentPlatformId;
+  compatibilityByPlatform?: Partial<Record<AgentPlatformId, HarnessCompatibility>>;
   durableMemories: readonly MemoryResourceView[];
   durableMemoriesLoading: boolean;
   durableMemoryAvailable: boolean;
@@ -108,7 +115,7 @@ export function AgentFoundationStep({
   name: string;
   onAgentPlatformChange: (value: AgentPlatformId) => void;
   onDurableMemoryIdChange: (memoryId: string) => void;
-  onNameChange: (value: string) => void;
+  onRegenerateName: () => void;
   onServingModeChange: (value: HarnessServingMode) => void;
   servingMode: HarnessServingMode;
 }) {
@@ -125,40 +132,37 @@ export function AgentFoundationStep({
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-2">
-          <Label htmlFor="agent-name" required>Supervisor name</Label>
-          <div className="relative">
-            <Input
-              id="agent-name"
-              required
-              maxLength={64}
-              value={name}
-              onChange={(event) => onNameChange(event.target.value)}
-              placeholder="e.g. mobile-security-research"
-              className="h-12 pr-16"
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              {name.length}/64
-            </span>
-          </div>
-          {name.length > 0 && name.trim().length < 3 ? (
-            <p role="alert" className="text-xs text-destructive">
-              Use at least 3 characters.
-            </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Required · 3–64 characters
-            </p>
-          )}
-        </div>
-
-        <div className="space-y-2 border-t pt-5">
-          <Label htmlFor="instance-agent" required>Harness</Label>
+          <Label htmlFor="instance-agent" required className="inline-flex items-center gap-1.5">
+            <Cpu className="size-3.5 text-sky-600 dark:text-sky-400" />
+            Harness
+          </Label>
           <AgentSelect
             id="instance-agent"
             required
             value={agentPlatform}
             onValueChange={onAgentPlatformChange}
+            {...(compatibilityByPlatform ? { compatibilityByPlatform } : {})}
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/25 px-3.5 py-2.5">
+          <div className="min-w-0">
+            <span className="block text-[11px] text-muted-foreground">Auto-generated Agent ID</span>
+            <code className="block truncate font-mono text-xs font-medium text-foreground">
+              {name}
+            </code>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            aria-label="Regenerate Agent name"
+            title="Regenerate name"
+            onClick={onRegenerateName}
+          >
+            <RefreshCw className="size-3.5" />
+          </Button>
         </div>
 
         {supportedModes.length > 1 ? (
@@ -180,7 +184,7 @@ export function AgentFoundationStep({
                     aria-checked={selected}
                     onClick={() => onServingModeChange(mode)}
                     className={cn(
-                      "flex flex-col items-start gap-0.5 border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      "flex flex-col items-start gap-0.5 rounded-md border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                       selected
                         ? "border-primary bg-primary/[0.06] text-foreground"
                         : "border-border bg-background text-muted-foreground hover:bg-muted/40 hover:text-foreground",
@@ -246,6 +250,8 @@ function mcpStatusTone(
 
 export function ToolboxStep({
   nativeToolsOnly = false,
+  supportsKnowledgeSources = true,
+  compatibilityByPlatform,
   canManageProject,
   customSystemPrompt,
   embeddingModelReady,
@@ -268,6 +274,8 @@ export function ToolboxStep({
   systemPrompt,
 }: {
   nativeToolsOnly?: boolean;
+  supportsKnowledgeSources?: boolean;
+  compatibilityByPlatform?: Partial<Record<AgentPlatformId, HarnessCompatibility>>;
   canManageProject: boolean;
   customSystemPrompt: string;
   embeddingModelReady: boolean;
@@ -332,24 +340,39 @@ export function ToolboxStep({
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="toolbox-preset" required>Toolbox preset</Label>
+            <Label htmlFor="toolbox-preset" className="inline-flex items-center gap-1.5">
+              <Layers className="size-3.5 text-indigo-600 dark:text-indigo-400" />
+              Persona
+            </Label>
             <Select
-              required
               value={specialization.id}
               onValueChange={(id) => onSpecializationChange(id as SpecializationId)}
             >
               <SelectTrigger
                 id="toolbox-preset"
-                className="h-auto min-h-14 w-full"
+                className="h-auto min-h-11 w-full py-2"
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={BLANK_PERSONA_ID} className="py-3">
+                  <span className="flex items-center gap-2">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed text-xs text-muted-foreground">
+                      —
+                    </span>
+                    <span>{BLANK_PERSONA.name}</span>
+                  </span>
+                </SelectItem>
                 {specializations.map((item) => (
                   <SelectItem key={item.id} value={item.id} className="py-3">
                     <span className="flex items-center gap-2">
                       <SpecializationIcon specialization={item} />
                       <span>{item.name}</span>
+                      {item.roleLabel ? (
+                        <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal">
+                          {item.roleLabel}
+                        </Badge>
+                      ) : null}
                     </span>
                   </SelectItem>
                 ))}
@@ -358,54 +381,71 @@ export function ToolboxStep({
             <p className="text-xs leading-5 text-muted-foreground">
               {specialization.description}
             </p>
-            <p className="text-xs font-medium text-link">
-              {nativeToolsOnly ? "Native tools: read, write, edit and bash" : `${selectedSkillIds.length} Skills · ${selectedMcpServerIds.length} MCP Servers · ${selectedKnowledgeSourceIds.length} Vector Databases`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <p className="text-xs font-medium text-link">
+                {nativeToolsOnly
+                  ? "Native tools: read, write, edit and bash"
+                  : supportsKnowledgeSources
+                    ? `${selectedSkillIds.length} Skills · ${selectedMcpServerIds.length} MCP Servers · ${selectedKnowledgeSourceIds.length} Vector Databases`
+                    : `${selectedSkillIds.length} Skills · ${selectedMcpServerIds.length} MCP Servers`}
+              </p>
+              {compatibilityByPlatform ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">Compatible Harnesses:</span>
+                  {agentPlatformPresentations.map((platform) => {
+                    const compatible = compatibilityByPlatform[platform.id]?.compatible ?? true;
+                    return (
+                      <Badge
+                        key={platform.id}
+                        variant={compatible ? "secondary" : "outline"}
+                        className={cn(
+                          "h-5 px-1.5 text-[10px] font-normal",
+                          !compatible && "text-muted-foreground/55 line-through",
+                        )}
+                      >
+                        {platform.name}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
           </div>
 
-          {specialization.id === "custom" ? (
-            <div className="space-y-2 border-t pt-5">
-              <Label htmlFor="custom-system-prompt" required>Instructions</Label>
-              <Textarea
-                id="custom-system-prompt"
-                rows={5}
-                maxLength={8000}
-                required
-                value={customSystemPrompt}
-                onChange={(event) => onCustomSystemPromptChange(event.target.value)}
-                placeholder="Define how this Agent should behave, what evidence it should use, and when it should escalate."
-              />
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span
-                  className={
-                    customSystemPrompt.trim().length < 10
-                      ? "text-destructive"
-                      : "text-muted-foreground"
-                  }
-                >
-                  Instructions require at least 10 characters.
-                </span>
-                <span className="text-muted-foreground">
-                  {customSystemPrompt.length}/8000
-                </span>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="text-xs font-medium text-foreground">System Prompt</span>
+              {specialization.id === BLANK_PERSONA_ID ? (
+                <Badge variant={customSystemPrompt.trim() ? "secondary" : "outline"} className="h-5 px-1.5 text-[10px] font-normal">
+                  {customSystemPrompt.trim() ? "Overridden" : "Blank"}
+                </Badge>
+              ) : systemPrompt !== specialization.systemPrompt ? (
+                <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-normal">
+                  Overridden
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
+                  Inherited from {specialization.name}
+                </Badge>
+              )}
+              {specialization.id === "custom" && customSystemPrompt.trim().length < 10 ? (
+                <span className="text-xs text-destructive">Required</span>
+              ) : null}
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
-                <Info className="mt-0.5 size-4 shrink-0" />
-                This preset supplies starting instructions and recommended tools. You can customize both for this Supervisor.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPromptOpen(true)}
-              >
-                <Pencil /> Edit instructions
-              </Button>
-            </div>
-          )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPromptOpen(true)}
+            >
+              <Pencil />
+              {(specialization.id === BLANK_PERSONA_ID
+                ? Boolean(customSystemPrompt.trim())
+                : systemPrompt !== specialization.systemPrompt)
+                ? "Edit Override"
+                : "Override"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -419,42 +459,44 @@ export function ToolboxStep({
           </CardHeader>
         </Card>
       ) : <Card>
-        <CardHeader className="border-b">
+        <CardHeader className="border-b pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <CardTitle>Tools and knowledge</CardTitle>
+              <CardTitle>Capabilities</CardTitle>
               <p className="text-xs text-muted-foreground">
-                {specialization.id === "general-purpose" || specialization.id === "custom"
-                  ? "Add the capabilities required for this work."
+                {specialization.id === BLANK_PERSONA_ID || specialization.id === "custom"
+                  ? "Add Skills, MCP Servers, or Vector Databases as needed."
                   : `${specialization.name} supplies recommended starting capabilities. You can adjust any item.`}
               </p>
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="outline" size="sm">
-                  <Plus /> Edit toolbox <ChevronDown />
+                  <Plus /> Edit capabilities <ChevronDown />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>
-                  <Boxes /> Skills
+                  <Sparkles className="text-violet-600 dark:text-violet-400" /> Skills
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setMcpOpen(true)}>
-                  <ServerCog /> MCP Servers
+                  <Plug className="text-amber-600 dark:text-amber-400" /> MCP Servers
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!embeddingModelReady}
-                  onSelect={() => setKnowledgeOpen(true)}
-                >
-                  <BookOpenText /> Vector Databases
-                </DropdownMenuItem>
+                {supportsKnowledgeSources ? (
+                  <DropdownMenuItem
+                    disabled={!embeddingModelReady}
+                    onSelect={() => setKnowledgeOpen(true)}
+                  >
+                    <Database className="text-sky-600 dark:text-sky-400" /> Vector Databases
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <CapabilityRow
-            icon={<Boxes className="size-4" />}
+            icon={<Sparkles className="size-4 text-violet-600 dark:text-violet-400" />}
             title="Skills"
             description="Reusable capability packages available to this Agent."
             open={skillsOpen}
@@ -464,7 +506,7 @@ export function ToolboxStep({
             onChange={onSkillIdsChange}
           />
           <CapabilityRow
-            icon={<ServerCog className="size-4" />}
+            icon={<Plug className="size-4 text-amber-600 dark:text-amber-400" />}
             title="MCP Servers"
             description="Connected tools and external systems available to this Agent."
             open={mcpOpen}
@@ -476,10 +518,10 @@ export function ToolboxStep({
               incompleteMcpServers.length ? (
                 <p
                   role="alert"
-                  className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-xs text-amber-900 dark:text-amber-100"
+                  className="flex flex-wrap items-center gap-2 border-l-2 border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning"
                 >
                   <Info className="size-4" />
-                  {incompleteMcpServers.map((item) => item.name).join(", ")} requires connection or access before this Supervisor is ready.
+                  {incompleteMcpServers.map((item) => item.name).join(", ")} requires connection or access before this Agent is ready.
                   <Button
                     asChild
                     variant="link"
@@ -494,46 +536,57 @@ export function ToolboxStep({
               ) : undefined
             }
           />
-          <CapabilityRow
-            icon={<Network className="size-4" />}
-            title="Vector Databases"
-            description="Approved sources the Agent can search for grounded answers."
-            open={knowledgeOpen}
-            onOpenChange={setKnowledgeOpen}
-            options={knowledgeOptions}
-            selectedIds={selectedKnowledgeSourceIds}
-            onChange={onKnowledgeSourceIdsChange}
-            footer={
-              embeddingModelsPending ? (
-                <p className="text-xs text-muted-foreground">
-                  Checking Project embedding model availability…
-                </p>
-              ) : embeddingModelsError ? (
-                <p role="alert" className="text-xs text-destructive">
-                  Embedding model availability could not be checked: {embeddingModelsError.message}
-                </p>
-              ) : !embeddingModelReady ? (
-                <EmbeddingModelSetupNotice
-                  canManageProject={canManageProject}
-                  className="mt-2"
-                  projectId={projectId}
-                />
-              ) : undefined
-            }
-          />
+          {supportsKnowledgeSources ? (
+            <CapabilityRow
+              icon={<Database className="size-4 text-sky-600 dark:text-sky-400" />}
+              title="Vector Databases"
+              description="Approved sources the Agent can search for grounded answers."
+              open={knowledgeOpen}
+              onOpenChange={setKnowledgeOpen}
+              options={knowledgeOptions}
+              selectedIds={selectedKnowledgeSourceIds}
+              onChange={onKnowledgeSourceIdsChange}
+              footer={
+                embeddingModelsPending ? (
+                  <p className="text-xs text-muted-foreground">
+                    Checking Project embedding model availability…
+                  </p>
+                ) : embeddingModelsError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    Embedding model availability could not be checked: {embeddingModelsError.message}
+                  </p>
+                ) : !embeddingModelReady ? (
+                  <EmbeddingModelSetupNotice
+                    canManageProject={canManageProject}
+                    className="mt-2"
+                    projectId={projectId}
+                  />
+                ) : undefined
+              }
+            />
+          ) : null}
         </CardContent>
       </Card>}
 
-      {specialization.id !== "custom" ? (
-        <SystemPromptViewer
-          defaultPrompt={specialization.systemPrompt}
-          open={promptOpen}
-          onApply={onSystemPromptChange}
-          onOpenChange={setPromptOpen}
-          presetName={specialization.name}
-          prompt={systemPrompt}
-        />
-      ) : null}
+      <SystemPromptViewer
+        allowEmpty={specialization.id === BLANK_PERSONA_ID}
+        defaultPrompt={specialization.systemPrompt}
+        open={promptOpen}
+        onApply={(nextPrompt) => {
+          if (specialization.id === BLANK_PERSONA_ID || specialization.id === "custom") {
+            onCustomSystemPromptChange(nextPrompt);
+          } else {
+            onSystemPromptChange(nextPrompt);
+          }
+        }}
+        onOpenChange={setPromptOpen}
+        presetName={specialization.name}
+        prompt={
+          specialization.id === BLANK_PERSONA_ID || specialization.id === "custom"
+            ? customSystemPrompt
+            : systemPrompt
+        }
+      />
     </div>
   );
 }
@@ -571,13 +624,14 @@ function MemoryCapabilityRow({
 
   return (
     <section aria-labelledby="agent-memory-title" className="rounded-md border p-4">
-      <div className="flex min-h-11 items-center justify-between gap-3">
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5">
+          <BrainCircuit className="size-3.5 text-violet-600 dark:text-violet-400" />
           <h3 id="agent-memory-title" className="text-sm font-semibold">Memory</h3>
           <Popover>
             <PopoverTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="min-h-11 px-2 text-muted-foreground">
-                <CircleHelp className="size-4" /> Tips
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground">
+                <CircleHelp className="size-3.5" /> Tips
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-[min(90vw,22rem)] p-4">

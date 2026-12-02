@@ -16,16 +16,31 @@ import {
 } from "@tali/contracts";
 import {
   Bot,
-  ChevronDown,
   Plus,
   Search,
 } from "lucide-react";
 import { AgentDetailSheet } from "@/components/agent-garden/agent-detail-sheet";
 import { AgentGardenCard } from "@/components/agent-garden/agent-garden-card";
-import { agentGardenFacetGroups } from "@/components/agent-garden/agent-garden-facets";
+import {
+  AGENT_DOMAIN_FACETS,
+  AGENT_EXPOSURE_FACETS,
+  AGENT_MODE_FACETS,
+  classifyAgentEntry,
+  type AgentDomainFacet,
+  type AgentExposureFacet,
+  type AgentModeFacet,
+} from "@/components/agent-garden/agent-garden-facets";
+import { isLiveAgent } from "@/components/agent-garden/agent-garden-presentation";
 import { RegisterAgentSheet } from "@/components/agent-garden/register-agent-sheet";
 import { TryDemoAgentSheet } from "@/components/agent-garden/try-demo-agent-sheet";
 import { PageHeader } from "@/components/layout/page-header";
+import {
+  CATALOG_CARD_GRID,
+  CATALOG_SHELL_GRID,
+  CatalogFilterChip,
+  CatalogFilterGroup,
+  CatalogFilterSidebar,
+} from "@/components/shared/catalog-primitives";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { Button } from "@/components/ui/button";
@@ -50,20 +65,19 @@ export const Route = createFileRoute("/$projectId/agent-garden/")({
 
 type SortMode = "recommended" | "name" | "recent";
 
-interface AgentCatalogSection {
-  id: string;
-  title: string;
-  description: string;
-  agents: AgentGardenEntry[];
+function toggleItem<T extends string>(items: T[], value: T): T[] {
+  return items.includes(value)
+    ? items.filter((candidate) => candidate !== value)
+    : [...items, value];
 }
 
-function toggleCapability(
-  capabilities: string[],
-  capability: string,
-): string[] {
-  return capabilities.includes(capability)
-    ? capabilities.filter((candidate) => candidate !== capability)
-    : [...capabilities, capability];
+function recommendedRank(agent: AgentGardenEntry): number {
+  if (agent.source === "BUILT_IN" && agent.usageCapabilities.interactive) return 0;
+  if (agent.source === "BUILT_IN" && isLiveAgent(agent)) return 1;
+  if (agent.source === "PROJECT_REGISTERED" || agent.source === "PROJECT_DEVELOPED") {
+    return 2;
+  }
+  return 3;
 }
 
 function AgentGarden() {
@@ -78,64 +92,77 @@ function AgentGarden() {
   });
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortMode>("recommended");
-  const [capabilities, setCapabilities] = useState<string[]>([]);
-  const [mobileCapabilitiesOpen, setMobileCapabilitiesOpen] =
-    useState(false);
+  const [modes, setModes] = useState<AgentModeFacet[]>([]);
+  const [exposures, setExposures] = useState<AgentExposureFacet[]>([]);
+  const [domains, setDomains] = useState<AgentDomainFacet[]>([]);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [detailId, setDetailId] = useState("");
   const [tryId, setTryId] = useState("");
   const [removingId, setRemovingId] = useState("");
   const [notice, setNotice] = useState("");
   const allAgents = garden.data?.agents ?? [];
-  const selectedAgent = allAgents.find(
-    (agent) => agent.id === detailId,
-  );
+  const selectedAgent = allAgents.find((agent) => agent.id === detailId);
   const tryAgent = allAgents.find((agent) => agent.id === tryId);
-  const removingAgent = allAgents.find(
-    (agent) => agent.id === removingId,
+  const removingAgent = allAgents.find((agent) => agent.id === removingId);
+
+  const classified = useMemo(
+    () => allAgents.map((agent) => ({ agent, meta: classifyAgentEntry(agent) })),
+    [allAgents],
   );
 
-  const availableFacetGroups = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const agent of allAgents) {
-      for (const tag of agent.tags) {
-        counts.set(tag, (counts.get(tag) ?? 0) + 1);
-      }
+  const facetCounts = useMemo(() => {
+    const modeCounts: Record<AgentModeFacet, number> = { interactive: 0, service: 0 };
+    const exposureCounts: Record<AgentExposureFacet, number> = { "web-ui": 0, terminal: 0, a2a: 0 };
+    const domainCounts: Record<AgentDomainFacet, number> = {
+      coding: 0,
+      security: 0,
+      git: 0,
+      finance: 0,
+      data: 0,
+      research: 0,
+      project: 0,
+    };
+    for (const { meta } of classified) {
+      for (const m of meta.modes) modeCounts[m] += 1;
+      for (const e of meta.exposures) exposureCounts[e] += 1;
+      domainCounts[meta.domain] += 1;
     }
-    return agentGardenFacetGroups
-      .map((group) => ({
-        ...group,
-        options: group.tags
-          .map((tag) => ({ tag, count: counts.get(tag) ?? 0 }))
-          .filter((option) => option.count > 0),
-      }))
-      .filter((group) => group.options.length);
-  }, [allAgents]);
+    return { modeCounts, exposureCounts, domainCounts };
+  }, [classified]);
+
+  const activeFilterCount = modes.length + exposures.length + domains.length;
 
   const visibleAgents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const filtered = allAgents.filter((agent) => {
-      const searchable = [
-        agent.name,
-        agent.description,
-        agent.platformLabel,
-        agent.category,
-        agent.owner,
-        ...agent.tags,
-        ...agent.skills.flatMap((skill) => [
-          skill.name,
-          skill.description,
-          ...skill.tags,
-        ]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return (
-        (!query || searchable.includes(query)) &&
-        (!capabilities.length ||
-          capabilities.some((tag) => agent.tags.includes(tag)))
-      );
-    });
+    const filtered = classified
+      .filter(({ agent, meta }) => {
+        if (modes.length && !modes.some((m) => meta.modes.includes(m))) return false;
+        if (exposures.length && !exposures.some((e) => meta.exposures.includes(e))) return false;
+        if (domains.length && !domains.includes(meta.domain)) return false;
+        if (!query) return true;
+        const searchable = [
+          agent.name,
+          agent.description,
+          agent.platformLabel,
+          agent.category,
+          agent.owner,
+          meta.modeLabel,
+          meta.exposureLabel,
+          meta.domainLabel,
+          ...agent.tags,
+          ...agent.skills.flatMap((skill) => [
+            skill.name,
+            skill.description,
+            ...skill.tags,
+          ]),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return searchable.includes(query);
+      })
+      .map(({ agent }) => agent);
+
     if (sort === "name") {
       return [...filtered].sort((left, right) =>
         left.name.localeCompare(right.name),
@@ -146,62 +173,10 @@ function AgentGarden() {
         (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
       );
     }
-    return filtered;
-  }, [allAgents, capabilities, search, sort]);
-  const catalogSections = useMemo<AgentCatalogSection[]>(() => {
-    const projectAgents: AgentGardenEntry[] = [];
-    const interactiveAgents: AgentGardenEntry[] = [];
-    const callableAgents: AgentGardenEntry[] = [];
-    const hybridAgents: AgentGardenEntry[] = [];
-    const unavailableAgents: AgentGardenEntry[] = [];
-
-    for (const agent of visibleAgents) {
-      if (agent.source === "PROJECT_REGISTERED" || agent.source === "PROJECT_DEVELOPED") {
-        projectAgents.push(agent);
-      } else if (agent.status !== "READY") {
-        unavailableAgents.push(agent);
-      } else if (agent.usageMode === "HYBRID") {
-        hybridAgents.push(agent);
-      } else if (agent.usageMode === "INTERACTIVE") {
-        interactiveAgents.push(agent);
-      } else {
-        callableAgents.push(agent);
-      }
-    }
-
-    return [
-      {
-        id: "project",
-        title: "Project Agents",
-        description: "Agent definitions onboarded and governed by this Project.",
-        agents: projectAgents,
-      },
-      {
-        id: "interactive",
-        title: "Interactive Agents",
-        description: "Reusable definitions that deploy a user-facing workbench Instance.",
-        agents: interactiveAgents,
-      },
-      {
-        id: "callable",
-        title: "Callable A2A Agents",
-        description: "Specialists that receive delegated tasks through an A2A interface.",
-        agents: callableAgents,
-      },
-      {
-        id: "hybrid",
-        title: "Interactive and callable Agents",
-        description: "Definitions that support both direct work and delegated tasks.",
-        agents: hybridAgents,
-      },
-      {
-        id: "unavailable",
-        title: "Planned or unavailable",
-        description: "Definitions that cannot create a new Instance yet.",
-        agents: unavailableAgents,
-      },
-    ].filter((section) => section.agents.length > 0);
-  }, [visibleAgents]);
+    return [...filtered].sort(
+      (left, right) => recommendedRank(left) - recommendedRank(right),
+    );
+  }, [classified, domains, exposures, modes, search, sort]);
 
   const refresh = useMutation({
     mutationFn: api.discoverGardenAgent,
@@ -300,11 +275,9 @@ function AgentGarden() {
     <div className="space-y-6">
       <PageHeader
         title="Agent Garden"
-        description="Choose a reusable Agent definition, deploy an Instance, or onboard a callable A2A Agent into this Project."
         actions={(
           <div className="flex flex-col items-end gap-1">
             <Button
-              className="h-11"
               aria-describedby={
                 permissions.canManageResources
                   ? undefined
@@ -352,27 +325,27 @@ function AgentGarden() {
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-3 border-b py-4 sm:flex-row sm:items-end">
+      <div className="flex flex-col gap-3 border-b py-3.5 sm:flex-row sm:items-center">
         <label className="relative min-w-0 flex-1 sm:max-w-xl">
           <span className="sr-only">
-            Search Agents, capabilities, or platforms
+            Search Agents, protocols, or capabilities
           </span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="h-11 pl-9"
+            className="h-9 pl-9"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search Agents, capabilities, or platforms…"
+            placeholder="Search Agents, protocols, or capabilities…"
           />
         </label>
-        <span className="ml-auto hidden pb-3 text-xs tabular-nums text-muted-foreground md:block">
+        <span className="ml-auto hidden text-xs tabular-nums text-muted-foreground md:block">
           Showing {visibleAgents.length} of {allAgents.length} Agents
         </span>
         <Select
           value={sort}
           onValueChange={(value) => setSort(value as SortMode)}
         >
-          <SelectTrigger className="h-11 w-full sm:w-48">
+          <SelectTrigger className="h-9 w-full sm:w-44">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -383,130 +356,87 @@ function AgentGarden() {
         </Select>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="self-start border-b pb-5 lg:sticky lg:top-24 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-5">
-          <div className="flex min-h-11 items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 px-0 text-sm font-semibold lg:pointer-events-none"
-              aria-expanded={mobileCapabilitiesOpen}
-              aria-controls="agent-capabilities"
-              onClick={() =>
-                setMobileCapabilitiesOpen((current) => !current)
-              }
-            >
-              Capabilities
-              {capabilities.length ? (
-                <span className="grid size-5 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground">
-                  {capabilities.length}
-                </span>
-              ) : null}
-              <ChevronDown
-                className={`ml-1 size-3.5 transition-transform lg:hidden ${
-                  mobileCapabilitiesOpen ? "rotate-180" : ""
-                }`}
+      <div className={CATALOG_SHELL_GRID}>
+        <CatalogFilterSidebar
+          title="Filters"
+          controlsId="agent-filters"
+          activeCount={activeFilterCount}
+          mobileOpen={mobileFiltersOpen}
+          onToggleMobile={() => setMobileFiltersOpen((current) => !current)}
+          onClear={() => {
+            setModes([]);
+            setExposures([]);
+            setDomains([]);
+          }}
+        >
+          <CatalogFilterGroup title="Mode">
+            {AGENT_MODE_FACETS.map((option) => (
+              <CatalogFilterChip
+                key={option.id}
+                active={modes.includes(option.id)}
+                count={facetCounts.modeCounts[option.id]}
+                label={option.label}
+                onClick={() => setModes(toggleItem(modes, option.id))}
               />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 px-2"
-              disabled={!capabilities.length}
-              onClick={() => setCapabilities([])}
-            >
-              Clear
-            </Button>
-          </div>
-          <div
-            id="agent-capabilities"
-            className={`gap-x-5 sm:grid-cols-2 lg:grid lg:grid-cols-1 ${
-              mobileCapabilitiesOpen ? "grid" : "hidden"
-            }`}
-          >
-            {availableFacetGroups.map((group) => (
-              <CapabilityGroup key={group.title} title={group.title}>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {group.options.map((option) => (
-                    <CapabilityOption
-                      key={option.tag}
-                      active={capabilities.includes(option.tag)}
-                      count={option.count}
-                      label={option.tag}
-                      onClick={() =>
-                        setCapabilities(
-                          toggleCapability(
-                            capabilities,
-                            option.tag,
-                          ),
-                        )
-                      }
-                    />
-                  ))}
-                </div>
-              </CapabilityGroup>
             ))}
-          </div>
-        </aside>
+          </CatalogFilterGroup>
+          <CatalogFilterGroup title="Exposure">
+            {AGENT_EXPOSURE_FACETS.map((option) => (
+              <CatalogFilterChip
+                key={option.id}
+                active={exposures.includes(option.id)}
+                count={facetCounts.exposureCounts[option.id]}
+                label={option.label}
+                onClick={() => setExposures(toggleItem(exposures, option.id))}
+              />
+            ))}
+          </CatalogFilterGroup>
+          <CatalogFilterGroup title="Domain">
+            {AGENT_DOMAIN_FACETS.map((option) => (
+              <CatalogFilterChip
+                key={option.id}
+                active={domains.includes(option.id)}
+                count={facetCounts.domainCounts[option.id]}
+                label={option.label}
+                onClick={() => setDomains(toggleItem(domains, option.id))}
+              />
+            ))}
+          </CatalogFilterGroup>
+        </CatalogFilterSidebar>
 
         <main>
           {garden.isPending ? (
             <div
-              className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+              className={CATALOG_CARD_GRID}
               aria-label="Loading Agent Garden"
             >
               {Array.from({ length: 6 }, (_, index) => (
-                <Skeleton key={index} className="h-64 rounded-lg" />
+                <Skeleton key={index} className="h-56 rounded-lg" />
               ))}
             </div>
           ) : visibleAgents.length ? (
-            <div className="space-y-8">
-              {catalogSections.map((section) => (
-                <section
-                  key={section.id}
-                  aria-labelledby={`agent-catalog-${section.id}`}
-                >
-                  <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border-b pb-3">
-                    <div>
-                      <h2
-                        id={`agent-catalog-${section.id}`}
-                        className="text-base font-semibold"
-                      >
-                        {section.title}
-                      </h2>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                        {section.description}
-                      </p>
-                    </div>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {section.agents.length} {section.agents.length === 1 ? "Agent" : "Agents"}
-                    </span>
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {section.agents.map((agent) => (
-                      <AgentGardenCard
-                        key={agent.id}
-                        agent={agent}
-                        canManage={permissions.canManageResources}
-                        instanceCount={
-                          (garden.data?.instances ?? []).filter(
-                            (instance) => instance.agentId === agent.id,
-                          ).length
-                        }
-                        onDetails={() => openDetails(agent)}
-                        onCreateInstance={() => createInstance(agent)}
-                        onTry={() => setTryId(agent.id)}
-                      />
-                    ))}
-                  </div>
-                </section>
+            <div className={CATALOG_CARD_GRID}>
+              {visibleAgents.map((agent) => (
+                <AgentGardenCard
+                  key={agent.id}
+                  agent={agent}
+                  canManage={permissions.canManageResources}
+                  instanceCount={
+                    (garden.data?.instances ?? []).filter(
+                      (instance) => instance.agentId === agent.id,
+                    ).length
+                  }
+                  onDetails={() => openDetails(agent)}
+                  onCreateInstance={() => createInstance(agent)}
+                  onTry={() => setTryId(agent.id)}
+                />
               ))}
             </div>
           ) : (
             <EmptyState
               icon={Bot}
               title="No Agents match"
-              description="Choose another capability, clear the selection, or try a different search."
+              description="Adjust the mode, exposure, or domain filters, or try a different search."
             />
           )}
         </main>
@@ -578,53 +508,5 @@ function AgentGarden() {
       />
       ) : null}
     </div>
-  );
-}
-
-function CapabilityGroup({
-  children,
-  title,
-}: {
-  children: React.ReactNode;
-  title: string;
-}) {
-  return (
-    <details open className="group border-t py-4 first:border-t-0">
-      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between py-1 text-xs font-semibold focus-visible:outline-2">
-        {title}
-        <ChevronDown className="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="mt-2">{children}</div>
-    </details>
-  );
-}
-
-function CapabilityOption({
-  active,
-  count,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  count: number;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      className={
-        active
-          ? "flex min-h-11 items-center gap-2 rounded-md border border-primary/25 bg-primary/10 px-3 py-2 text-left text-xs font-medium text-link outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-          : "flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-muted/70 px-3 py-2 text-left text-xs text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
-      }
-      onClick={onClick}
-    >
-      <span>{label}</span>
-      <span className="ml-auto tabular-nums text-muted-foreground">
-        {count}
-      </span>
-    </button>
   );
 }

@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, RotateCcw } from "lucide-react";
+import { StructuredSystemPromptEditor } from "@/components/agents/structured-system-prompt-editor";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 
-export function SystemPromptViewer({ defaultPrompt, onApply, onOpenChange, open, presetName, prompt }: {
+export function SystemPromptViewer({
+  allowEmpty = false,
+  defaultPrompt,
+  onApply,
+  onOpenChange,
+  open,
+  presetName,
+  prompt,
+}: {
+  allowEmpty?: boolean;
   defaultPrompt: string;
   onApply: (prompt: string) => void;
   onOpenChange: (open: boolean) => void;
@@ -15,7 +23,7 @@ export function SystemPromptViewer({ defaultPrompt, onApply, onOpenChange, open,
 }) {
   const [copied, setCopied] = useState(false);
   const [draft, setDraft] = useState(prompt);
-  const isValid = draft.trim().length >= 10;
+  const isValid = allowEmpty ? true : draft.trim().length >= 10;
   const isDefault = draft === defaultPrompt;
   const isChanged = draft !== prompt;
 
@@ -31,38 +39,41 @@ export function SystemPromptViewer({ defaultPrompt, onApply, onOpenChange, open,
 
   return (
     <Sheet open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setCopied(false); }}>
-      <SheetContent side="right" className="w-[min(92vw,38rem)] sm:max-w-[38rem]">
+      <SheetContent side="right" className="w-[min(92vw,42rem)] sm:max-w-[42rem]">
         <SheetHeader className="border-b px-6 py-5 pr-14">
-          <SheetTitle className="text-xl">{presetName} instructions</SheetTitle>
-          <SheetDescription>Edit these instructions for this Instance only. The Toolbox preset and future Instances remain unchanged.</SheetDescription>
+          <SheetTitle className="text-xl">Override System Prompt</SheetTitle>
+          <SheetDescription>
+            Customize the System Prompt for this Agent only. The {presetName} Persona remains unchanged.
+          </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-6">
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="instance-system-prompt">Prompt</Label>
-            <Button type="button" variant="ghost" size="sm" onClick={() => void copyPrompt()}>
-              {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
-            </Button>
-          </div>
-          <Textarea
+          <StructuredSystemPromptEditor
             id="instance-system-prompt"
-            aria-invalid={!isValid}
-            className="min-h-64 resize-y font-mono text-xs leading-6"
-            maxLength={8000}
+            label="System Prompt"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={setDraft}
+            rows={14}
+            minHeightClassName="min-h-[19rem]"
+            ariaInvalid={!isValid}
+            headerActions={(
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => void copyPrompt()}>
+                {copied ? <Check className="size-3" /> : <Copy className="size-3" />} {copied ? "Copied" : "Copy"}
+              </Button>
+            )}
           />
-          <div className="flex items-start justify-between gap-4 text-xs">
-            <span className={isValid ? "text-muted-foreground" : "text-destructive"}>
-              {isValid ? (isDefault ? "Using the Toolbox preset." : "Customized for this Instance.") : "Enter at least 10 characters."}
-            </span>
-            <span className="shrink-0 text-muted-foreground">{draft.length}/8000</span>
-          </div>
+          <p className={`text-xs ${isValid ? "text-muted-foreground" : "text-destructive"}`}>
+            {isValid
+              ? isDefault
+                ? `Using the ${presetName} default System Prompt.`
+                : "Overridden for this Agent."
+              : "System Prompt requires at least 10 characters."}
+          </p>
         </div>
         <SheetFooter className="border-t px-6 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <SheetClose asChild><Button variant="outline">Cancel</Button></SheetClose>
           <div className="flex min-w-0 flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
             <Button type="button" variant="ghost" disabled={isDefault} onClick={() => setDraft(defaultPrompt)}>
-              <RotateCcw /> Use preset instructions
+              <RotateCcw /> Reset to Persona default
             </Button>
             <Button
               type="button"
@@ -72,7 +83,7 @@ export function SystemPromptViewer({ defaultPrompt, onApply, onOpenChange, open,
                 onOpenChange(false);
               }}
             >
-              Apply
+              Apply Override
             </Button>
           </div>
         </SheetFooter>

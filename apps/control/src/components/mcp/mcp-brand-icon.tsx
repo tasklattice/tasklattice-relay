@@ -8,7 +8,7 @@ import {
   siUpstash,
   type SimpleIcon,
 } from "simple-icons";
-import type { McpServerDefinition, McpServerTemplate } from "@tali/contracts";
+import type { McpRegistryServerResponse, McpServerDefinition } from "@tali/contracts";
 import { useState } from "react";
 import { BookOpenText, ServerCog } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand-logo";
@@ -80,22 +80,31 @@ function normalizedEndpoint(endpoint: string | undefined): string {
  * instances created before a catalog template was introduced visually linked
  * to that template without rewriting their Project-owned configuration.
  */
+function registryEntryLogo(entry: McpRegistryServerResponse): string {
+  const relayMeta = (entry.server._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"];
+  if (relayMeta && typeof relayMeta === "object" && "logo" in relayMeta && typeof relayMeta.logo === "string") {
+    return relayMeta.logo;
+  }
+  return inferKnownBrand(`${entry.server.name} ${entry.server.title ?? ""} ${entry.server.repository?.url ?? entry.server.websiteUrl ?? ""}`.toLowerCase());
+}
+
 export function resolveMcpServerBrand(
   server: BrandableServer,
-  templates: readonly McpServerTemplate[],
+  registryServers: readonly McpRegistryServerResponse[],
 ): string {
-  const referencedTemplate = templates.find((template) => template.id === server.templateId);
-  if (referencedTemplate) return referencedTemplate.logo;
+  const referenced = registryServers.find((entry) => entry.server.name === server.templateId);
+  if (referenced) return registryEntryLogo(referenced);
 
   const declaredIdentity = `${server.name} ${server.sourceUrl ?? ""}`.toLowerCase();
   const declaredBrand = inferKnownBrand(declaredIdentity);
   if (declaredBrand) return declaredBrand;
 
-  const matchingTemplate = templates.find((template) =>
-      Boolean(template.endpointPlaceholder)
-      && normalizedEndpoint(template.endpointPlaceholder) === normalizedEndpoint(server.endpoint));
+  const matching = registryServers.find((entry) =>
+    (entry.server.remotes ?? []).some((remote) =>
+      normalizedEndpoint(remote.url) === normalizedEndpoint(server.endpoint),
+    ));
 
-  if (matchingTemplate) return matchingTemplate.logo;
+  if (matching) return registryEntryLogo(matching);
 
   const identity = `${declaredIdentity} ${server.endpoint ?? ""}`.toLowerCase();
   const endpointBrand = inferKnownBrand(identity);

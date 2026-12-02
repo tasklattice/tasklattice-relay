@@ -30,7 +30,7 @@ export function InstanceDetailHeader({
             asChild
             variant="ghost"
             size="icon"
-            className="size-11 shrink-0"
+            className="shrink-0"
           >
             <Link
               to="/$projectId/instances"
@@ -43,7 +43,7 @@ export function InstanceDetailHeader({
           {icon}
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="min-w-0 max-w-full break-words font-display text-2xl font-semibold tracking-[-0.02em]">
+              <h1 className="min-w-0 max-w-full break-words font-display text-2xl font-semibold leading-8 tracking-[-0.025em]">
                 {name}
               </h1>
               <InstanceStatusBadge status={status} />

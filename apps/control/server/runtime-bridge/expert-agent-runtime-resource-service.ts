@@ -7,6 +7,8 @@ import {
   type McpServerDefinition,
 } from "@tali/contracts";
 import { z } from "zod";
+import { callUpstreamMcpTool } from "../mcp/relay-mcp-client";
+import { createSecretStore } from "../secrets/secret-store";
 import { ResourceCatalogService } from "../catalog/resource-catalog-service";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
@@ -231,31 +233,20 @@ export class ExpertAgentRuntimeResourceService {
     if (binding.access === "INVOKE" && tool.annotations?.destructiveHint === true) {
       throw new Error("Destructive MCP tools require a READ_WRITE binding.");
     }
-    if (!this.litellm.callMcpTool) {
-      throw new Error("The configured LiteLLM adapter does not support MCP calls.");
-    }
-    try {
-      return await this.litellm.callMcpTool(
+    if (this.litellm.callMcpTool) {
+      return this.litellm.callMcpTool(
         server.litellmServerId,
         input.toolName,
         input.arguments,
       );
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      const canReconcile = /(?:tool|mcp server).{0,240}not found/i.test(detail)
-        && this.catalog.reconcileMcpServer;
-      if (!canReconcile) throw error;
-      const reconciled = await this.catalog.reconcileMcpServer!(server.id);
-      if (reconciled.status !== "HEALTHY") {
-        throw new Error("Bound MCP Server reconciliation failed.", { cause: error });
-      }
-      this.requireRevision(binding, this.revisions.mcp(reconciled));
-      return this.litellm.callMcpTool(
-        reconciled.litellmServerId,
-        input.toolName,
-        input.arguments,
-      );
     }
+    return callUpstreamMcpTool(
+      server,
+      createSecretStore(),
+      this.projectId,
+      input.toolName,
+      input.arguments,
+    );
   }
 
   async searchKnowledge(raw: unknown): Promise<Array<{

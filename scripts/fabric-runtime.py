@@ -19,13 +19,14 @@ import sys
 import tarfile
 import time
 import urllib.error
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 import urllib.request
 
 CTL = '/opt/fabric/bin/fabric-agent-ctl'
 ROOT = Path('/sandbox')
 STATE = ROOT / '.tali'
 HANDLE = STATE / 'runtime.json'
+SERVE_OPTIONS = STATE / 'serve-options.json'
 ARTIFACTS = ROOT / 'artifacts'
 SKILLS_DIR = ROOT / 'tali' / 'skills'
 SKILLS_MANIFEST = STATE / 'skills-installed.json'
@@ -71,7 +72,13 @@ def write_private(path, value):
     write_private_text(path, json.dumps(value) + '\n')
 
 
-def codex_tui_config(options):
+def _safe_toml_key(value):
+    cleaned = re.sub(r'[^a-zA-Z0-9_-]+', '_', str(value or '').strip()).strip('_')
+    return cleaned or 'mcp_server'
+
+
+def codex_tui_config(options, environment=None, bound_mcp_servers=None):
+    env = environment or {}
     route = endpoint(options['endpoint'])
     lines = [
         'model_provider = "tali"',
@@ -112,6 +119,37 @@ def codex_tui_config(options):
             'HINDSIGHT_CONFIG = "/sandbox/.hindsight/coding-agent.json"',
             'HINDSIGHT_MCP_HARNESS = "codex"',
         ]
+    for server in (bound_mcp_servers or []):
+        key = _safe_toml_key(server.get('key') or server.get('alias') or server.get('id'))
+        url = server.get('url')
+        if not url:
+            continue
+        lines += [
+            '',
+            f'[mcp_servers.{key}]',
+            f'url = {json.dumps(url)}',
+            'bearer_token_env_var = "TALI_PROJECT_RUNTIME_BRIDGE_TOKEN"',
+        ]
+    if options.get('mcpGatewayEnabled') and not bound_mcp_servers:
+        lines += [
+            '',
+            '[mcp_servers.tali]',
+            f'url = {json.dumps(mcp_gateway_url(options["endpoint"]))}',
+            'bearer_token_env_var = "OPENAI_API_KEY"',
+        ]
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    if bridge and instance:
+        registry_url = f'{endpoint(bridge, True)}/v1/hermes/vector-databases?coordinatorInstanceId={instance}'
+        lines += [
+            '',
+            '[mcp_servers.tali_vector_database]',
+            'command = "/opt/fabric/bin/python"',
+            'args = ["/usr/local/lib/tali/tali-vector-database-mcp/server.py"]',
+            '',
+            '[mcp_servers.tali_vector_database.env]',
+            f'TALI_VECTOR_DB_REGISTRY_URL = {json.dumps(registry_url)}',
+        ]
     return '\n'.join(lines) + '\n'
 
 
@@ -129,7 +167,8 @@ def claude_binary():
     raise RuntimeError('Bundled Claude Code CLI binary not found')
 
 
-def claude_tui_state(options, api_key_reference):
+def claude_tui_state(options, api_key_reference, environment=None, bound_mcp_servers=None):
+    env = environment or {}
     route = endpoint(options['endpoint']).removesuffix('/v1')
     claude_json = {
         'hasCompletedOnboarding': True,
@@ -139,25 +178,48 @@ def claude_tui_state(options, api_key_reference):
         'projects': {'/sandbox/workspace': {'hasTrustDialogAccepted': True}},
     }
     settings_json = {'skipDangerousModePermissionPrompt': True}
+    mcp_servers = {}
+    if options.get('durableMemoryEnabled'):
+        mcp_servers['hindsight'] = {
+            'command': '/usr/local/bin/node',
+            'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
+            'env': {
+                'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json',
+                'HINDSIGHT_MCP_HARNESS': 'claude',
+            },
+        }
+    for server in (bound_mcp_servers or []):
+        key = str(server.get('key') or server.get('alias') or server.get('id') or '').strip()
+        url = server.get('url')
+        if key and url:
+            mcp_servers[key] = {
+                'type': 'http',
+                'url': url,
+                'headers': {'Authorization': 'Bearer ${TALI_PROJECT_RUNTIME_BRIDGE_TOKEN}'},
+            }
+    if options.get('mcpGatewayEnabled') and not bound_mcp_servers:
+        mcp_servers['tali'] = {
+            'type': 'http',
+            'url': mcp_gateway_url(options['endpoint']),
+            'headers': {'Authorization': f'Bearer {api_key_reference}'},
+        }
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    if bridge and instance:
+        mcp_servers['tali-vector-database'] = {
+            'command': '/opt/fabric/bin/python',
+            'args': ['/usr/local/lib/tali/tali-vector-database-mcp/server.py'],
+            'env': {
+                'TALI_VECTOR_DB_REGISTRY_URL': f'{endpoint(bridge, True)}/v1/hermes/vector-databases?coordinatorInstanceId={instance}',
+            },
+        }
+    mcp_json = {'mcpServers': mcp_servers} if mcp_servers else None
     launch = {
         'model': options['model'],
         'baseUrl': route,
         'durableMemoryEnabled': bool(options.get('durableMemoryEnabled')),
+        'hasMcpConfig': mcp_json is not None,
     }
-    mcp_json = None
-    if options.get('durableMemoryEnabled'):
-        mcp_json = {
-            'mcpServers': {
-                'hindsight': {
-                    'command': '/usr/local/bin/node',
-                    'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
-                    'env': {
-                        'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json',
-                        'HINDSIGHT_MCP_HARNESS': 'claude',
-                    },
-                },
-            },
-        }
     return claude_json, settings_json, launch, mcp_json
 
 
@@ -173,6 +235,109 @@ def endpoint(value, bridge=False):
                    or url.path not in ('', '/')):
         raise ValueError('The Runtime Bridge must be an internal Service root')
     return value.rstrip('/')
+
+
+def mcp_gateway_url(value):
+    url = urlsplit(endpoint(value))
+    return urlunsplit((url.scheme, url.netloc, '/mcp/', '', ''))
+
+
+def fetch_bound_mcp_servers(options, environment, opener=urllib.request.urlopen):
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    token = (environment or {}).get('TALI_PROJECT_RUNTIME_BRIDGE_TOKEN', '')
+    if not bridge or not instance or not token:
+        return []
+    url = f'{endpoint(bridge, True)}/v1/mcp/coordinators/{quote(str(instance), safe="")}/servers'
+    request = urllib.request.Request(
+        url,
+        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'},
+    )
+    try:
+        with opener(request, timeout=15) as response:
+            payload = json.loads(response.read().decode('utf-8'))
+        data = payload.get('data') if isinstance(payload, dict) else []
+        return [item for item in (data or []) if isinstance(item, dict) and item.get('url')]
+    except Exception:
+        return []
+
+
+def relay_mcp_servers_for_fabric(bound_mcp_servers):
+    servers = {}
+    for server in (bound_mcp_servers or []):
+        key = str(server.get('key') or server.get('alias') or server.get('id') or '').strip()
+        url = server.get('url')
+        if not key or not url:
+            continue
+        servers[key] = {
+            'transport': 'streamable-http',
+            'url': url,
+            'custom_headers': {'Authorization': 'Bearer ${TALI_PROJECT_RUNTIME_BRIDGE_TOKEN}'},
+        }
+    return servers
+
+
+def control_plane_mcp_servers(options, bound_mcp_servers=None):
+    if options.get('platform') not in PLATFORMS:
+        return {}
+    if bound_mcp_servers:
+        return relay_mcp_servers_for_fabric(bound_mcp_servers)
+    if not options.get('mcpGatewayEnabled'):
+        return {}
+    key_var = 'ANTHROPIC_API_KEY' if options.get('platform') == 'claude' else 'OPENAI_API_KEY'
+    return {
+        'tali': {
+            'transport': 'streamable-http',
+            'url': mcp_gateway_url(options['endpoint']),
+            'custom_headers': {'Authorization': f'Bearer ${{{key_var}}}'},
+        },
+    }
+
+
+def vector_database_mcp_servers(options, environment):
+    platform = options.get('platform')
+    bridge = options.get('bridgeUrl')
+    instance = options.get('instanceId')
+    token = (environment or {}).get('TALI_PROJECT_RUNTIME_BRIDGE_TOKEN', '')
+    if platform == 'hermes' or platform not in PLATFORMS or not bridge or not instance or not token:
+        return {}
+    return {
+        'tali-vector-database': {
+            'transport': 'stdio',
+            'url': '/opt/fabric/bin/python',
+            'args': ['/usr/local/lib/tali/tali-vector-database-mcp/server.py'],
+            'env': {
+                'TALI_VECTOR_DB_REGISTRY_URL': f'{endpoint(bridge, True)}/v1/hermes/vector-databases?coordinatorInstanceId={instance}',
+            },
+        },
+    }
+
+
+def hermes_overlay_mcp_servers(options, bound_mcp_servers=None):
+    if bound_mcp_servers:
+        servers = {}
+        for server in bound_mcp_servers:
+            key = str(server.get('key') or server.get('alias') or server.get('id') or '').strip()
+            url = server.get('url')
+            if not key or not url:
+                continue
+            servers[key] = {
+                'enabled': True,
+                'transport': 'streamable-http',
+                'url': url,
+                'headers': {'Authorization': 'Bearer ${TALI_PROJECT_RUNTIME_BRIDGE_TOKEN}'},
+            }
+        return servers
+    if not options.get('mcpGatewayEnabled'):
+        return {}
+    return {
+        'tali': {
+            'enabled': True,
+            'transport': 'streamable-http',
+            'url': mcp_gateway_url(options['endpoint']),
+            'headers': {'Authorization': 'Bearer ${OPENAI_API_KEY}'},
+        },
+    }
 
 
 def _safe_skill_member_path(skill_name, raw_name):
@@ -362,7 +527,7 @@ def mirror_skills(skill_paths, target_dir):
         (dest / '.tali-managed').write_text('managed-by-tali-relay\n', encoding='utf-8')
 
 
-def configuration(options, instructions, environment, skill_paths=()):
+def configuration(options, instructions, environment, skill_paths=(), bound_mcp_servers=None):
     platform = options['platform']
     if platform not in PLATFORMS:
         raise ValueError('Unsupported Agent platform')
@@ -449,12 +614,17 @@ def configuration(options, instructions, environment, skill_paths=()):
             }}
         if durable or bridge:
             settings['tools'] = {'toolSearch': False}
+    mcp_servers = {}
     if durable and platform != 'hermes':
-        config['mcp'] = {'servers': {'hindsight': {
+        mcp_servers['hindsight'] = {
             'transport': 'stdio', 'url': '/usr/local/bin/node',
             'args': ['/opt/tali/hindsight/node_modules/@vectorize-io/hindsight-coding-agents/dist/mcp-server.js'],
             'env': {'HINDSIGHT_CONFIG': '/sandbox/.hindsight/coding-agent.json', 'HINDSIGHT_MCP_HARNESS': platform},
-        }}}
+        }
+    mcp_servers.update(control_plane_mcp_servers(options, bound_mcp_servers))
+    mcp_servers.update(vector_database_mcp_servers(options, environment))
+    if mcp_servers:
+        config['mcp'] = {'servers': mcp_servers}
     # Centralize Skill management in Relay:
     # - OpenClaw ships bundled skills enabled by default, so explicitly disable
     #   them via skills.bundled.enabled=False.
@@ -517,7 +687,78 @@ def hermes_invoke(prompt):
         connection.close()
 
 
+def reload_skills(options_path=None, handle_path=None, instructions_path=None):
+    opt_file = options_path or SERVE_OPTIONS
+    hdl_file = handle_path or HANDLE
+    inst_file = instructions_path or (ROOT / 'tali/AGENTS.md')
+    options = json.loads(opt_file.read_text(encoding='utf-8'))
+    handle = runtime_handle() if handle_path is None else json.loads(hdl_file.read_text(encoding='utf-8'))
+    platform = options['platform']
+    skill_paths = materialize_skills(options, os.environ)
+    bound_mcp_servers = fetch_bound_mcp_servers(options, os.environ)
+    restarted = False
+    if platform == 'codex':
+        codex_home = ARTIFACTS / '.fabric/codex/tui-home'
+        private_directory(codex_home)
+        write_private_text(
+            codex_home / 'config.toml',
+            codex_tui_config(options, os.environ, bound_mcp_servers=bound_mcp_servers),
+        )
+        mirror_skills(skill_paths, codex_home / 'skills')
+        mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
+    elif platform == 'claude':
+        claude_home = ARTIFACTS / '.fabric/claude/tui-home'
+        private_directory(claude_home)
+        claude_json, settings_json, launch, mcp_json = claude_tui_state(
+            options,
+            os.environ.get('ANTHROPIC_API_KEY', ''),
+            os.environ,
+            bound_mcp_servers=bound_mcp_servers,
+        )
+        write_private(claude_home / 'launch.json', launch)
+        if mcp_json is not None:
+            write_private(claude_home / 'mcp.json', mcp_json)
+        elif (claude_home / 'mcp.json').exists():
+            (claude_home / 'mcp.json').unlink()
+        mirror_skills(skill_paths, claude_home / 'skills')
+        mirror_skills(skill_paths, ROOT / 'workspace' / '.claude' / 'skills')
+    elif platform in ('hermes', 'openclaw'):
+        if platform == 'hermes':
+            overlay_path = STATE / 'hermes-overlay.json'
+            overlay = json.loads(overlay_path.read_text(encoding='utf-8')) if overlay_path.exists() else {}
+            overlay['mcp_servers'] = hermes_overlay_mcp_servers(options, bound_mcp_servers)
+            write_private(overlay_path, overlay)
+        instructions = inst_file.read_text(encoding='utf-8')
+        config = configuration(
+            options,
+            instructions,
+            os.environ,
+            skill_paths=skill_paths,
+            bound_mcp_servers=bound_mcp_servers,
+        )
+        try:
+            ctl(['stop', '--agent', 'main', '--runtime-id', handle['runtime_id']], timeout=30)
+        except RuntimeError:
+            pass
+        result = ctl(['start', '--agent', 'main', '--config', '-'], config)
+        write_private(hdl_file, {
+            **handle,
+            'runtime_id': result['runtime_id'],
+        })
+        restarted = True
+    return {
+        'status': 'reloaded',
+        'platform': platform,
+        'skills': [path.name for path in skill_paths],
+        'mcp_servers': [s.get('key') or s.get('alias') or s.get('id') for s in bound_mcp_servers],
+        'restarted': restarted,
+    }
+
+
 def command(action):
+    if action == 'reload-skills':
+        print(json.dumps(reload_skills()), flush=True)
+        return
     handle = runtime_handle()
     identity = ['--agent', 'main', '--runtime-id', handle['runtime_id']]
     if action == 'check':
@@ -567,7 +808,7 @@ def command(action):
         binary = claude_binary()
         args = [binary, '--model', launch['model'], '--dangerously-skip-permissions',
                 '--append-system-prompt', instructions]
-        if launch.get('durableMemoryEnabled'):
+        if launch.get('hasMcpConfig') or launch.get('durableMemoryEnabled'):
             args.extend(['--mcp-config', str(claude_home / 'mcp.json')])
         if sys.stdin.isatty():
             os.execv(binary, args)
@@ -596,6 +837,7 @@ def command(action):
 
 def serve(options):
     private_directory(STATE)
+    write_private(SERVE_OPTIONS, options)
     private_directory(ARTIFACTS)
     private_directory(ROOT / 'workspace')
     private_directory(ROOT / 'tmp')
@@ -605,6 +847,9 @@ def serve(options):
         empty_bundled = STATE / 'empty-bundled-skills'
         private_directory(empty_bundled)
         os.environ['HERMES_BUNDLED_SKILLS'] = str(empty_bundled)
+        empty_optional_mcps = STATE / 'empty-optional-mcps'
+        private_directory(empty_optional_mcps)
+        os.environ['HERMES_OPTIONAL_MCPS'] = str(empty_optional_mcps)
     telemetry = Path('/tmp/tali-run-telemetry.env')
     if telemetry.exists():
         key, value = telemetry.read_text().strip().split('=', 1)
@@ -613,9 +858,19 @@ def serve(options):
         telemetry.unlink()
     instructions = (ROOT / 'tali/AGENTS.md').read_text()
     skill_paths = materialize_skills(options, os.environ)
-    config = configuration(options, instructions, os.environ, skill_paths=skill_paths)
+    bound_mcp_servers = fetch_bound_mcp_servers(options, os.environ)
+    config = configuration(
+        options,
+        instructions,
+        os.environ,
+        skill_paths=skill_paths,
+        bound_mcp_servers=bound_mcp_servers,
+    )
     bridge = options.get('bridgeUrl')
     overlay = {}
+    if options['platform'] == 'hermes':
+        overlay['mcp_servers'] = hermes_overlay_mcp_servers(options, bound_mcp_servers)
+        overlay['web'] = {'keyless_fallback': False}
     if bridge:
         token = os.environ['TALI_PROJECT_RUNTIME_BRIDGE_TOKEN']
         instance = options['instanceId']
@@ -633,13 +888,21 @@ def serve(options):
     if options['platform'] == 'codex':
         codex_home = ARTIFACTS / '.fabric/codex/tui-home'
         private_directory(codex_home)
-        write_private_text(codex_home / 'config.toml', codex_tui_config(options))
+        write_private_text(
+            codex_home / 'config.toml',
+            codex_tui_config(options, os.environ, bound_mcp_servers=bound_mcp_servers),
+        )
         mirror_skills(skill_paths, codex_home / 'skills')
         mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
     elif options['platform'] == 'claude':
         claude_home = ARTIFACTS / '.fabric/claude/tui-home'
         private_directory(claude_home)
-        claude_json, settings_json, launch, mcp_json = claude_tui_state(options, os.environ['ANTHROPIC_API_KEY'])
+        claude_json, settings_json, launch, mcp_json = claude_tui_state(
+            options,
+            os.environ['ANTHROPIC_API_KEY'],
+            os.environ,
+            bound_mcp_servers=bound_mcp_servers,
+        )
         write_private(claude_home / '.claude.json', claude_json)
         write_private(claude_home / 'settings.json', settings_json)
         write_private(claude_home / 'launch.json', launch)

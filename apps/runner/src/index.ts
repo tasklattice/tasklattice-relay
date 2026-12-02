@@ -19,4 +19,8 @@ export {
 } from "./runtime-target.js";
 export { getAgentPlatformRuntime } from "./agent-platform.js";
 export { observedOpenShellPhase } from "./sandbox-state.js";
-export { openShellWebUiOrigin } from "./openshell.js";
+export {
+  execOpenShellSandboxCommand,
+  openShellWebUiOrigin,
+  type OpenShellTarget,
+} from "./openshell.js";

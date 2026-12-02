@@ -25,6 +25,8 @@ import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { AgentGardenIcon } from "./agent-garden-icon";
 import {
   agentStatusLabel,
+  canTryAgent,
+  isLiveAgent,
   isPreviewAgent,
   previewAgentLabel,
   usageModeLabel,
@@ -55,6 +57,8 @@ export function AgentDetailSheet({
 }) {
   const projectId = useCurrentProjectId();
   const preview = agent ? isPreviewAgent(agent) : false;
+  const live = agent ? isLiveAgent(agent) : false;
+  const tryable = agent ? canTryAgent(agent) : false;
   const managedContainer =
     agent?.configuration.onboardingSource === "CONTAINER_IMAGE";
   const statusTone =
@@ -149,9 +153,9 @@ export function AgentDetailSheet({
               Create Instance <ArrowRight />
             </Button>
           ) : null}
-          {agent && preview ? (
+          {agent && tryable ? (
             <Button type="button" variant="outline" onClick={onTry}>
-              <Play /> Try demo
+              <Play /> {live ? "Try" : "Try demo"}
             </Button>
           ) : null}
         </>

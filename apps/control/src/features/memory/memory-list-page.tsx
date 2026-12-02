@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
@@ -21,8 +22,21 @@ import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-mode
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntitySheet } from "@/components/shared/entity-sheet";
+import {
+  ResourceActionTooltip,
+  ResourceCopyableId,
+  ResourceSortableHeader,
+  ResourceTable,
+  ResourceTableShell,
+  ResourceTimestamp,
+  resourceTableBodyClass,
+  resourceTableCellClass,
+  resourceTableHeaderCellClass,
+  resourceTableHeaderRowClass,
+  resourceTableRowClass,
+  type ResourceSortDirection,
+} from "@/components/shared/resource-table";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,8 +45,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -40,10 +56,7 @@ import { api } from "@/lib/api";
 import {
   CursorPagination,
   errorMessage,
-  formatRelativeMemoryDate,
-  MemoryErrorState,
   memoryEmptyCopy,
-  MemoryLoadingRows,
   MemoryNotice,
   MemoryStatus,
   saveDownloadedFile,
@@ -51,6 +64,7 @@ import {
 
 const PAGE_SIZE = 20;
 type StatusFilter = "all" | Extract<MemoryStatusValue, "ready" | "unbound" | "degraded" | "provisioning" | "deletion_failed">;
+type MemorySortField = "displayName" | "status" | "createdAt" | "lastActivityAt";
 
 export function MemoryListPage() {
   const projectId = useCurrentProjectId();
@@ -61,6 +75,8 @@ export function MemoryListPage() {
   const [queryDraft, setQueryDraft] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [sortField, setSortField] = useState<MemorySortField>("createdAt");
+  const [sortDirection, setSortDirection] = useState<ResourceSortDirection>("desc");
   const [cursor, setCursor] = useState<string | undefined>();
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -142,40 +158,70 @@ export function MemoryListPage() {
     onSuccess: (memory) => setNotice(`Export for “${memory.displayName}” was downloaded.`),
   });
 
-  const applyFilters = () => {
-    setQuery(queryDraft.trim());
-    setCursor(undefined);
-    setCursorHistory([]);
-  };
   const selectStatus = (next: StatusFilter) => {
     setStatus(next);
     setCursor(undefined);
     setCursorHistory([]);
   };
 
+  const toggleSort = (field: MemorySortField) => {
+    if (sortField === field) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDirection(field === "displayName" || field === "status" ? "asc" : "desc");
+    }
+  };
+
+  const rawItems = memories.data?.items ?? [];
+  const sortedItems = useMemo(() => {
+    const normalizedFilter = queryDraft.trim().toLowerCase();
+    const filtered = normalizedFilter && normalizedFilter !== query.toLowerCase()
+      ? rawItems.filter((item) =>
+          `${item.displayName} ${item.id} ${item.activeBinding?.instanceId ?? ""} ${item.activeBinding?.runtimeType ?? ""}`
+            .toLowerCase()
+            .includes(normalizedFilter),
+        )
+      : rawItems;
+    const factor = sortDirection === "asc" ? 1 : -1;
+    return [...filtered].sort((left, right) => {
+      if (sortField === "displayName") {
+        return left.displayName.localeCompare(right.displayName) * factor;
+      }
+      if (sortField === "status") {
+        return left.status.localeCompare(right.status) * factor || left.displayName.localeCompare(right.displayName);
+      }
+      const leftVal = sortField === "createdAt" ? left.createdAt : left.lastActivityAt;
+      const rightVal = sortField === "createdAt" ? right.createdAt : right.lastActivityAt;
+      const leftTime = leftVal ? new Date(leftVal).getTime() : 0;
+      const rightTime = rightVal ? new Date(rightVal).getTime() : 0;
+      return ((Number.isNaN(leftTime) ? 0 : leftTime) - (Number.isNaN(rightTime) ? 0 : rightTime)) * factor;
+    });
+  }, [query, queryDraft, rawItems, sortDirection, sortField]);
+
   if (!permissions.canViewMemories) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Memory" description="Durable context that survives Agent replacement." />
+      <div className="space-y-5">
+        <PageHeader title="Memory" />
         <MemoryNotice tone="warning">Your active Project role does not grant access to Durable Memory resources.</MemoryNotice>
       </div>
     );
   }
 
-  const items = memories.data?.items ?? [];
-  const degradedCount = items.filter(({ status: itemStatus }) => itemStatus === "degraded" || itemStatus === "deletion_failed").length;
-  const emptyCopy = memoryEmptyCopy(Boolean(query || status !== "all"));
+  const totalCount = memories.data?.totalCount ?? sortedItems.length;
+  const degradedCount = rawItems.filter(({ status: itemStatus }) => itemStatus === "degraded" || itemStatus === "deletion_failed").length;
+  const emptyCopy = memoryEmptyCopy(Boolean(queryDraft.trim() || query || status !== "all"));
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-5">
       <PageHeader
         title="Memory"
         actions={!permissions.canManageMemories && !permissions.canManageProject ? undefined : models.isPending ? (
-          <Button className="h-11" disabled>Checking embedding…</Button>
+          <Button disabled>Checking embedding…</Button>
         ) : models.error ? (
-          <Button className="h-11" disabled>Embedding unavailable</Button>
+          <Button disabled>Embedding unavailable</Button>
         ) : !embeddingModelReady && permissions.canManageProject ? (
-          <Button asChild className="h-11">
+          <Button asChild>
             <Link
               to="/$projectId/setting"
               params={{ projectId }}
@@ -185,7 +231,7 @@ export function MemoryListPage() {
             </Link>
           </Button>
         ) : embeddingModelReady && permissions.canManageMemories ? (
-          <Button variant="create" className="h-11" onClick={() => {
+          <Button onClick={() => {
             create.reset();
             setCreateName("");
             setCreateOpen(true);
@@ -213,126 +259,286 @@ export function MemoryListPage() {
           {degradedCount} Memory {degradedCount === 1 ? "resource needs" : "resources need"} attention. Open the resource to inspect recovery actions.
         </MemoryNotice>
       ) : null}
+      {exportMemory.error ? <MemoryNotice tone="error">{errorMessage(exportMemory.error)}</MemoryNotice> : null}
 
-      <form
-        className="flex flex-wrap items-center gap-3 border-b pb-4"
-        onSubmit={(event) => { event.preventDefault(); applyFilters(); }}
-      >
-        <div className="relative min-w-0 flex-[1_1_18rem] sm:max-w-xl">
-          <Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
-          <Input
-            aria-label="Search Memory resources"
-            className="h-11 pl-9"
-            value={queryDraft}
-            onChange={(event) => setQueryDraft(event.target.value)}
-            placeholder="Search Memory by name"
-          />
-        </div>
-        <Select value={status} onValueChange={(value) => selectStatus(value as StatusFilter)}>
-          <SelectTrigger aria-label="Filter Memory status" className="h-11 w-full sm:w-48"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="ready">Ready</SelectItem>
-            <SelectItem value="unbound">Unbound</SelectItem>
-            <SelectItem value="provisioning">Provisioning</SelectItem>
-            <SelectItem value="degraded">Degraded</SelectItem>
-            <SelectItem value="deletion_failed">Deletion failed</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button type="submit" variant="outline" className="h-11">Search</Button>
-      </form>
-
-      {memories.isPending ? (
-        <MemoryLoadingRows />
-      ) : memories.error ? (
-        <MemoryErrorState error={memories.error} onRetry={() => void memories.refetch()} />
-      ) : items.length ? (
-        <Card variant="data">
-          <CardContent className="p-0">
-            <div className="hidden grid-cols-[minmax(15rem,1.4fr)_10rem_minmax(13rem,1fr)_10rem_3rem] gap-4 border-b bg-muted/20 px-5 py-3 text-xs text-muted-foreground lg:grid">
-              <span>Memory</span><span>Binding</span><span>Content</span><span>Last activity</span><span className="sr-only">Actions</span>
-            </div>
-            {items.map((memory) => (
-              <article key={memory.id} className="grid min-h-28 gap-4 border-b px-5 py-4 last:border-b-0 hover:bg-muted/25 lg:grid-cols-[minmax(15rem,1.4fr)_10rem_minmax(13rem,1fr)_10rem_3rem] lg:items-center">
-                <Link
-                  to="/$projectId/memory/$memoryId"
-                  params={{ projectId, memoryId: memory.id }}
-                  title={memory.id}
-                  className="group flex min-h-11 min-w-0 items-center gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+      <ResourceTableShell
+        toolbar={(
+          <>
+            <form
+              className="w-full sm:w-72"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setQuery(queryDraft.trim());
+                setCursor(undefined);
+                setCursorHistory([]);
+              }}
+            >
+              <label className="block w-full">
+                <span className="sr-only">Search Memory resources</span>
+                <InputGroup className="h-9 rounded-md">
+                  <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
+                  <InputGroupInput
+                    value={queryDraft}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setQueryDraft(next);
+                      if (!next.trim() && query) {
+                        setQuery("");
+                        setCursor(undefined);
+                        setCursorHistory([]);
+                      }
+                    }}
+                    placeholder="Filter by name, ID, or bound agent…"
+                  />
+                </InputGroup>
+              </label>
+            </form>
+            <Select value={status} onValueChange={(value) => selectStatus(value as StatusFilter)}>
+              <SelectTrigger aria-label="Filter Memory status" className="h-9 w-[calc(100%-3.5rem)] sm:w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All states</SelectItem>
+                <SelectItem value="ready">Ready</SelectItem>
+                <SelectItem value="unbound">Unbound</SelectItem>
+                <SelectItem value="provisioning">Provisioning</SelectItem>
+                <SelectItem value="degraded">Degraded</SelectItem>
+                <SelectItem value="deletion_failed">Deletion failed</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden text-xs tabular-nums text-muted-foreground sm:block">
+                {memories.isPending ? "Loading…" : `${sortedItems.length} of ${totalCount} memories`}
+              </span>
+              <ResourceActionTooltip label={memories.isFetching ? "Refreshing" : "Refresh"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  disabled={memories.isFetching}
+                  aria-label="Refresh Memory resources"
+                  onClick={() => void memories.refetch()}
                 >
-                  <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-lg border bg-muted/30">
-                    <img src="/assets/brands/hindsight-favicon.png" alt="" className="size-8 object-contain" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex flex-wrap items-center gap-2"><strong className="truncate text-sm">{memory.displayName}</strong><MemoryStatus status={memory.status} /></span>
-                  </span>
-                </Link>
-                <div className="text-xs">
-                  <span className="block text-muted-foreground lg:hidden">Binding</span>
-                  <strong className="mt-1 block truncate">{memory.activeBinding ? memory.activeBinding.instanceId : "Unbound"}</strong>
-                  <span className="mt-1 block capitalize text-muted-foreground">{memory.activeBinding?.runtimeType}</span>
-                </div>
-                <div className="grid grid-cols-3 gap-3 text-xs tabular-nums">
-                  <Count label="Conversations" value={memory.counts?.conversations} />
-                  <Count label="Facts" value={memory.counts?.facts} />
-                  <Count label="Experiences" value={memory.counts?.experiences} />
-                </div>
-                <div className="text-xs"><span className="block text-muted-foreground lg:hidden">Last activity</span><span className="mt-1 block">{formatRelativeMemoryDate(memory.lastActivityAt)}</span></div>
-                <div className="flex items-center justify-end gap-1">
-                  <Button asChild variant="ghost" size="icon" className="size-11 lg:hidden">
-                    <Link to="/$projectId/memory/$memoryId" params={{ projectId, memoryId: memory.id }} aria-label={`Open ${memory.displayName}`}><ArrowRight /></Link>
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-11" aria-label={`Actions for ${memory.displayName}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-52">
-                      <DropdownMenuItem asChild><Link to="/$projectId/memory/$memoryId" params={{ projectId, memoryId: memory.id }}><ArrowRight />Open</Link></DropdownMenuItem>
-                      {permissions.canManageMemories ? <DropdownMenuItem variant="edit" onSelect={() => { rename.reset(); setRenameTarget(memory); setRenameName(memory.displayName); }}><Pencil />Rename</DropdownMenuItem> : null}
-                      {permissions.canExportMemories ? <DropdownMenuItem disabled={exportMemory.isPending} onSelect={() => exportMemory.mutate(memory)}><Download />Export</DropdownMenuItem> : null}
-                      {permissions.canPurgeMemories ? <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => { remove.reset(); setDeleteTarget(memory); }}><Trash2 />Delete Memory</DropdownMenuItem></> : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </article>
-            ))}
-            <CursorPagination
-              canPrevious={cursorHistory.length > 0}
-              canNext={Boolean(memories.data?.nextCursor)}
-              itemCount={items.length}
-              totalCount={memories.data?.totalCount ?? items.length}
-              onPrevious={() => {
-                const history = [...cursorHistory];
-                const previous = history.pop();
-                setCursorHistory(history);
-                setCursor(previous || undefined);
-              }}
-              onNext={() => {
-                if (!memories.data?.nextCursor) return;
-                setCursorHistory((history) => [...history, cursor ?? ""]);
-                setCursor(memories.data.nextCursor ?? undefined);
-              }}
-            />
-          </CardContent>
-        </Card>
-      ) : (
-        <EmptyState
-          icon={BrainCircuit}
-          title={emptyCopy.title}
-          description={emptyCopy.description}
-          action={!query && status === "all" && embeddingModelReady && permissions.canManageMemories ? <Button variant="create" className="h-11" onClick={() => setCreateOpen(true)}><Plus />Create Memory</Button> : undefined}
-        />
-      )}
+                  {memories.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />}
+                </Button>
+              </ResourceActionTooltip>
+            </div>
+          </>
+        )}
+        footer={sortedItems.length ? (
+          <CursorPagination
+            canPrevious={cursorHistory.length > 0}
+            canNext={Boolean(memories.data?.nextCursor)}
+            itemCount={sortedItems.length}
+            totalCount={totalCount}
+            onPrevious={() => {
+              const history = [...cursorHistory];
+              const previous = history.pop();
+              setCursorHistory(history);
+              setCursor(previous || undefined);
+            }}
+            onNext={() => {
+              if (!memories.data?.nextCursor) return;
+              setCursorHistory((history) => [...history, cursor ?? ""]);
+              setCursor(memories.data.nextCursor ?? undefined);
+            }}
+          />
+        ) : undefined}
+      >
+        {memories.isPending ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <Spinner />Loading Memory…
+          </div>
+        ) : memories.error ? (
+          <EmptyState
+            icon={BrainCircuit}
+            title="Unable to load Memory"
+            description={errorMessage(memories.error) || "Retry to load Durable Memory resources."}
+            action={<Button variant="outline" onClick={() => void memories.refetch()}><RefreshCw />Retry</Button>}
+          />
+        ) : sortedItems.length ? (
+          <ResourceTable minWidthClassName="min-w-0">
+            <thead>
+              <tr className={resourceTableHeaderRowClass}>
+                <th scope="col" className={`${resourceTableHeaderCellClass} pl-4`}>
+                  <ResourceSortableHeader label="Name" field="displayName" activeField={sortField} direction={sortDirection} onSort={toggleSort} />
+                </th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Memory ID</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>
+                  <ResourceSortableHeader label="State" field="status" activeField={sortField} direction={sortDirection} onSort={toggleSort} />
+                </th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Bound Agent</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>Content</th>
+                <th scope="col" className={resourceTableHeaderCellClass}>
+                  <ResourceSortableHeader label="Created" field="createdAt" activeField={sortField} direction={sortDirection} onSort={toggleSort} />
+                </th>
+                <th scope="col" className={resourceTableHeaderCellClass}>
+                  <ResourceSortableHeader label="Last activity" field="lastActivityAt" activeField={sortField} direction={sortDirection} onSort={toggleSort} />
+                </th>
+                <th scope="col" className="w-12 px-3 py-2.5 text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className={resourceTableBodyClass}>
+              {sortedItems.map((memory) => (
+                <tr key={memory.id} className={resourceTableRowClass}>
+                  <td className="px-4 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/30">
+                        <img src="/assets/brands/hindsight-favicon.png" alt="" className="size-5 object-contain" />
+                      </span>
+                      <Link
+                        to="/$projectId/memory/$memoryId"
+                        params={{ projectId, memoryId: memory.id }}
+                        className="truncate font-medium text-link hover:underline"
+                      >
+                        {memory.displayName}
+                      </Link>
+                    </div>
+                  </td>
+                  <td className={resourceTableCellClass}>
+                    <ResourceCopyableId
+                      id={memory.id}
+                      displayText={`${memory.id.slice(0, 8)}…`}
+                      label="Memory ID"
+                    />
+                  </td>
+                  <td className={`${resourceTableCellClass} whitespace-nowrap`}>
+                    <MemoryStatus status={memory.status} />
+                  </td>
+                  <td className={`${resourceTableCellClass} whitespace-nowrap`}>
+                    {memory.activeBinding ? (
+                      <div>
+                        <Link
+                          to="/$projectId/instances/$instanceId"
+                          params={{ projectId, instanceId: memory.activeBinding.instanceId }}
+                          className="block font-mono text-xs font-medium text-link hover:underline"
+                        >
+                          {memory.activeBinding.instanceId}
+                        </Link>
+                        <span className="block text-[11px] capitalize text-muted-foreground">
+                          {memory.activeBinding.runtimeType}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Unbound</span>
+                    )}
+                  </td>
+                  <td className={`${resourceTableCellClass} whitespace-nowrap`}>
+                    <div className="flex items-center gap-3 text-xs tabular-nums">
+                      <CompactMetric label="Conv" value={memory.counts?.conversations} />
+                      <CompactMetric label="Facts" value={memory.counts?.facts} />
+                      <CompactMetric label="Exp" value={memory.counts?.experiences} />
+                    </div>
+                  </td>
+                  <td className={resourceTableCellClass}>
+                    <ResourceTimestamp value={memory.createdAt} />
+                  </td>
+                  <td className={resourceTableCellClass}>
+                    <ResourceTimestamp value={memory.lastActivityAt} emptyLabel="Never" />
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${memory.displayName}`}>
+                          <MoreHorizontal className="size-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuItem asChild>
+                          <Link to="/$projectId/memory/$memoryId" params={{ projectId, memoryId: memory.id }}>
+                            <ArrowRight />Open
+                          </Link>
+                        </DropdownMenuItem>
+                        {permissions.canManageMemories ? (
+                          <DropdownMenuItem
+                            variant="edit"
+                            onSelect={() => {
+                              rename.reset();
+                              setRenameTarget(memory);
+                              setRenameName(memory.displayName);
+                            }}
+                          >
+                            <Pencil />Rename
+                          </DropdownMenuItem>
+                        ) : null}
+                        {permissions.canExportMemories ? (
+                          <DropdownMenuItem
+                            disabled={exportMemory.isPending}
+                            onSelect={() => exportMemory.mutate(memory)}
+                          >
+                            <Download />Export
+                          </DropdownMenuItem>
+                        ) : null}
+                        {permissions.canPurgeMemories ? (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => {
+                                remove.reset();
+                                setDeleteTarget(memory);
+                              }}
+                            >
+                              <Trash2 />Delete Memory
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ResourceTable>
+        ) : (
+          <EmptyState
+            icon={BrainCircuit}
+            title={emptyCopy.title}
+            description={emptyCopy.description}
+            action={!query && !queryDraft.trim() && status === "all" && embeddingModelReady && permissions.canManageMemories ? (
+              <Button className="h-9" onClick={() => setCreateOpen(true)}>
+                <Plus />Create Memory
+              </Button>
+            ) : undefined}
+          />
+        )}
+      </ResourceTableShell>
 
       <EntitySheet
         open={createOpen}
         onOpenChange={(open) => { if (!create.isPending) setCreateOpen(open); }}
         eyebrow="Durable Memory"
         title="Create Memory"
-        description="Create a Project-level Memory that can be attached to one Hermes or Pi Agent at a time."
+        description="Create a Project-level Memory that can be attached to one Agent at a time."
         width="md"
-        footer={<><Button variant="outline" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="create" disabled={!embeddingModelReady || !createName.trim() || create.isPending} onClick={() => create.mutate()}>{create.isPending ? "Creating…" : "Create Memory"}</Button></>}
+        footer={(
+          <>
+            <Button variant="outline" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button disabled={!embeddingModelReady || !createName.trim() || create.isPending} onClick={() => create.mutate()}>
+              {create.isPending ? "Creating…" : "Create Memory"}
+            </Button>
+          </>
+        )}
       >
-        <div className="space-y-2"><Label htmlFor="memory-create-name" required>Name</Label><Input id="memory-create-name" autoFocus className="h-11" required value={createName} onChange={(event) => setCreateName(event.target.value)} placeholder="Customer Support Memory" maxLength={120} /></div>
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">The Memory remains available when its Agent Instance is deleted or replaced.</p>
+        <div className="space-y-2">
+          <Label htmlFor="memory-create-name" required>Name</Label>
+          <Input
+            id="memory-create-name"
+            autoFocus
+            className="h-10"
+            required
+            value={createName}
+            onChange={(event) => setCreateName(event.target.value)}
+            placeholder="Customer Support Memory"
+            maxLength={120}
+          />
+        </div>
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          The Memory remains available when its Agent is deleted or replaced.
+        </p>
         {create.error ? <div className="mt-4"><MemoryNotice tone="error">{errorMessage(create.error)}</MemoryNotice></div> : null}
       </EntitySheet>
 
@@ -343,9 +549,26 @@ export function MemoryListPage() {
         title="Rename Memory"
         description="The provider content and runtime binding are not changed."
         width="md"
-        footer={<><Button variant="outline" disabled={rename.isPending} onClick={() => setRenameTarget(null)}>Cancel</Button><Button variant="edit" disabled={!renameName.trim() || rename.isPending} onClick={() => rename.mutate()}>{rename.isPending ? "Saving…" : "Save name"}</Button></>}
+        footer={(
+          <>
+            <Button variant="outline" disabled={rename.isPending} onClick={() => setRenameTarget(null)}>Cancel</Button>
+            <Button variant="edit" disabled={!renameName.trim() || rename.isPending} onClick={() => rename.mutate()}>
+              {rename.isPending ? "Saving…" : "Save name"}
+            </Button>
+          </>
+        )}
       >
-        <div className="space-y-2"><Label htmlFor="memory-rename-name">Name</Label><Input id="memory-rename-name" autoFocus className="h-11" value={renameName} onChange={(event) => setRenameName(event.target.value)} maxLength={120} /></div>
+        <div className="space-y-2">
+          <Label htmlFor="memory-rename-name">Name</Label>
+          <Input
+            id="memory-rename-name"
+            autoFocus
+            className="h-10"
+            value={renameName}
+            onChange={(event) => setRenameName(event.target.value)}
+            maxLength={120}
+          />
+        </div>
         {rename.error ? <div className="mt-4"><MemoryNotice tone="error">{errorMessage(rename.error)}</MemoryNotice></div> : null}
       </EntitySheet>
 
@@ -365,14 +588,22 @@ export function MemoryListPage() {
           onConfirm={() => remove.mutate()}
           {...(errorMessage(remove.error) ? { error: errorMessage(remove.error) } : {})}
         >
-          {deleteTarget.activeBinding ? <MemoryNotice tone="warning">Detach this Memory from Agent {deleteTarget.activeBinding.instanceId} before deleting it.</MemoryNotice> : null}
+          {deleteTarget.activeBinding ? (
+            <MemoryNotice tone="warning">
+              Detach this Memory from Agent {deleteTarget.activeBinding.instanceId} before deleting it.
+            </MemoryNotice>
+          ) : null}
         </DeleteEntitySheet>
       ) : null}
-      {exportMemory.error ? <MemoryNotice tone="error">{errorMessage(exportMemory.error)}</MemoryNotice> : null}
     </div>
   );
 }
 
-function Count({ label, value }: { label: string; value: number | undefined }) {
-  return <span><span className="block truncate text-muted-foreground">{label}</span><strong className="mt-1 block">{value ?? "—"}</strong></span>;
+function CompactMetric({ label, value }: { label: string; value: number | undefined }) {
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <strong className="text-xs font-semibold tabular-nums text-foreground">{value ?? "—"}</strong>
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+    </span>
+  );
 }

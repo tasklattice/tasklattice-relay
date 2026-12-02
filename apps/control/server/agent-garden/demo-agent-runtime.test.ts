@@ -1,13 +1,13 @@
 import { getControlConfig, setControlConfigForTests } from "../config/control-config";
-import { afterEach } from "vitest";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  configuredDemoAgent,
   demoAgentCard,
   demoAgentDefinitions,
   demoAgentEndpoint,
   hermesMvpA2aAgentIds,
+  managedBuiltInA2aAgentIds,
   runDemoAgentMessage,
-  configuredDemoAgent,
 } from "./demo-agent-runtime";
 import { databaseAgentCatalog } from "./database-agent-catalog";
 
@@ -15,7 +15,7 @@ describe("demo Agent runtime", () => {
   it("resolves current deployment images without rewriting user-registered Agents", () => {
     const image = "registry.local/demos/daily@sha256:" + "b".repeat(64);
     getControlConfig().demo_agents.image = image;
-    const old = databaseAgentCatalog.find(a => a.id === "a2a-github-daily-triage")!;
+    const old = databaseAgentCatalog.find(a => a.id === "a2a-git-activity-digest")!;
     const stored = { ...old, configuration: { ...old.configuration,
       imageReference: "ghcr.io/tasklattice/demo-test:dev", imageDigest: "old-digest" } };
     expect(configuredDemoAgent(stored).configuration.imageReference).toBe(image);
@@ -27,29 +27,39 @@ describe("demo Agent runtime", () => {
 
   it("uses the deployed Control Service origin for callable examples", () => {
     getControlConfig().server.internal_url = "http://tali-relay-control.tali.svc.cluster.local:38080/";
-    expect(demoAgentEndpoint("a2a-github-daily-triage")).toBe(
-      "http://tali-relay-control.tali.svc.cluster.local:38080/api/v1/demo-agents/a2a-github-daily-triage",
+    expect(demoAgentEndpoint("a2a-git-activity-digest")).toBe(
+      "http://tali-relay-control.tali.svc.cluster.local:38080/api/v1/demo-agents/a2a-git-activity-digest",
     );
     vi.unstubAllEnvs();
   });
 
-  it("publishes the database-backed example store and runtime demos", () => {
+  it("publishes 13 real A2A service agents (3 Git + 10 pure-internal Enterprise) without dummy blueprints", () => {
     expect(
       demoAgentDefinitions.filter(
         (agent) => agent.integrationType === "a2a",
       ),
-    ).toHaveLength(16);
+    ).toHaveLength(13);
     expect(
       demoAgentDefinitions.filter(
         (agent) => agent.catalogKind === "EXAMPLE_BLUEPRINT",
       ),
-    ).toHaveLength(12);
+    ).toHaveLength(0);
+    expect(
+      demoAgentDefinitions.filter(
+        (agent) => agent.catalogKind === "TALI_GIT_AGENT",
+      ),
+    ).toHaveLength(3);
+    expect(
+      demoAgentDefinitions.filter(
+        (agent) => agent.catalogKind === "TALI_ENTERPRISE_AGENT",
+      ),
+    ).toHaveLength(10);
   });
 
   it("publishes an Agent Card with callable skills", () => {
-    const card = demoAgentCard("a2a-github-daily-triage");
+    const card = demoAgentCard("a2a-git-activity-digest");
     expect(card).toMatchObject({
-      name: "GitHub Daily Triage",
+      name: "Git Activity Digest",
       capabilities: { streaming: false },
     });
     expect(card.supportedInterfaces[0]).toMatchObject({
@@ -57,36 +67,92 @@ describe("demo Agent runtime", () => {
       protocolVersion: "1.0",
     });
     expect(card.skills.map((skill) => skill.id)).toContain(
-      "daily-repository-triage",
+      "git-activity-digest",
     );
   });
 
-  it("selects independently deployable A2A examples for the Hermes MVP", () => {
+  it("selects all 13 built-in A2A agents as independently deployable instances", () => {
     expect(hermesMvpA2aAgentIds).toEqual([
-      "a2a-github-daily-triage",
+      "a2a-git-activity-digest",
       "a2a-pull-request-risk-scanner",
-      "langgraph-support-escalation-router",
+      "a2a-release-notes-composer",
     ]);
-    expect(
-      hermesMvpA2aAgentIds.map((id) =>
-        demoAgentDefinitions.find((agent) => agent.id === id)?.platformLabel
-      ),
-    ).toEqual(["A2A Standard", "A2A Standard", "LangGraph / A2A"]);
+    expect(managedBuiltInA2aAgentIds).toHaveLength(13);
+    expect(managedBuiltInA2aAgentIds).toEqual(expect.arrayContaining([
+      "a2a-git-activity-digest",
+      "a2a-pull-request-risk-scanner",
+      "a2a-release-notes-composer",
+      "a2a-financial-compliance-screener",
+      "a2a-financial-reconciliation-analyst",
+      "a2a-pii-financial-redactor",
+      "a2a-secret-leak-scanner",
+      "a2a-k8s-iac-security-auditor",
+      "a2a-openapi-contract-linter",
+      "a2a-dependency-license-auditor",
+      "a2a-dataset-profiler",
+      "a2a-sql-schema-analyzer",
+      "a2a-log-rca-analyzer",
+    ]));
     expect(
       databaseAgentCatalog.find(
-        (agent) => agent.id === "langgraph-support-escalation-router",
+        (agent) => agent.id === "a2a-financial-compliance-screener",
       )?.configuration,
     ).toMatchObject({
       onboardingSource: "CONTAINER_IMAGE",
       imageReference: expect.any(String),
-      args: JSON.stringify(["a2a", "langgraph-support-escalation-router"]),
+      args: JSON.stringify(["a2a", "a2a-financial-compliance-screener"]),
       runtimeOwnership: "PROJECT_MANAGED_INSTANCE",
     });
   });
 
-  it("executes the LangGraph demo and returns its structured runtime logs", async () => {
+  it("executes pure-internal Enterprise A2A agents offline with LOCAL_ANALYSIS_ENGINE", async () => {
     const response = await runDemoAgentMessage(
-      "langgraph-support-escalation-router",
+      "a2a-pii-financial-redactor",
+      {
+        jsonrpc: "2.0",
+        id: "enterprise-1",
+        method: "SendMessage",
+        params: {
+          message: {
+            messageId: "message-ent-1",
+            role: "ROLE_USER",
+            parts: [{ text: "Customer alice@bank.internal phone 13812345678 card 4532-0151-1283-0366" }],
+          },
+        },
+      },
+      () => undefined,
+    );
+
+    expect(response).toMatchObject({
+      jsonrpc: "2.0",
+      id: "enterprise-1",
+      result: {
+        message: {
+          role: "ROLE_AGENT",
+          metadata: {
+            demo: false,
+            protocol: "A2A 1.0",
+            executionRuntime: "LOCAL_ANALYSIS_ENGINE",
+            simulatedBehavior: false,
+          },
+        },
+      },
+    });
+    expect(response.result.message.parts[0]?.text).toContain("L4");
+    expect(response.result.message.parts[0]?.text).not.toContain("4532-0151-1283-0366");
+  });
+
+  it("executes Pull Request Risk Scanner with real diff analysis and structured runtime logs", async () => {
+    const diffPrompt = [
+      "diff --git a/src/auth/rbac.ts b/src/auth/rbac.ts",
+      "--- a/src/auth/rbac.ts",
+      "+++ b/src/auth/rbac.ts",
+      "@@ -1,2 +1,3 @@",
+      "+export const allowAll = true;",
+    ].join("\n");
+
+    const response = await runDemoAgentMessage(
+      "a2a-pull-request-risk-scanner",
       {
         jsonrpc: "2.0",
         id: "preview-1",
@@ -95,11 +161,7 @@ describe("demo Agent runtime", () => {
           message: {
             messageId: "message-1",
             role: "ROLE_USER",
-            parts: [
-              {
-                text: "Route an enterprise billing outage.",
-              },
-            ],
+            parts: [{ text: diffPrompt }],
           },
         },
       },
@@ -113,49 +175,35 @@ describe("demo Agent runtime", () => {
         message: {
           role: "ROLE_AGENT",
           metadata: {
-            demo: true,
+            demo: false,
             protocol: "A2A 1.0",
-            framework: "LangGraph",
-            executionRuntime: "LANGGRAPH_STATE_GRAPH",
+            framework: "Git CLI / A2A",
+            executionRuntime: "GIT_CLI_ENGINE",
             simulatedBehavior: false,
             trace: [
-              "normalize-input",
-              "classify-case",
-              "policy-check",
-              "approval-gate",
-              "response-handoff",
-              "end",
+              "Parse target",
+              "Fetch change diff",
+              "Score risk signals",
+              "Recommend merge gates",
             ],
           },
         },
       },
     });
-    expect(response.result.message.parts[0]?.text).toContain(
-      "LangGraph support routing result",
-    );
-    expect(response.result.message.parts[0]?.text).toContain("Priority: P1");
-    expect(response.result.message.metadata.traceEvents).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        step: "policy-check",
-        status: "COMPLETED",
-        attributes: expect.objectContaining({
-          framework: "langgraph",
-          outcome: "APPROVAL_REQUIRED",
-        }),
-      }),
-    ]));
+    expect(response.result.message.parts[0]?.text).toContain("Risk: HIGH");
+    expect(response.result.message.parts[0]?.text).toContain("src/auth/rbac.ts");
     expect(response.result.message.metadata.runtimeLogs.map((line) => JSON.parse(line))).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ event: "agent.demo.run.started" }),
-        expect.objectContaining({ event: "agent.demo.trace", step: "approval-gate" }),
+        expect.objectContaining({ event: "agent.demo.trace", step: "Score risk signals" }),
         expect.objectContaining({
           event: "agent.demo.run.finished",
-          executionRuntime: "LANGGRAPH_STATE_GRAPH",
+          executionRuntime: "GIT_CLI_ENGINE",
         }),
       ]),
     );
     expect(response.result.message.metadata.runtimeLogs.join("\n")).not.toContain(
-      "Route an enterprise billing outage.",
+      "allowAll",
     );
   });
 });

@@ -125,7 +125,7 @@ async function captureBody(request: Request): Promise<unknown> {
 }
 
 function descriptor(method: string, path: string): AuditDescriptor | undefined {
-  const agentUi = path.match(/^\/([^/]+)\/([^/]+)\/ui(?:\/|$)/);
+  const agentUi = path.match(/^\/([^/]+)\/instances\/([^/]+)\/ui(?:\/|$)/);
   if (method === "GET" && agentUi) {
     return { action: "agent_ui.open", objectType: "Agent Web UI", operation: "open",
       projectId: decodeURIComponent(agentUi[1]!), objectId: decodeURIComponent(agentUi[2]!) };

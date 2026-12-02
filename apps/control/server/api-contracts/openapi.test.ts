@@ -101,13 +101,30 @@ describe("business API contracts", () => {
       const operation = document.paths[contract.path]![contract.method] as {
         responses: Record<string, unknown>;
         "x-tali-capabilities"?: string[];
+        "x-tali-scope"?: string;
       };
+      expect(operation["x-tali-scope"], `${contract.method} ${contract.path}`).toMatch(
+        /^(?:platform|department|project|personal|runtime-bridge|public)$/,
+      );
       if ((contract.auth ?? "session") === "session") {
         expect(operation.responses["401"]).toBeDefined();
+      }
+      if (contract.path.startsWith("/departments/{departmentId}")) {
+        expect(operation.responses["403"]).toBeDefined();
       }
       if (contract.path.startsWith("/projects/{projectId}")) {
         expect(operation.responses["403"]).toBeDefined();
         expect(operation["x-tali-capabilities"]?.length).toBeGreaterThan(0);
+      }
+    }
+
+    // Every declared tag must appear in x-tagGroups and every used tag must be declared.
+    const declaredTags = new Set(document.tags.map((t) => t.name));
+    const groupedTags = new Set(document["x-tagGroups"].flatMap((g) => g.tags));
+    expect(groupedTags).toEqual(declaredTags);
+    for (const contract of apiContracts) {
+      for (const tag of contract.tags) {
+        expect(declaredTags.has(tag), `Undeclared tag: ${tag}`).toBe(true);
       }
     }
   });

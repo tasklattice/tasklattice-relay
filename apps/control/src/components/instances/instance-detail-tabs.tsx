@@ -17,8 +17,6 @@ const labels: Record<InstanceDetailTab, string> = {
   overview: "Overview",
   tools: "Tools & Knowledge",
   identity: "Identity & Access",
-  runs: "Runs & Traces",
-  runtime: "Runtime",
   logs: "Logs",
   terminal: "Terminal",
 };
@@ -27,18 +25,21 @@ export function InstanceTabs({
   active,
   instanceId,
   logs,
-  runtime,
+  showTerminal = true,
   terminal,
 }: {
   active: InstanceDetailTab;
   instanceId: string;
   logs?: { enabled: boolean; disabledReason?: string };
-  runtime?: { enabled: boolean; disabledReason?: string };
-  terminal: InstanceAccessState["terminal"];
+  showTerminal?: boolean;
+  terminal?: InstanceAccessState["terminal"];
 }) {
   const projectId = useCurrentProjectId();
   const navRef = useRef<HTMLElement>(null);
   const activeTabRef = useRef<HTMLElement>(null);
+  const visibleTabs = showTerminal
+    ? instanceDetailTabs
+    : instanceDetailTabs.filter((tab) => tab !== "terminal");
 
   useEffect(() => {
     const nav = navRef.current;
@@ -61,15 +62,13 @@ export function InstanceTabs({
         className="-mx-1 snap-x snap-proximity overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <TabsList variant="line" className="min-w-max px-1">
-          {instanceDetailTabs.map((tab) => {
+          {visibleTabs.map((tab) => {
             const access =
               tab === "terminal"
                 ? terminal
                 : tab === "logs"
                   ? logs
-                  : tab === "runtime"
-                    ? runtime
-                    : undefined;
+                  : undefined;
             const disabled = access ? !access.enabled : false;
             const divider =
               tab === "terminal" ? (

@@ -53,8 +53,8 @@ describe("instance detail model", () => {
     expect(normalizeInstanceDetailTab("overview")).toBe("overview");
     expect(normalizeInstanceDetailTab("tools")).toBe("tools");
     expect(normalizeInstanceDetailTab("identity")).toBe("identity");
-    expect(normalizeInstanceDetailTab("runs")).toBe("runs");
-    expect(normalizeInstanceDetailTab("runtime")).toBe("runtime");
+    expect(normalizeInstanceDetailTab("runs")).toBe("overview");
+    expect(normalizeInstanceDetailTab("runtime")).toBe("logs");
     expect(normalizeInstanceDetailTab("logs")).toBe("logs");
     expect(normalizeInstanceDetailTab("terminal")).toBe("terminal");
     expect(normalizeInstanceDetailTab("unknown")).toBe("overview");

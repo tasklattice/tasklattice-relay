@@ -12,7 +12,10 @@ import type {
   InstanceLifecycleOperation,
   AgentGardenEntry,
   AgentGardenSnapshot,
+  AgentProfile,
   A2aAgentInstance,
+  CreateAgentProfileInput,
+  UpdateAgentProfileInput,
   ProjectAgentRuntimeInstance,
   CreateVectorDatabaseDefinitionInput,
   CreateVectorFolderInput,
@@ -32,6 +35,10 @@ import type {
   ModelCostTrendGranularity,
   ModelCostTrendResponse,
   CreateMcpServerDefinitionInput,
+  DiscoverMcpRegistryInput,
+  McpRegistryListResponse,
+  McpRegistryServer,
+  McpRegistryServerResponse,
   CreateModelDeploymentInput,
   CreateProviderConnectionInput,
   CreateSandboxPolicyInput,
@@ -473,6 +480,36 @@ export const api = {
       method: "POST",
       body: "{}",
     }),
+  listMcpRegistryServers: (search?: string) => {
+    const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    return request<McpRegistryListResponse>(`/api/v1/mcp-registry/v0.1/servers${query}`);
+  },
+  discoverExternalMcpRegistry: (input: DiscoverMcpRegistryInput) =>
+    request<McpRegistryListResponse>("/api/v1/mcp-registry/discover", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  publishMcpRegistryServer: (manifest: McpRegistryServer) =>
+    request<McpRegistryServerResponse>("/api/v1/mcp-registry/v0.1/publish", {
+      method: "POST",
+      body: JSON.stringify(manifest),
+    }),
+  listProfiles: async () =>
+    (await request<{ data: AgentProfile[] }>("/api/v1/profiles")).data,
+  createProfile: (input: CreateAgentProfileInput) =>
+    request<AgentProfile>("/api/v1/profiles", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateProfile: (profileId: string, input: UpdateAgentProfileInput) =>
+    request<AgentProfile>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  deleteProfile: (profileId: string) =>
+    request<{ message: string }>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, {
+      method: "DELETE",
+    }),
   createVectorDatabase: (input: CreateVectorDatabaseDefinitionInput) =>
     request<VectorDatabaseDefinition>("/api/v1/catalog/vector-databases", {
       method: "POST",
@@ -872,6 +909,77 @@ export const api = {
     request<Agent>(`/api/v1/instances/${encodeURIComponent(id)}/access-policies`, {
       method: "PUT",
       body: JSON.stringify({ accessPolicyIds }),
+    }),
+  getAgentResources: (id: string) =>
+    request<{
+      collectedAt: string;
+      runtime: {
+        type: string;
+        sandboxName: string;
+        namespace: string;
+        podPhase?: string;
+        podIP?: string;
+        nodeName?: string;
+        restartCount?: number;
+        startedAt?: string;
+      };
+      cpu: {
+        usedMillicores: number | null;
+        requestMillicores: number | null;
+        limitMillicores: number | null;
+        usagePercent: number | null;
+      };
+      memory: {
+        usedBytes: number | null;
+        requestBytes: number | null;
+        limitBytes: number | null;
+        usagePercent: number | null;
+      };
+      storage: {
+        attached: boolean;
+        isCodingAgent: boolean;
+        claimName?: string;
+        mountPath?: string;
+        storageClass?: string;
+        accessMode?: string;
+        phase?: string;
+        usedBytes: number | null;
+        capacityBytes: number | null;
+        usagePercent: number | null;
+      };
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/resources`),
+  updateAgentCapabilities: (
+    id: string,
+    input: {
+      skillIds?: string[];
+      mcpServerIds?: string[];
+      knowledgeSourceIds?: string[];
+      durableMemoryId?: string | null;
+    },
+  ) =>
+    request<{
+      instance: Agent;
+      reloadScheduled?: boolean;
+      reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/capabilities`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  updateAgentSkills: (id: string, skillIds: string[]) =>
+    request<{
+      instance: Agent;
+      reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/skills`, {
+      method: "PUT",
+      body: JSON.stringify({ skillIds }),
+    }),
+  reloadAgentSkills: (id: string) =>
+    request<{
+      instance: Agent;
+      reloadScheduled?: boolean;
+      reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/reload-skills`, {
+      method: "POST",
     }),
   createTerminalSession: (id: string, targetId: string) =>
     request<TerminalSessionResponse>(
