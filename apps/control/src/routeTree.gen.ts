@@ -18,10 +18,12 @@ import { Route as ProjectIdCostRouteImport } from './routes/$projectId/cost'
 import { Route as ProjectIdHelpRouteImport } from './routes/$projectId/help'
 import { Route as ProjectIdMcpServersRouteImport } from './routes/$projectId/mcp-servers'
 import { Route as ProjectIdNotificationsRouteImport } from './routes/$projectId/notifications'
+import { Route as ProjectIdPersonasRouteImport } from './routes/$projectId/personas'
 import { Route as ProjectIdRuntimeRouteImport } from './routes/$projectId/runtime'
 import { Route as ProjectIdRuntimePoliciesRouteImport } from './routes/$projectId/runtime-policies'
 import { Route as ProjectIdSkillsRouteImport } from './routes/$projectId/skills'
 import { Route as ProjectIdTracesRouteImport } from './routes/$projectId/traces'
+import { Route as ProjectIdWorkloadIdentityRouteImport } from './routes/$projectId/workload-identity'
 import { Route as ProjectIdWorksRouteImport } from './routes/$projectId/works'
 import { Route as DepartmentsDepartmentIdRouteImport } from './routes/departments/$departmentId'
 import { Route as PlatformSettingsRouteImport } from './routes/platform/settings'
@@ -32,6 +34,7 @@ import { Route as ProjectIdAgentGardenAgentIdRouteImport } from './routes/$proje
 import { Route as ProjectIdAgentsIndexRouteImport } from './routes/$projectId/agents/index'
 import { Route as ProjectIdAgentsAgentIdRouteImport } from './routes/$projectId/agents/$agentId'
 import { Route as ProjectIdAuditLogsIndexRouteImport } from './routes/$projectId/audit-logs/index'
+import { Route as ProjectIdChatChar123ConversationIdChar125RouteImport } from './routes/$projectId/chat.{-$conversationId}'
 import { Route as ProjectIdInstancesIndexRouteImport } from './routes/$projectId/instances/index'
 import { Route as ProjectIdInstancesInstanceIdRouteImport } from './routes/$projectId/instances/$instanceId'
 import { Route as ProjectIdMemoryIndexRouteImport } from './routes/$projectId/memory/index'
@@ -88,6 +91,11 @@ const ProjectIdNotificationsRoute = ProjectIdNotificationsRouteImport.update({
   path: '/$projectId/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectIdPersonasRoute = ProjectIdPersonasRouteImport.update({
+  id: '/$projectId/personas',
+  path: '/$projectId/personas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectIdRuntimeRoute = ProjectIdRuntimeRouteImport.update({
   id: '/$projectId/runtime',
   path: '/$projectId/runtime',
@@ -109,6 +117,12 @@ const ProjectIdTracesRoute = ProjectIdTracesRouteImport.update({
   path: '/$projectId/traces',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectIdWorkloadIdentityRoute =
+  ProjectIdWorkloadIdentityRouteImport.update({
+    id: '/$projectId/workload-identity',
+    path: '/$projectId/workload-identity',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProjectIdWorksRoute = ProjectIdWorksRouteImport.update({
   id: '/$projectId/works',
   path: '/$projectId/works',
@@ -163,6 +177,12 @@ const ProjectIdAuditLogsIndexRoute = ProjectIdAuditLogsIndexRouteImport.update({
   path: '/$projectId/audit-logs/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectIdChatChar123ConversationIdChar125Route =
+  ProjectIdChatChar123ConversationIdChar125RouteImport.update({
+    id: '/$projectId/chat/{-$conversationId}',
+    path: '/$projectId/chat/{-$conversationId}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProjectIdInstancesIndexRoute = ProjectIdInstancesIndexRouteImport.update({
   id: '/$projectId/instances/',
   path: '/$projectId/instances/',
@@ -227,10 +247,12 @@ export interface FileRoutesByFullPath {
   '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
+  '/$projectId/personas': typeof ProjectIdPersonasRoute
   '/$projectId/runtime': typeof ProjectIdRuntimeRoute
   '/$projectId/runtime-policies': typeof ProjectIdRuntimePoliciesRoute
   '/$projectId/skills': typeof ProjectIdSkillsRoute
   '/$projectId/traces': typeof ProjectIdTracesRoute
+  '/$projectId/workload-identity': typeof ProjectIdWorkloadIdentityRoute
   '/$projectId/works': typeof ProjectIdWorksRoute
   '/departments/$departmentId': typeof DepartmentsDepartmentIdRoute
   '/platform/settings': typeof PlatformSettingsRoute
@@ -238,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
   '/$projectId/requests/new': typeof ProjectIdRequestsNewRoute
@@ -262,10 +285,12 @@ export interface FileRoutesByTo {
   '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
+  '/$projectId/personas': typeof ProjectIdPersonasRoute
   '/$projectId/runtime': typeof ProjectIdRuntimeRoute
   '/$projectId/runtime-policies': typeof ProjectIdRuntimePoliciesRoute
   '/$projectId/skills': typeof ProjectIdSkillsRoute
   '/$projectId/traces': typeof ProjectIdTracesRoute
+  '/$projectId/workload-identity': typeof ProjectIdWorkloadIdentityRoute
   '/$projectId/works': typeof ProjectIdWorksRoute
   '/departments/$departmentId': typeof DepartmentsDepartmentIdRoute
   '/platform/settings': typeof PlatformSettingsRoute
@@ -273,6 +298,7 @@ export interface FileRoutesByTo {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
   '/$projectId/requests/new': typeof ProjectIdRequestsNewRoute
@@ -298,10 +324,12 @@ export interface FileRoutesById {
   '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
+  '/$projectId/personas': typeof ProjectIdPersonasRoute
   '/$projectId/runtime': typeof ProjectIdRuntimeRoute
   '/$projectId/runtime-policies': typeof ProjectIdRuntimePoliciesRoute
   '/$projectId/skills': typeof ProjectIdSkillsRoute
   '/$projectId/traces': typeof ProjectIdTracesRoute
+  '/$projectId/workload-identity': typeof ProjectIdWorkloadIdentityRoute
   '/$projectId/works': typeof ProjectIdWorksRoute
   '/departments/$departmentId': typeof DepartmentsDepartmentIdRoute
   '/platform/settings': typeof PlatformSettingsRoute
@@ -309,6 +337,7 @@ export interface FileRoutesById {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
   '/$projectId/requests/new': typeof ProjectIdRequestsNewRoute
@@ -335,10 +364,12 @@ export interface FileRouteTypes {
     | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
+    | '/$projectId/personas'
     | '/$projectId/runtime'
     | '/$projectId/runtime-policies'
     | '/$projectId/skills'
     | '/$projectId/traces'
+    | '/$projectId/workload-identity'
     | '/$projectId/works'
     | '/departments/$departmentId'
     | '/platform/settings'
@@ -346,6 +377,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
     | '/$projectId/requests/new'
@@ -370,10 +402,12 @@ export interface FileRouteTypes {
     | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
+    | '/$projectId/personas'
     | '/$projectId/runtime'
     | '/$projectId/runtime-policies'
     | '/$projectId/skills'
     | '/$projectId/traces'
+    | '/$projectId/workload-identity'
     | '/$projectId/works'
     | '/departments/$departmentId'
     | '/platform/settings'
@@ -381,6 +415,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
     | '/$projectId/requests/new'
@@ -405,10 +440,12 @@ export interface FileRouteTypes {
     | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
+    | '/$projectId/personas'
     | '/$projectId/runtime'
     | '/$projectId/runtime-policies'
     | '/$projectId/skills'
     | '/$projectId/traces'
+    | '/$projectId/workload-identity'
     | '/$projectId/works'
     | '/departments/$departmentId'
     | '/platform/settings'
@@ -416,6 +453,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
     | '/$projectId/requests/new'
@@ -441,10 +479,12 @@ export interface RootRouteChildren {
   ProjectIdHelpRoute: typeof ProjectIdHelpRoute
   ProjectIdMcpServersRoute: typeof ProjectIdMcpServersRoute
   ProjectIdNotificationsRoute: typeof ProjectIdNotificationsRoute
+  ProjectIdPersonasRoute: typeof ProjectIdPersonasRoute
   ProjectIdRuntimeRoute: typeof ProjectIdRuntimeRoute
   ProjectIdRuntimePoliciesRoute: typeof ProjectIdRuntimePoliciesRoute
   ProjectIdSkillsRoute: typeof ProjectIdSkillsRoute
   ProjectIdTracesRoute: typeof ProjectIdTracesRoute
+  ProjectIdWorkloadIdentityRoute: typeof ProjectIdWorkloadIdentityRoute
   ProjectIdWorksRoute: typeof ProjectIdWorksRoute
   DepartmentsDepartmentIdRoute: typeof DepartmentsDepartmentIdRoute
   PlatformSettingsRoute: typeof PlatformSettingsRoute
@@ -452,6 +492,7 @@ export interface RootRouteChildren {
   ProjectIdAccessPoliciesPolicyIdRoute: typeof ProjectIdAccessPoliciesPolicyIdRoute
   ProjectIdAgentGardenAgentIdRoute: typeof ProjectIdAgentGardenAgentIdRoute
   ProjectIdAgentsAgentIdRoute: typeof ProjectIdAgentsAgentIdRoute
+  ProjectIdChatChar123ConversationIdChar125Route: typeof ProjectIdChatChar123ConversationIdChar125Route
   ProjectIdInstancesInstanceIdRoute: typeof ProjectIdInstancesInstanceIdRoute
   ProjectIdMemoryMemoryIdRoute: typeof ProjectIdMemoryMemoryIdRoute
   ProjectIdRequestsNewRoute: typeof ProjectIdRequestsNewRoute
@@ -533,6 +574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectIdNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$projectId/personas': {
+      id: '/$projectId/personas'
+      path: '/$projectId/personas'
+      fullPath: '/$projectId/personas'
+      preLoaderRoute: typeof ProjectIdPersonasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$projectId/runtime': {
       id: '/$projectId/runtime'
       path: '/$projectId/runtime'
@@ -559,6 +607,13 @@ declare module '@tanstack/react-router' {
       path: '/$projectId/traces'
       fullPath: '/$projectId/traces'
       preLoaderRoute: typeof ProjectIdTracesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$projectId/workload-identity': {
+      id: '/$projectId/workload-identity'
+      path: '/$projectId/workload-identity'
+      fullPath: '/$projectId/workload-identity'
+      preLoaderRoute: typeof ProjectIdWorkloadIdentityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$projectId/works': {
@@ -629,6 +684,13 @@ declare module '@tanstack/react-router' {
       path: '/$projectId/audit-logs'
       fullPath: '/$projectId/audit-logs/'
       preLoaderRoute: typeof ProjectIdAuditLogsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$projectId/chat/{-$conversationId}': {
+      id: '/$projectId/chat/{-$conversationId}'
+      path: '/$projectId/chat/{-$conversationId}'
+      fullPath: '/$projectId/chat/{-$conversationId}'
+      preLoaderRoute: typeof ProjectIdChatChar123ConversationIdChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$projectId/instances/': {
@@ -713,10 +775,12 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectIdHelpRoute: ProjectIdHelpRoute,
   ProjectIdMcpServersRoute: ProjectIdMcpServersRoute,
   ProjectIdNotificationsRoute: ProjectIdNotificationsRoute,
+  ProjectIdPersonasRoute: ProjectIdPersonasRoute,
   ProjectIdRuntimeRoute: ProjectIdRuntimeRoute,
   ProjectIdRuntimePoliciesRoute: ProjectIdRuntimePoliciesRoute,
   ProjectIdSkillsRoute: ProjectIdSkillsRoute,
   ProjectIdTracesRoute: ProjectIdTracesRoute,
+  ProjectIdWorkloadIdentityRoute: ProjectIdWorkloadIdentityRoute,
   ProjectIdWorksRoute: ProjectIdWorksRoute,
   DepartmentsDepartmentIdRoute: DepartmentsDepartmentIdRoute,
   PlatformSettingsRoute: PlatformSettingsRoute,
@@ -724,6 +788,8 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectIdAccessPoliciesPolicyIdRoute: ProjectIdAccessPoliciesPolicyIdRoute,
   ProjectIdAgentGardenAgentIdRoute: ProjectIdAgentGardenAgentIdRoute,
   ProjectIdAgentsAgentIdRoute: ProjectIdAgentsAgentIdRoute,
+  ProjectIdChatChar123ConversationIdChar125Route:
+    ProjectIdChatChar123ConversationIdChar125Route,
   ProjectIdInstancesInstanceIdRoute: ProjectIdInstancesInstanceIdRoute,
   ProjectIdMemoryMemoryIdRoute: ProjectIdMemoryMemoryIdRoute,
   ProjectIdRequestsNewRoute: ProjectIdRequestsNewRoute,
@@ -744,12 +810,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

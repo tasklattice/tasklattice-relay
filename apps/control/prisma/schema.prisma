@@ -527,6 +527,7 @@ model Project {
   deletedBy                           String?   @map("deleted_by")
   inheritedDepartmentDefaults         Json?     @map("inherited_department_defaults")
   inheritedDepartmentSettingsRevision Int?      @map("inherited_department_settings_revision")
+  personalHermesTemplateInstanceId     String?   @map("personal_hermes_template_instance_id")
 
   department                   Department                               @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   creator                      User                                     @relation("ProjectCreator", fields: [createdBy], references: [id])

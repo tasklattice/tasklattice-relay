@@ -96,11 +96,13 @@ export function generateAgentNameSuffix(): AgentNameSuffix {
 /**
  * Generates a Kubernetes RFC 1123 DNS-label compliant Agent name:
  * `<persona>-<harness>-<adjective>-<animal>-<hash>` (max 63 chars).
+ * Prefers the Persona's display name when provided, falling back to its ID.
  */
 export function buildAgentName(
   harnessId: AgentPlatformId,
   personaId: string,
   suffix: AgentNameSuffix,
+  personaName?: string | null,
 ): string {
   const harnessSlug = normalizeK8sResourceName(harnessId, 12) || "agent";
   const adjSlug = normalizeK8sResourceName(suffix.adjective, 12) || "swift";
@@ -108,9 +110,11 @@ export function buildAgentName(
   const hashSlug = normalizeK8sResourceName(suffix.hash, 6) || "0000";
   const tail = `${harnessSlug}-${adjSlug}-${animalSlug}-${hashSlug}`;
   const maxPersonaLength = Math.min(24, Math.max(4, K8S_DNS_LABEL_MAX_LENGTH - 1 - tail.length));
-  const personaSlug =
-    !personaId || personaId === BLANK_PERSONA_ID
-      ? "blank"
-      : normalizeK8sResourceName(personaId, maxPersonaLength) || "blank";
+  const isBlank = !personaId || personaId === BLANK_PERSONA_ID;
+  const personaSlug = isBlank
+    ? "blank"
+    : normalizeK8sResourceName(personaName ?? "", maxPersonaLength)
+      || normalizeK8sResourceName(personaId, maxPersonaLength)
+      || "blank";
   return normalizeK8sResourceName(`${personaSlug}-${tail}`, K8S_DNS_LABEL_MAX_LENGTH);
 }

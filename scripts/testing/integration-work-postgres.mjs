@@ -28,7 +28,7 @@ try {
   const entries = readdirSync(migrations, { withFileTypes: true }).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
   const port = run('docker', ['port', name, '5432/tcp']).trim().split(':').at(-1);
   const suites = [{ database: 'relay_work_test', variable: 'WORK_TEST_DATABASE_URL', migrate: true,
-    tests: ['server/works/work.postgres.test.ts', 'server/projects/personal-onboarding.postgres.test.ts'] }];
+    tests: ['server/works/work.postgres.test.ts', 'server/works/personal-hermes-service.test.ts', 'server/projects/personal-onboarding.postgres.test.ts'] }];
   if (process.argv.includes('--all')) suites.push(
     { database: 'relay_auth_test', variable: 'TALI_AUTH_TEST_DATABASE_URL', migrate: true,
       tests: ['server/auth/account-identity.postgres.test.ts'] },

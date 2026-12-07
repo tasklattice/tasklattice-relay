@@ -12,6 +12,8 @@ import {
   ControlledOffboardingEngine,
   DeterministicCustomerSupportEngine,
   ExpertAgentRuntime,
+  GenericAgenticEngine,
+  GenericWorkflowEngine,
   GitHubWeeklyCommitEngine,
   WorkTextEngine,
   runExpertAgentEvaluationSuite,
@@ -307,9 +309,11 @@ export class ExpertAgentTestService {
         resources: recorded.client,
         engines: [
           new GitHubWeeklyCommitEngine(),
-              new WorkTextEngine(),
+          new WorkTextEngine(),
+          new GenericAgenticEngine(),
           new DeterministicCustomerSupportEngine(),
           new ControlledOffboardingEngine(),
+          new GenericWorkflowEngine(),
         ],
       });
       result = await runtime.execute({
@@ -489,9 +493,14 @@ export class ExpertAgentTestService {
       },
       {
         id: "runtime-engine-supported",
-        passed: engineType === "WORK_TEXT" || engineType === "GITHUB_WEEKLY_COMMIT_SUMMARIZER"
-          || engineType === "DETERMINISTIC_CUSTOMER_SUPPORT"
-          || engineType === "CONTROLLED_OFFBOARDING_KNOWLEDGE",
+        passed: [
+          new WorkTextEngine(),
+          new GitHubWeeklyCommitEngine(),
+          new ControlledOffboardingEngine(),
+          new DeterministicCustomerSupportEngine(),
+          new GenericAgenticEngine(),
+          new GenericWorkflowEngine(),
+        ].some((engine) => engine.supports(snapshot)),
         message: "The version-pinned Expert Agent runtime supports this engine.",
       },
     ];
@@ -632,8 +641,10 @@ export class ExpertAgentTestService {
             engines: [
               new GitHubWeeklyCommitEngine(),
               new WorkTextEngine(),
+              new GenericAgenticEngine(),
               new DeterministicCustomerSupportEngine(),
               new ControlledOffboardingEngine(),
+              new GenericWorkflowEngine(),
             ],
           });
           let result: ExpertAgentExecutionResult;
@@ -1104,6 +1115,63 @@ export class ExpertAgentTestService {
         },
       ];
     }
+    if (new GenericAgenticEngine().supports(snapshot) && snapshot.execution.mode === "AGENTIC") {
+      const assertions: Assertion[] = [
+        {
+          id: "generic-agentic-instruction",
+          passed: snapshot.execution.instruction.trim().length > 0,
+          message: "Agentic execution defines a non-empty system instruction.",
+        },
+      ];
+      const modelRoutingId = snapshot.execution.modelRoutingId;
+      if (modelRoutingId && modelRoutingId !== "unassigned-model-routing") {
+        try {
+          const routing = await new ModelRoutingResolver(this.store as ProjectStore).resolve(modelRoutingId);
+          assertions.push({
+            id: "generic-agentic-model-routing",
+            passed: routing.status === "READY",
+            message: "Bound Model Routing resolves to a validated model.",
+          });
+        } catch (error) {
+          assertions.push({
+            id: "generic-agentic-model-routing",
+            passed: false,
+            message: `Bound Model Routing failed: ${error instanceof Error ? error.message : "unknown error"}`,
+          });
+        }
+      } else {
+        assertions.push({
+          id: "generic-agentic-model-routing",
+          passed: false,
+          message: "Assign a READY Model Routing before validating or releasing this Agent.",
+        });
+      }
+      return assertions;
+    }
+
+    if (new GenericWorkflowEngine().supports(snapshot) && snapshot.execution.mode === "WORKFLOW") {
+      const execution = snapshot.execution;
+      const nodeIds = new Set(execution.nodes.map((node) => node.id));
+      return [
+        {
+          id: "generic-workflow-entrypoint",
+          passed: nodeIds.has(execution.entrypoint),
+          message: "Workflow entrypoint references an existing node.",
+        },
+        {
+          id: "generic-workflow-terminal",
+          passed: execution.nodes.some((node) => node.type === "END"),
+          message: "Workflow defines at least one END node.",
+        },
+        {
+          id: "generic-workflow-transitions",
+          passed: execution.nodes.every((node) => node.type === "END"
+            || execution.transitions.some((transition) => transition.from === node.id)),
+          message: "Every non-END node has an explicit outgoing transition.",
+        },
+      ];
+    }
+
     return [{ id: "engine-functional-support", passed: false, message: "No functional validator supports this engine." }];
   }
 }

@@ -3,6 +3,7 @@ import { LoaderCircle, RotateCcw } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { Button } from "@/components/ui/button";
+import { hermesChatReturnPath } from "@/features/works/hermes-chat-route";
 import type { AccessContextOption } from "@/services/access-context";
 import { useAccessContext } from "./access-context-provider";
 
@@ -31,7 +32,10 @@ export function AccessContextGuard({ children }: { children: ReactNode }) {
     if (loading || error) return;
     if (!active && options.length === 1) {
       void select(options[0]!).then((selected) => {
-        window.location.replace(selected.target);
+        const chatReturn = hermesChatReturnPath(pathname);
+        window.location.replace(selected.roleId === "ROLE_USER" && chatReturn && routeMatchesAccessContext(chatReturn, selected)
+          ? chatReturn
+          : selected.target);
       });
       return;
     }

@@ -755,9 +755,163 @@ def reload_skills(options_path=None, handle_path=None, instructions_path=None):
     }
 
 
+def _normalize_spiffe_socket(raw: str | None) -> str:
+    value = (raw or '/run/spire/sockets/spire-agent.sock').strip()
+    if value.startswith('unix://'):
+        value = value[len('unix://'):]
+    return value or '/run/spire/sockets/spire-agent.sock'
+
+
+def _parse_spiffe_timestamp(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    match = re.match(r'^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+\+0000\s+UTC$', cleaned)
+    if match:
+        return f'{match.group(1)}T{match.group(2)}Z'
+    return cleaned
+
+
+def fetch_spiffe_svid(audience: str = 'tali-runtime-bridge', include_token: bool = False) -> dict:
+    socket_path = _normalize_spiffe_socket(os.environ.get('SPIFFE_ENDPOINT_SOCKET'))
+    spire_bin = shutil.which('spire-agent') or '/usr/local/bin/spire-agent'
+    if not os.path.exists(socket_path):
+        return {
+            'available': False,
+            'socketMounted': False,
+            'socketPath': socket_path,
+            'error': f'SPIFFE Workload API socket not found at {socket_path}',
+        }
+    if not os.path.exists(spire_bin):
+        return {
+            'available': False,
+            'socketMounted': True,
+            'socketPath': socket_path,
+            'error': 'spire-agent CLI not installed in container image',
+        }
+    import tempfile
+    serial_number = None
+    fingerprint_sha256 = None
+    with tempfile.TemporaryDirectory(prefix='tali-svid-') as tmpdir:
+        proc = subprocess.run(
+            [spire_bin, 'api', 'fetch', 'x509', '-socketPath', socket_path, '-write', tmpdir],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return {
+                'available': False,
+                'socketMounted': True,
+                'socketPath': socket_path,
+                'error': (proc.stderr or proc.stdout or 'Failed to fetch X.509-SVID').strip(),
+            }
+        stdout = proc.stdout or ''
+        spiffe_id = None
+        hint = None
+        valid_after = None
+        valid_until = None
+        ca_valid_until = None
+        for line in stdout.splitlines():
+            if line.startswith('SPIFFE ID:'):
+                spiffe_id = line.split(':', 1)[1].strip()
+            elif line.startswith('Hint:'):
+                hint = line.split(':', 1)[1].strip()
+            elif line.startswith('SVID Valid After:'):
+                valid_after = _parse_spiffe_timestamp(line.split(':', 1)[1])
+            elif line.startswith('SVID Valid Until:'):
+                valid_until = _parse_spiffe_timestamp(line.split(':', 1)[1])
+            elif line.startswith('CA #1 Valid Until:'):
+                ca_valid_until = _parse_spiffe_timestamp(line.split(':', 1)[1])
+
+        cert_path = Path(tmpdir) / 'svid.0.pem'
+        openssl_bin = shutil.which('openssl')
+        if cert_path.is_file() and openssl_bin:
+            info = subprocess.run(
+                [openssl_bin, 'x509', '-in', str(cert_path), '-noout', '-serial', '-fingerprint', '-sha256'],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if info.returncode == 0:
+                for line in (info.stdout or '').splitlines():
+                    if line.startswith('serial='):
+                        serial_number = line.split('=', 1)[1].strip()
+                    elif 'Fingerprint=' in line:
+                        fingerprint_sha256 = line.split('=', 1)[1].strip()
+
+    jwt_supported = False
+    jwt_issuer = None
+    jwt_exp = None
+    jwt_token = None
+    jwt_proc = subprocess.run(
+        [spire_bin, 'api', 'fetch', 'jwt', '-audience', audience, '-socketPath', socket_path],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if jwt_proc.returncode == 0:
+        for line in (jwt_proc.stdout or '').splitlines():
+            candidate = line.strip()
+            if candidate.startswith('eyJ') and candidate.count('.') == 2:
+                jwt_supported = True
+                if include_token:
+                    jwt_token = candidate
+                try:
+                    payload_b64 = candidate.split('.')[1]
+                    payload_b64 += '=' * (-len(payload_b64) % 4)
+                    claims = json.loads(base64.urlsafe_b64decode(payload_b64).decode('utf-8'))
+                    jwt_issuer = claims.get('iss')
+                    exp_val = claims.get('exp')
+                    if isinstance(exp_val, (int, float)):
+                        jwt_exp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(exp_val))
+                except Exception:
+                    pass
+                break
+
+    result = {
+        'available': bool(spiffe_id),
+        'socketMounted': True,
+        'socketPath': socket_path,
+        'spiffeId': spiffe_id,
+        'hint': hint,
+        'validAfter': valid_after,
+        'validUntil': valid_until,
+        'caValidUntil': ca_valid_until,
+        'serialNumber': serial_number,
+        'fingerprintSha256': fingerprint_sha256,
+        'jwtSupported': jwt_supported,
+        'jwtAudience': audience,
+        'jwtIssuer': jwt_issuer,
+        'jwtValidUntil': jwt_exp,
+    }
+    if include_token and jwt_token:
+        result['jwtToken'] = jwt_token
+    return result
+
+
 def command(action):
     if action == 'reload-skills':
         print(json.dumps(reload_skills()), flush=True)
+        return
+    if action == 'spiffe-svid':
+        audience = 'tali-runtime-bridge'
+        include_token = False
+        extra = sys.argv[2:]
+        i = 0
+        while i < len(extra):
+            if extra[i] == '--audience' and i + 1 < len(extra):
+                audience = extra[i + 1]
+                i += 2
+            elif extra[i] == '--include-token':
+                include_token = True
+                i += 1
+            else:
+                i += 1
+        print(json.dumps(fetch_spiffe_svid(audience=audience, include_token=include_token)), flush=True)
         return
     handle = runtime_handle()
     identity = ['--agent', 'main', '--runtime-id', handle['runtime_id']]

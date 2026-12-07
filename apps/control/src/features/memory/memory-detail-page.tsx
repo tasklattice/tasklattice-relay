@@ -16,17 +16,21 @@ import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-mode
 import {
   Activity,
   ArrowLeft,
+  ArrowRight,
   BrainCircuit,
   Download,
   FileText,
+  Layers,
   Link2,
   MoreHorizontal,
+  Network,
   Pencil,
   Plus,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Unlink,
 } from "lucide-react";
@@ -34,6 +38,8 @@ import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResourceActionsMenu } from "@/components/shared/resource-actions-menu";
 import { EntitySheet } from "@/components/shared/entity-sheet";
+import { StatusBadge } from "@/components/shared/status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -54,6 +60,13 @@ import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { ConversationSheet, ExperienceSheet, FactSheet } from "./memory-item-sheets";
 import {
+  CognitiveProfileSection,
+  EntitiesTab,
+  MentalModelsTab,
+  PlaygroundTab,
+  RetainMemorySheet,
+} from "./memory-hindsight-tabs";
+import {
   CursorPagination,
   errorMessage,
   formatMemoryDate,
@@ -65,10 +78,27 @@ import {
   saveDownloadedFile,
 } from "./memory-ui";
 
-export type MemoryDetailTab = "overview" | "conversations" | "facts" | "experiences" | "settings";
+export type MemoryDetailTab =
+  | "overview"
+  | "playground"
+  | "memories"
+  | "mental-models"
+  | "entities"
+  | "settings";
+export type MemoryLibraryView = "facts" | "experiences" | "observations" | "conversations";
 const PAGE_SIZE = 20;
 
-export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memoryId: string; tab: MemoryDetailTab; onTabChange: (tab: MemoryDetailTab) => void }) {
+export function MemoryDetailPage({
+  memoryId,
+  tab,
+  libraryView = "facts",
+  onTabChange: setTab,
+}: {
+  memoryId: string;
+  tab: MemoryDetailTab;
+  libraryView?: MemoryLibraryView;
+  onTabChange: (tab: MemoryDetailTab, view?: MemoryLibraryView) => void;
+}) {
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
@@ -78,6 +108,8 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameName, setRenameName] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [retainOpen, setRetainOpen] = useState(false);
+  const [playgroundPrompt, setPlaygroundPrompt] = useState("");
 
   const detail = useQuery({
     queryKey: scope.key("durable-memory", memoryId),
@@ -155,6 +187,12 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {permissions.canCurateMemory ? (
+            <Button className="h-9" onClick={() => setRetainOpen(true)}>
+              <Plus />
+              Retain
+            </Button>
+          ) : null}
           {permissions.canExportMemories ? <Button variant="outline" className="h-9" disabled={exportMemory.isPending} onClick={() => exportMemory.mutate()}><Download />{exportMemory.isPending ? "Preparing…" : "Export"}</Button> : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="size-9" aria-label={`Actions for ${memory.displayName}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
@@ -185,18 +223,92 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
         <div className="overflow-x-auto border-b">
           <TabsList variant="line" className="min-w-max border-b-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="conversations">Conversations</TabsTrigger>
-            <TabsTrigger value="facts">Facts</TabsTrigger>
-            <TabsTrigger value="experiences">Experiences</TabsTrigger>
+            <TabsTrigger value="playground">Playground</TabsTrigger>
+            <TabsTrigger value="memories">Memories</TabsTrigger>
+            <TabsTrigger value="mental-models">Mental Models</TabsTrigger>
+            <TabsTrigger value="entities">Entities</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="overview"><OverviewTab active={tab === "overview"} memoryId={memoryId} canViewContent={permissions.canViewMemoryContent} /></TabsContent>
-        <TabsContent value="conversations"><ConversationsTab active={tab === "conversations"} memoryId={memoryId} canView={permissions.canViewMemoryContent} canCurate={permissions.canCurateMemory} canDelete={permissions.canDeleteMemoryContent} canReextract={permissions.canReextractMemory} onNotice={setNotice} /></TabsContent>
-        <TabsContent value="facts"><FactsTab active={tab === "facts"} memoryId={memoryId} canView={permissions.canViewMemoryContent} canCurate={permissions.canCurateMemory} /></TabsContent>
-        <TabsContent value="experiences"><ExperiencesTab active={tab === "experiences"} memoryId={memoryId} canView={permissions.canViewMemoryContent} canCurate={permissions.canCurateMemory} /></TabsContent>
-        <TabsContent value="settings"><SettingsTab active={tab === "settings"} memory={memory} agents={agents.data ?? []} embeddingModelReady={embeddingModelReady} embeddingModelsPending={models.isPending} permissions={permissions} onDelete={() => setDeleteOpen(true)} onNotice={setNotice} onRefresh={refresh} /></TabsContent>
+        <TabsContent value="overview">
+          <OverviewTab
+            active={tab === "overview"}
+            memoryId={memoryId}
+            canViewContent={permissions.canViewMemoryContent}
+            onOpenPlayground={(q) => {
+              setPlaygroundPrompt(q);
+              setTab("playground");
+            }}
+            onOpenTab={(nextTab, nextView) => setTab(nextTab, nextView)}
+            onOpenRetain={() => setRetainOpen(true)}
+            canRetain={permissions.canCurateMemory}
+          />
+        </TabsContent>
+        <TabsContent value="playground">
+          <PlaygroundTab
+            memoryId={memoryId}
+            canView={permissions.canViewMemoryContent}
+            initialQuery={playgroundPrompt}
+          />
+        </TabsContent>
+        <TabsContent value="memories">
+          <MemoriesLibraryTab
+            active={tab === "memories"}
+            view={libraryView}
+            onViewChange={(nextView) => setTab("memories", nextView)}
+            memoryId={memoryId}
+            canView={permissions.canViewMemoryContent}
+            canCurate={permissions.canCurateMemory}
+            canDelete={permissions.canDeleteMemoryContent}
+            canReextract={permissions.canReextractMemory}
+            onNotice={setNotice}
+          />
+        </TabsContent>
+        <TabsContent value="mental-models">
+          <MentalModelsTab
+            active={tab === "mental-models"}
+            memoryId={memoryId}
+            canView={permissions.canViewMemoryContent}
+            canCurate={permissions.canCurateMemory}
+            onNotice={setNotice}
+          />
+        </TabsContent>
+        <TabsContent value="entities">
+          <EntitiesTab
+            active={tab === "entities"}
+            memoryId={memoryId}
+            canView={permissions.canViewMemoryContent}
+            canCurate={permissions.canCurateMemory}
+          />
+        </TabsContent>
+        <TabsContent value="settings">
+          <SettingsTab
+            active={tab === "settings"}
+            memory={memory}
+            agents={agents.data ?? []}
+            embeddingModelReady={embeddingModelReady}
+            embeddingModelsPending={models.isPending}
+            permissions={permissions}
+            onDelete={() => setDeleteOpen(true)}
+            onNotice={setNotice}
+            onRefresh={refresh}
+          />
+        </TabsContent>
       </Tabs>
+
+      <RetainMemorySheet
+        memoryId={memoryId}
+        memoryName={memory.displayName}
+        open={retainOpen}
+        onOpenChange={setRetainOpen}
+        onRetained={async (message) => {
+          setNotice(message);
+          await Promise.all([
+            refresh(),
+            queryClient.invalidateQueries({ queryKey: scope.key("durable-memory", memoryId) }),
+          ]);
+        }}
+      />
 
       <EntitySheet pending={rename.isPending} open={renameOpen} onOpenChange={(open) => { if (!rename.isPending) setRenameOpen(open); }} eyebrow="Durable Memory" title="Rename Memory" description="This changes the product name without changing content or the provider-side Bank." width="md" footer={<><Button variant="outline" disabled={rename.isPending} onClick={() => setRenameOpen(false)}>Cancel</Button><Button variant="edit" disabled={!renameName.trim() || rename.isPending} onClick={() => rename.mutate()}>{rename.isPending ? "Saving…" : "Save name"}</Button></>}>
         <div className="space-y-2"><Label htmlFor="memory-detail-name">Name</Label><Input id="memory-detail-name" autoFocus className="h-11" value={renameName} onChange={(event) => setRenameName(event.target.value)} maxLength={120} /></div>
@@ -224,25 +336,391 @@ export function MemoryDetailPage({ memoryId, tab, onTabChange: setTab }: { memor
   );
 }
 
-function OverviewTab({ active, canViewContent, memoryId }: { active: boolean; canViewContent: boolean; memoryId: string }) {
+function OverviewTab({
+  active,
+  canRetain,
+  canViewContent,
+  memoryId,
+  onOpenPlayground,
+  onOpenRetain,
+  onOpenTab,
+}: {
+  active: boolean;
+  canRetain: boolean;
+  canViewContent: boolean;
+  memoryId: string;
+  onOpenPlayground: (query: string) => void;
+  onOpenRetain: () => void;
+  onOpenTab: (tab: MemoryDetailTab, view?: MemoryLibraryView) => void;
+}) {
   const scope = useProjectQueryScope();
-  const query = useQuery({ queryKey: scope.key("durable-memory", memoryId, "overview"), queryFn: () => api.getMemoryOverview(memoryId), enabled: active && canViewContent });
+  const [quickQuery, setQuickQuery] = useState("");
+  const query = useQuery({
+    queryKey: scope.key("durable-memory", memoryId, "overview"),
+    queryFn: () => api.getMemoryOverview(memoryId),
+    enabled: active && canViewContent,
+  });
   if (!canViewContent) return <RestrictedContent />;
   if (query.isPending) return <TabSkeleton />;
   if (query.error || !query.data) return <MemoryErrorState error={query.error} onRetry={() => void query.refetch()} />;
+
   const counts = query.data.memory.counts;
-  return <div className="space-y-5">
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Metric label="Conversations" value={counts?.conversations ?? 0} description="Retained source history" />
-      <Metric label="Facts" value={counts?.facts ?? 0} description="Current world knowledge" />
-      <Metric label="Experiences" value={counts?.experiences ?? 0} description="Structured outcomes" />
-      <Metric label="Insights" value={counts?.insights ?? 0} description="Learned observations" />
+  const mentalModels = query.data.mentalModels ?? [];
+  const entities = query.data.entities ?? [];
+  const entitiesTotal = query.data.entitiesTotal ?? entities.length;
+  const profile = query.data.profile;
+
+  return (
+    <div className="space-y-5">
+      {/* Compact brain inventory bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-3 tabular-nums">
+          <button type="button" onClick={() => onOpenTab("memories", "facts")} className="hover:underline">
+            <strong className="font-semibold text-foreground">{counts?.facts ?? 0}</strong>{" "}
+            <span className="text-muted-foreground">Facts</span>
+          </button>
+          <span className="h-3.5 w-px bg-border" aria-hidden />
+          <button type="button" onClick={() => onOpenTab("memories", "experiences")} className="hover:underline">
+            <strong className="font-semibold text-foreground">{counts?.experiences ?? 0}</strong>{" "}
+            <span className="text-muted-foreground">Experiences</span>
+          </button>
+          <span className="h-3.5 w-px bg-border" aria-hidden />
+          <button type="button" onClick={() => onOpenTab("memories", "observations")} className="hover:underline">
+            <strong className="font-semibold text-foreground">{counts?.insights ?? 0}</strong>{" "}
+            <span className="text-muted-foreground">Observations</span>
+          </button>
+          <span className="h-3.5 w-px bg-border" aria-hidden />
+          <button type="button" onClick={() => onOpenTab("mental-models")} className="hover:underline">
+            <strong className="font-semibold text-foreground">{mentalModels.length}</strong>{" "}
+            <span className="text-muted-foreground">Mental Models</span>
+          </button>
+          <span className="h-3.5 w-px bg-border" aria-hidden />
+          <button type="button" onClick={() => onOpenTab("entities")} className="hover:underline">
+            <strong className="font-semibold text-foreground">{entitiesTotal}</strong>{" "}
+            <span className="text-muted-foreground">Entities</span>
+          </button>
+        </div>
+        {profile?.stats.lastConsolidatedAt ? (
+          <span className="text-muted-foreground">
+            Consolidated {formatRelativeMemoryDate(profile.stats.lastConsolidatedAt)}
+          </span>
+        ) : null}
+      </div>
+
+      {/* Quick Playground + Cognitive Profile */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,.75fr)]">
+        <Card>
+          <CardHeader className="border-b py-3.5">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Sparkles className="size-4 text-link" />
+              Recall &amp; Reflect Playground
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4">
+            <form
+              className="flex flex-col gap-2.5 sm:flex-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onOpenPlayground(quickQuery.trim());
+              }}
+            >
+              <Input
+                aria-label="Quick query Hindsight memory"
+                className="h-9 flex-1 text-xs"
+                placeholder="Ask a question to test Hindsight Recall or Reflect…"
+                value={quickQuery}
+                onChange={(event) => setQuickQuery(event.target.value)}
+              />
+              <Button type="submit" size="sm" variant="outline" className="gap-1.5">
+                Open Playground
+                <ArrowRight className="size-3.5" />
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between border-b py-3.5">
+            <CardTitle className="text-sm">Cognitive Profile</CardTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => onOpenTab("settings")}
+            >
+              Configure
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-2.5 p-4 text-xs">
+            <p className="line-clamp-2 leading-5 text-muted-foreground">
+              {profile?.mission || "Default Hindsight mission active. Set a domain mission and disposition traits in Settings."}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <Badge variant="outline">
+                Skepticism {profile?.disposition.skepticism ?? 3}/5
+              </Badge>
+              <Badge variant="outline">
+                Literalism {profile?.disposition.literalism ?? 3}/5
+              </Badge>
+              <Badge variant="outline">
+                Empathy {profile?.disposition.empathy ?? 3}/5
+              </Badge>
+              {profile?.directives.length ? (
+                <StatusBadge
+                  label={`${profile.directives.length} directive${profile.directives.length === 1 ? "" : "s"}`}
+                  tone="info"
+                />
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Main Brain View: Mental Models / Insights + Entities / Activity */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,.75fr)]">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between border-b py-3.5">
+            <div>
+              <CardTitle className="text-sm">Mental Models &amp; Learned Observations</CardTitle>
+              <CardDescription>Synthesized knowledge distilled from retained evidence.</CardDescription>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => onOpenTab("mental-models")}
+            >
+              View all
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {mentalModels.length > 0 ? (
+              mentalModels.slice(0, 4).map((mm) => (
+                <article key={mm.id} className="border-b p-4 last:border-b-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Layers className="size-3.5 shrink-0 text-link" />
+                        <strong className="truncate text-sm">{mm.name}</strong>
+                      </div>
+                      <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                        {mm.content || mm.sourceQuery}
+                      </p>
+                    </div>
+                    <StatusBadge
+                      label={mm.isStale ? "Stale" : "Fresh"}
+                      tone={mm.isStale ? "warning" : "success"}
+                    />
+                  </div>
+                </article>
+              ))
+            ) : query.data.learnedInsights.length > 0 ? (
+              query.data.learnedInsights.map((insight) => (
+                <InsightRow key={insight.id} insight={insight} />
+              ))
+            ) : (
+              <div className="px-6 py-10 text-center">
+                <BrainCircuit className="mx-auto size-7 text-muted-foreground" />
+                <strong className="mt-3 block text-sm">No synthesized knowledge yet</strong>
+                <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-muted-foreground">
+                  Retain a decision or run an Agent session to start building Facts, Entities, and Mental Models.
+                </p>
+                {canRetain ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-4"
+                    onClick={onOpenRetain}
+                  >
+                    <Plus className="size-3.5" />
+                    Retain first memory
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="space-y-5">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between border-b py-3.5">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Network className="size-4 text-link" />
+                Key Entities
+              </CardTitle>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => onOpenTab("entities")}
+              >
+                Explore
+              </Button>
+            </CardHeader>
+            <CardContent className="p-4">
+              {entities.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {entities.slice(0, 12).map((entity) => (
+                    <button
+                      key={entity.id}
+                      type="button"
+                      onClick={() => onOpenTab("entities")}
+                      className="inline-flex items-center gap-1.5 rounded-md border bg-muted/20 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/50"
+                    >
+                      <span>{entity.canonicalName}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {entity.mentionCount}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Entities appear automatically as Hindsight extracts people, services, and concepts.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="border-b py-3.5">
+              <CardTitle className="text-sm">Recent activity</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {query.data.recentActivity.length ? (
+                query.data.recentActivity.slice(0, 6).map((event) => (
+                  <ActivityRow key={event.id} event={event} />
+                ))
+              ) : (
+                <EmptyPanel
+                  icon={Activity}
+                  title="No activity yet"
+                  description="Retain content or bind an Agent to begin auditable history."
+                />
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,.75fr)]">
-      <Card><CardHeader className="border-b"><CardTitle>What this Memory has learned</CardTitle><CardDescription>Stable observations synthesized from retained evidence.</CardDescription></CardHeader><CardContent className="p-0">{query.data.learnedInsights.length ? query.data.learnedInsights.map((insight) => <InsightRow key={insight.id} insight={insight} />) : <EmptyPanel icon={BrainCircuit} title="No learned Insights yet" description="Insights appear after evidence-rich Conversations have been retained and consolidated." />}</CardContent></Card>
-      <Card><CardHeader className="border-b"><CardTitle>Recent activity</CardTitle><CardDescription>Lifecycle and curation events without Memory content.</CardDescription></CardHeader><CardContent className="p-0">{query.data.recentActivity.length ? query.data.recentActivity.map((event) => <ActivityRow key={event.id} event={event} />) : <EmptyPanel icon={Activity} title="No activity yet" description="Create or bind this Memory to begin its auditable history." />}</CardContent></Card>
+  );
+}
+
+function MemoriesLibraryTab({
+  active,
+  canCurate,
+  canDelete,
+  canReextract,
+  canView,
+  memoryId,
+  onNotice,
+  onViewChange,
+  view,
+}: {
+  active: boolean;
+  canCurate: boolean;
+  canDelete: boolean;
+  canReextract: boolean;
+  canView: boolean;
+  memoryId: string;
+  onNotice: (message: string) => void;
+  onViewChange: (view: MemoryLibraryView) => void;
+  view: MemoryLibraryView;
+}) {
+  if (!canView) return <RestrictedContent />;
+  const subViews: Array<{ id: MemoryLibraryView; label: string }> = [
+    { id: "facts", label: "Facts (World)" },
+    { id: "experiences", label: "Experiences" },
+    { id: "observations", label: "Observations" },
+    { id: "conversations", label: "Conversations" },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="inline-flex flex-wrap rounded-md border bg-muted/40 p-0.5">
+        {subViews.map((option) => (
+          <Button
+            key={option.id}
+            type="button"
+            size="xs"
+            variant={view === option.id ? "secondary" : "ghost"}
+            onClick={() => onViewChange(option.id)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+      {view === "facts" ? (
+        <FactsTab active={active} memoryId={memoryId} canView={canView} canCurate={canCurate} />
+      ) : view === "experiences" ? (
+        <ExperiencesTab active={active} memoryId={memoryId} canView={canView} canCurate={canCurate} />
+      ) : view === "observations" ? (
+        <ObservationsTab active={active} memoryId={memoryId} canView={canView} />
+      ) : (
+        <ConversationsTab
+          active={active}
+          memoryId={memoryId}
+          canView={canView}
+          canCurate={canCurate}
+          canDelete={canDelete}
+          canReextract={canReextract}
+          onNotice={onNotice}
+        />
+      )}
     </div>
-  </div>;
+  );
+}
+
+function ObservationsTab({ active, canView, memoryId }: { active: boolean; canView: boolean; memoryId: string }) {
+  const scope = useProjectQueryScope();
+  const [queryDraft, setQueryDraft] = useState("");
+  const [queryText, setQueryText] = useState("");
+  const [status, setStatus] = useState<"all" | MemoryItemStatus>("all");
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [history, setHistory] = useState<string[]>([]);
+  const query = useQuery({
+    queryKey: scope.key("durable-memory", memoryId, "insights", cursor ?? "first", queryText, status),
+    queryFn: () =>
+      api.listMemoryInsights(memoryId, {
+        ...(cursor ? { cursor } : {}),
+        limit: PAGE_SIZE,
+        ...(queryText ? { query: queryText } : {}),
+        ...(status === "all" ? {} : { status }),
+      }),
+    enabled: active && canView,
+  });
+  return (
+    <div className="space-y-4">
+      <FilterBar onSubmit={() => { setQueryText(queryDraft.trim()); setCursor(undefined); setHistory([]); }}>
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
+          <Input aria-label="Search Observations" className="h-11 pl-9" placeholder="Search consolidated observations" value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} />
+        </div>
+        <StatusSelect value={status} onChange={(next) => { setStatus(next); setCursor(undefined); setHistory([]); }} />
+        <Button type="submit" variant="outline" className="h-11">Search</Button>
+      </FilterBar>
+      {query.isPending ? (
+        <TabSkeleton />
+      ) : query.error ? (
+        <MemoryErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : query.data?.items.length ? (
+        <Card className="overflow-hidden">
+          <CardContent className="p-0">
+            {query.data.items.map((insight) => (
+              <InsightRow key={insight.id} insight={insight} />
+            ))}
+            <PageControls page={query.data} cursor={cursor} history={history} setCursor={setCursor} setHistory={setHistory} />
+          </CardContent>
+        </Card>
+      ) : (
+        <EmptyState
+          icon={BrainCircuit}
+          title="No Observations yet"
+          description="Observations are synthesized automatically by Hindsight consolidation from retained facts and experiences."
+        />
+      )}
+    </div>
+  );
 }
 
 function ConversationsTab({ active, canCurate, canDelete, canReextract, canView, memoryId, onNotice }: { active: boolean; canCurate: boolean; canDelete: boolean; canReextract: boolean; canView: boolean; memoryId: string; onNotice: (message: string) => void }) {
@@ -334,8 +812,18 @@ function SettingsTab({ active, agents, embeddingModelReady, embeddingModelsPendi
   };
   return <div className="overflow-hidden rounded-lg border bg-card">
     <div className="divide-y">
+      {permissions.canViewMemorySettings ? (
+        <MemorySettingsSection title="Cognitive profile">
+          <CognitiveProfileSection
+            active={active}
+            canManage={permissions.canManageMemories}
+            memoryId={memory.id}
+            onNotice={onNotice}
+          />
+        </MemorySettingsSection>
+      ) : null}
       <MemorySettingsSection title="Agent binding">
-        <div className="space-y-4">{memory.activeBinding ? <div className="flex flex-wrap items-center justify-between gap-4"><div><strong className="text-sm">{agents.find(({ id }) => id === memory.activeBinding?.instanceId)?.name ?? memory.activeBinding.instanceId}</strong><p className="mt-1 text-xs capitalize text-muted-foreground">{memory.activeBinding.runtimeType} · attached {formatMemoryDate(memory.activeBinding.attachedAt)}</p></div>{permissions.canManageMemories ? <ResourceActionsMenu resourceName={memory.displayName} actions={[{ label: "Detach Agent", icon: <Unlink />, onSelect: () => openOperation("unbind") }]} /> : null}</div> : <div className="space-y-4"><p className="text-sm text-muted-foreground">No Agent attached.</p>{permissions.canManageMemories ? <div className="flex flex-col gap-3 sm:flex-row"><Button className="h-11" disabled={embeddingModelsPending || !embeddingModelReady || !availableAgents.length} onClick={() => openOperation("bind")}><Link2 />Attach Agent</Button></div> : null}{permissions.canManageMemories && embeddingModelReady && !availableAgents.length ? <p className="text-xs text-muted-foreground">No unbound Hermes or Pi Agent is currently available.</p> : null}</div>}<div className="border-t pt-4"><h3 className="text-sm font-medium">Binding history</h3>{memory.bindingHistory.length ? <div className="mt-3 divide-y border-y">{memory.bindingHistory.map((binding) => <div key={binding.id} className="grid gap-2 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_7rem_8rem]"><span className="truncate font-mono">{binding.instanceId}</span><span className="capitalize">{binding.runtimeType}</span><span className="capitalize text-muted-foreground">{binding.status}</span></div>)}</div> : <p className="mt-2 text-sm text-muted-foreground">No binding history.</p>}</div></div>
+        <div className="space-y-4">{memory.activeBinding ? <div className="flex flex-wrap items-center justify-between gap-4"><div><strong className="text-sm">{agents.find(({ id }) => id === memory.activeBinding?.instanceId)?.name ?? memory.activeBinding.instanceId}</strong><p className="mt-1 text-xs capitalize text-muted-foreground">{memory.activeBinding.runtimeType} · attached {formatMemoryDate(memory.activeBinding.attachedAt)}</p></div>{permissions.canManageMemories ? <ResourceActionsMenu resourceName={memory.displayName} actions={[{ label: "Detach Agent", icon: <Unlink />, onSelect: () => openOperation("unbind") }]} /> : null}</div> : <div className="space-y-4"><p className="text-sm text-muted-foreground">No Agent attached.</p>{permissions.canManageMemories ? <div className="flex flex-col gap-3 sm:flex-row"><Button className="h-11" disabled={embeddingModelsPending || !embeddingModelReady || !availableAgents.length} onClick={() => openOperation("bind")}><Link2 />Attach Agent</Button></div> : null}{permissions.canManageMemories && embeddingModelReady && !availableAgents.length ? <p className="text-xs text-muted-foreground">No unbound Hermes, OpenClaw, Codex, or Claude Code Agent is currently available.</p> : null}</div>}<div className="border-t pt-4"><h3 className="text-sm font-medium">Binding history</h3>{memory.bindingHistory.length ? <div className="mt-3 divide-y border-y">{memory.bindingHistory.map((binding) => <div key={binding.id} className="grid gap-2 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_7rem_8rem]"><span className="truncate font-mono">{binding.instanceId}</span><span className="capitalize">{binding.runtimeType}</span><span className="capitalize text-muted-foreground">{binding.status}</span></div>)}</div> : <p className="mt-2 text-sm text-muted-foreground">No binding history.</p>}</div></div>
       </MemorySettingsSection>
       <MemorySettingsSection title="Retention">{Object.keys(memory.retentionPolicy).length ? <dl className="divide-y border-y">{Object.entries(memory.retentionPolicy).map(([key, value]) => <div key={key} className="grid gap-1 py-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]"><dt className="text-muted-foreground">{key}</dt><dd className="break-words font-medium">{typeof value === "string" ? value : JSON.stringify(value)}</dd></div>)}</dl> : <p className="text-sm text-muted-foreground">The Project default retention policy applies.</p>}</MemorySettingsSection>
       {permissions.canViewMemorySettings ? <MemorySettingsSection title="Provider health">{settings.isPending ? <div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div> : settings.error ? <MemoryNotice tone="error">{errorMessage(settings.error)}</MemoryNotice> : provider ? <dl className="grid gap-x-8 gap-y-4 text-sm md:grid-cols-2"><Setting label="Provider" value={provider.provider} /><Setting label="Health" value={provider.providerHealth} capitalize /><Setting label="Checked" value={formatMemoryDate(provider.checkedAt)} /><Setting label="Bank reference" value={provider.providerReferenceHint ?? "Unavailable"} mono /></dl> : null}{permissions.canManageMemories && (memory.status === "provisioning" || memory.status === "degraded") ? <div className="mt-4 flex justify-end"><ResourceActionsMenu resourceName={memory.displayName} actions={[{ label: "Retry provisioning", icon: <RefreshCw />, onSelect: () => openOperation("retry") }]} /></div> : null}</MemorySettingsSection> : null}

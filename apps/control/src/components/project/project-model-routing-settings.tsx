@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type ModelCapability,
   type DepartmentInferenceResourceAssignmentView,
@@ -11,23 +12,25 @@ import {
   type ProviderAccount,
 } from "@tali/contracts";
 import {
-  ArrowRight,
   AudioLines,
   BrainCircuit,
   Building2,
   Check,
   CircleAlert,
   Database,
+  Ellipsis,
   FileScan,
   Info,
   LockKeyhole,
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Workflow,
 } from "lucide-react";
 import { CreateModelRoutingSheet } from "@/components/providers/create-model-routing-sheet";
+import { DeleteModelRoutingSheet } from "@/components/providers/delete-model-routing-sheet";
 import { GatewaySyncStatus } from "@/components/providers/gateway-sync-status";
 import {
   InferenceManagementProvider,
@@ -41,6 +44,13 @@ import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EntitySheet } from "@/components/shared/entity-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -154,10 +164,13 @@ function ModelRoutingsSettingsContent({
 }) {
   const { client, key, scopeLabel } = useInferenceManagement();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [registerAccount, setRegisterAccount] = useState<ProviderAccount>();
   const [removingModel, setRemovingModel] = useState<ModelDeployment>();
+  const [removingRouting, setRemovingRouting] = useState<ModelRouting>();
+  const [routingSearch, setRoutingSearch] = useState("");
   const [registrationMode, setRegistrationMode] =
     useState<"existing" | "new">("existing");
   const [registrationIntent, setRegistrationIntent] =
@@ -225,6 +238,16 @@ function ModelRoutingsSettingsContent({
         queryKey: key("model-routings"),
       }),
   });
+  const removeRouting = useMutation({
+    mutationFn: (routing: ModelRouting) => client.deleteModelRouting(routing.id),
+    onSuccess: async (_result, routing) => {
+      setRemovingRouting(undefined);
+      setSuccessMessage(`Deleted ${routing.name}.`);
+      await queryClient.invalidateQueries({
+        queryKey: key("model-routings"),
+      });
+    },
+  });
   const removeModel = useMutation({
     mutationFn: (model: ModelDeployment) =>
       client.deleteModelDeployment(model.id),
@@ -270,6 +293,27 @@ function ModelRoutingsSettingsContent({
       );
     });
   }, [modelSearch, modelType, models]);
+  const modelById = useMemo(
+    () => new Map(models.map((model) => [model.id, model])),
+    [models],
+  );
+  const visibleRoutings = useMemo(() => {
+    const query = routingSearch.trim().toLowerCase();
+    if (!query) return routingItems;
+    return routingItems.filter((routing) => {
+      const target = routingSummary(routing, modelById);
+      return [
+        routing.name,
+        routing.publicModelAlias,
+        routing.description,
+        target.label,
+        target.targetText,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [modelById, routingItems, routingSearch]);
   const modelUsage = useMemo(
     () =>
       new Map(
@@ -413,97 +457,133 @@ function ModelRoutingsSettingsContent({
           </section>
         </div>
       ) : (
-        <section aria-label="Routing">
-            <div className="pb-6">
-              <PageHeader
-                title="Routing"
-                badge={<Badge variant="outline">{routingItems.length}</Badge>}
-                actions={(
-                  <div className="flex flex-wrap gap-2">
-                    {project ? (
-                      <Button variant="outline" onClick={() => setInheritanceOpen(true)}>
-                        <Building2 />Department routing
-                      </Button>
-                    ) : null}
-                    {canCreateRouting ? (
-                      <Button
-                        variant="create"
-                        disabled={!readyChatModels.length}
-                        title={readyChatModels.length ? undefined : "Register or inherit a validated text generation model first."}
-                        onClick={() => setCreateOpen(true)}
-                      >
-                        <Plus />Create Routing
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-              />
-            </div>
+        <section aria-label="Routing" className="space-y-4">
+          <PageHeader
+            title="Routing"
+            badge={<Badge variant="outline">{routingItems.length}</Badge>}
+            actions={(
+              <div className="flex flex-wrap gap-2">
+                {project ? (
+                  <Button variant="outline" onClick={() => setInheritanceOpen(true)}>
+                    <Building2 />Department routing
+                  </Button>
+                ) : null}
+                {canCreateRouting ? (
+                  readyChatModels.length ? (
+                    <Button variant="create" onClick={() => setCreateOpen(true)}>
+                      <Plus />Create Routing
+                    </Button>
+                  ) : (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span tabIndex={0} className="inline-flex">
+                          <Button variant="create" disabled>
+                            <Plus />Create Routing
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Register or inherit a validated text generation model first.
+                      </TooltipContent>
+                    </Tooltip>
+                  )
+                ) : null}
+              </div>
+            )}
+          />
 
-            {routings.isPending ? (
+          {routings.isPending ? (
+            <div className="overflow-hidden rounded-lg border bg-card">
               <LoadingState label="Loading routing…" />
-            ) : routings.error ? (
+            </div>
+          ) : routings.error ? (
+            <div className="overflow-hidden rounded-lg border bg-card">
               <ErrorState
                 message={routings.error.message}
                 onRetry={() => void routings.refetch()}
               />
-            ) : routingItems.length ? (
-              <>
-                {!defaultRouting ? (
-                  <div
-                    role="alert"
-                    className="flex gap-3 border-y border-amber-500/20 bg-amber-500/5 px-5 py-4 text-sm"
-                  >
-                    <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700" />
-                    <span>
-                      <strong className="block">No default routing</strong>
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        New Instances cannot receive model access until a Ready
-                        routing is selected.
-                      </span>
+            </div>
+          ) : routingItems.length ? (
+            <div className="space-y-3">
+              {!defaultRouting ? (
+                <div
+                  role="alert"
+                  className="flex gap-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm"
+                >
+                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <span>
+                    <strong className="block">No default routing</strong>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      New Instances cannot receive model access until a synchronized routing is set as default.
                     </span>
-                  </div>
-                ) : null}
-                {successMessage ? (
-                  <p
-                    role="status"
-                    className="border-l-2 border-emerald-500 bg-emerald-500/5 px-5 py-3 text-sm text-emerald-800"
-                  >
-                    {successMessage}
-                  </p>
-                ) : null}
-                {setDefault.error ? (
-                  <p
-                    role="alert"
-                    className="border-l-2 border-destructive bg-destructive/5 px-5 py-3 text-sm text-destructive"
-                  >
-                    {setDefault.error.message}
-                  </p>
-                ) : null}
-                <RoutingTable
-                  canReconcile={canReconcileRouting}
-                  canUpdate={canUpdateRouting}
-                  routings={routingItems}
-                  {...(refresh.isPending && refresh.variables
-                    ? { refreshingId: refresh.variables }
-                    : {})}
-                  {...(setDefault.isPending && setDefault.variables?.id
-                    ? { selectingId: setDefault.variables.id }
-                    : {})}
-                  onRefresh={(routing) => refresh.mutate(routing.id)}
-                  onSelectDefault={(routing) => {
-                    setSuccessMessage("");
-                    setDefault.mutate(routing);
-                  }}
-                  {...(departmentManaged
-                    ? { onConfigure: setEditingRouting }
-                    : {})}
-                  {...(departmentManaged ? { onAssign: setAssigningResource } : {})}
-                  scopeLabel={scopeLabel}
-                  {...(project ? { projectId: project.id } : {})}
-                />
-              </>
-            ) : (
+                  </span>
+                </div>
+              ) : null}
+              {successMessage ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-300"
+                >
+                  {successMessage}
+                </p>
+              ) : null}
+              {setDefault.error || refresh.error ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-destructive/25 bg-destructive/5 px-4 py-2.5 text-sm text-destructive"
+                >
+                  {(setDefault.error ?? refresh.error)?.message}
+                </p>
+              ) : null}
+              {routingItems.length > 4 ? (
+                <div className="relative sm:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    aria-label="Search routings"
+                    placeholder="Search routings or models…"
+                    value={routingSearch}
+                    onChange={(event) => setRoutingSearch(event.target.value)}
+                  />
+                </div>
+              ) : null}
+              <RoutingTable
+                canDelete={canDeleteRouting}
+                canReconcile={canReconcileRouting}
+                canUpdate={canUpdateRouting}
+                modelById={modelById}
+                routings={visibleRoutings}
+                total={routingItems.length}
+                {...(refresh.isPending && refresh.variables
+                  ? { refreshingId: refresh.variables }
+                  : {})}
+                {...(setDefault.isPending && setDefault.variables?.id
+                  ? { selectingId: setDefault.variables.id }
+                  : {})}
+                onDelete={(routing) => {
+                  removeRouting.reset();
+                  setRemovingRouting(routing);
+                }}
+                onRefresh={(routing) => {
+                  refresh.reset();
+                  setSuccessMessage("");
+                  refresh.mutate(routing.id);
+                }}
+                onSelectDefault={(routing) => {
+                  setDefault.reset();
+                  setSuccessMessage("");
+                  setDefault.mutate(routing);
+                }}
+                {...(departmentManaged
+                  ? { onConfigure: setEditingRouting }
+                  : {})}
+                {...(departmentManaged ? { onAssign: setAssigningResource } : {})}
+                scopeLabel={scopeLabel}
+                {...(project ? { projectId: project.id } : {})}
+              />
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border bg-card">
               <EmptyState
                 icon={<Workflow className="size-4" />}
                 title="No routing configured"
@@ -532,7 +612,8 @@ function ModelRoutingsSettingsContent({
                   ) : null
                 }
               />
-            )}
+            </div>
+          )}
         </section>
       )}
 
@@ -655,6 +736,31 @@ function ModelRoutingsSettingsContent({
           onOpenChange={(open) => {
             if (!open) setAssigningResource(undefined);
           }}
+        />
+      ) : null}
+      {removingRouting ? (
+        <DeleteModelRoutingSheet
+          consumers={removingRouting.consumers}
+          deleting={removeRouting.isPending}
+          {...(removeRouting.error instanceof Error
+            ? { error: removeRouting.error.message }
+            : {})}
+          onConfirm={() => removeRouting.mutate(removingRouting)}
+          onOpenChange={(open) => {
+            if (!open) setRemovingRouting(undefined);
+          }}
+          onViewConsumers={() => {
+            const targetId = removingRouting.id;
+            setRemovingRouting(undefined);
+            if (project) {
+              void navigate({
+                to: "/$projectId/setting/model-routings/$routingId",
+                params: { projectId: project.id, routingId: targetId },
+              });
+            }
+          }}
+          open
+          routingName={removingRouting.name}
         />
       ) : null}
     </div>
@@ -1370,8 +1476,11 @@ function ModelTable({
 }
 
 function RoutingTable({
+  canDelete,
   canReconcile,
   canUpdate,
+  modelById,
+  onDelete,
   onRefresh,
   onSelectDefault,
   onConfigure,
@@ -1381,9 +1490,13 @@ function RoutingTable({
   selectingId,
   projectId,
   scopeLabel,
+  total,
 }: {
+  canDelete: boolean;
   canReconcile: boolean;
   canUpdate: boolean;
+  modelById: Map<string, ModelDeployment>;
+  onDelete: (routing: ModelRouting) => void;
   onRefresh: (routing: ModelRouting) => void;
   onSelectDefault: (routing: ModelRouting) => void;
   onConfigure?: (routing: ModelRouting) => void;
@@ -1393,46 +1506,72 @@ function RoutingTable({
   selectingId?: string;
   projectId?: string;
   scopeLabel: "Project" | "Department";
+  total: number;
 }) {
+  if (!routings.length) {
+    return (
+      <div className="rounded-lg border bg-card px-5 py-10 text-center">
+        <Search className="mx-auto size-5 text-muted-foreground" />
+        <p className="mt-3 text-sm font-medium">No routings match this search</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Try a different routing name, alias, or target model.
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className="overflow-x-auto border-t">
-      <table className="w-full min-w-[980px] text-left">
-        <thead className="border-b bg-muted/20 text-xs text-muted-foreground">
-          <tr>
-            <th className="px-5 py-2.5 font-medium">Configuration</th>
-            <th className="px-4 py-2.5 font-medium">Strategy</th>
-            <th className="px-4 py-2.5 font-medium">Resilience</th>
-            <th className="px-4 py-2.5 font-medium">Boundary</th>
-            <th className="px-4 py-2.5 font-medium">Use</th>
-            <th className="px-5 py-2.5 text-right font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {routings.map((routing) => (
-            <RoutingRow
-              key={routing.id}
-              canReconcile={canReconcile}
-              canUpdate={canUpdate}
-              routing={routing}
-              refreshing={refreshingId === routing.id}
-              selecting={selectingId === routing.id}
-              scopeLabel={scopeLabel}
-              {...(projectId ? { projectId } : {})}
-              onRefresh={() => onRefresh(routing)}
-              onSelectDefault={() => onSelectDefault(routing)}
-              {...(onConfigure ? { onConfigure: () => onConfigure(routing) } : {})}
-              {...(onAssign ? { onAssign: () => onAssign(routing) } : {})}
-            />
-          ))}
-        </tbody>
-      </table>
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="border-b bg-muted/25 text-xs text-muted-foreground">
+            <tr>
+              <th className="px-5 py-2.5 font-medium">Routing</th>
+              <th className="px-4 py-2.5 font-medium">Target & strategy</th>
+              <th className="px-4 py-2.5 font-medium">Status</th>
+              <th className="px-4 py-2.5 font-medium">Boundary & use</th>
+              <th className="w-14 px-3 py-2.5 text-right font-medium">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {routings.map((routing) => (
+              <RoutingRow
+                key={routing.id}
+                canDelete={canDelete}
+                canReconcile={canReconcile}
+                canUpdate={canUpdate}
+                modelById={modelById}
+                routing={routing}
+                refreshing={refreshingId === routing.id}
+                selecting={selectingId === routing.id}
+                scopeLabel={scopeLabel}
+                {...(projectId ? { projectId } : {})}
+                onDelete={() => onDelete(routing)}
+                onRefresh={() => onRefresh(routing)}
+                onSelectDefault={() => onSelectDefault(routing)}
+                {...(onConfigure ? { onConfigure: () => onConfigure(routing) } : {})}
+                {...(onAssign ? { onAssign: () => onAssign(routing) } : {})}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {total > 4 ? (
+        <div className="border-t bg-muted/15 px-5 py-2.5 text-xs text-muted-foreground">
+          Showing {routings.length} of {total} routings
+        </div>
+      ) : null}
     </div>
   );
 }
 
 function RoutingRow({
+  canDelete,
   canReconcile,
   canUpdate,
+  modelById,
+  onDelete,
   onRefresh,
   onSelectDefault,
   onConfigure,
@@ -1443,8 +1582,11 @@ function RoutingRow({
   projectId,
   scopeLabel,
 }: {
+  canDelete: boolean;
   canReconcile: boolean;
   canUpdate: boolean;
+  modelById: Map<string, ModelDeployment>;
+  onDelete: () => void;
   onRefresh: () => void;
   onSelectDefault: () => void;
   onConfigure?: () => void;
@@ -1455,129 +1597,181 @@ function RoutingRow({
   projectId?: string;
   scopeLabel: "Project" | "Department";
 }) {
-  const summary = routingSummary(routing);
+  const summary = routingSummary(routing, modelById);
   const fallbackCount =
     routing.routingPolicy.fallbackModelDeploymentIds.length;
   const retries = routing.routingPolicy.retries;
   const canBecomeDefault =
     canUpdate && routing.status === "READY" && !routing.isDefault;
   const editable = routing.origin?.editable !== false;
+  const hasDetailLink = Boolean(editable && projectId);
+  const hasConfigureAction = Boolean(editable && (projectId || onConfigure));
+  const hasDefaultAction = Boolean(!routing.isDefault && canUpdate);
+  const hasRefreshAction = Boolean(canReconcile && editable);
+  const hasDeleteAction = Boolean(canDelete && editable);
+  const hasMenu = Boolean(
+    hasConfigureAction
+    || hasDefaultAction
+    || hasRefreshAction
+    || onAssign
+    || hasDeleteAction,
+  );
+  const busy = refreshing || selecting;
+
   return (
-    <tr className={cn(routing.isDefault && "bg-primary/[0.025]")}>
-      <td className="px-5 py-3">
-        <span className="flex min-w-0 items-start gap-3">
-          <span
-            className={cn(
-              "mt-0.5 grid size-8 shrink-0 place-items-center rounded-md border",
-              routing.isDefault
-                ? "border-primary/25 bg-primary/10 text-link"
-                : "text-muted-foreground",
+    <tr
+      className={cn(
+        "transition-colors hover:bg-muted/[0.18]",
+        routing.isDefault && "bg-primary/[0.025]",
+      )}
+    >
+      <td className="px-5 py-3.5 align-top">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {hasDetailLink && projectId ? (
+              <Link
+                to="/$projectId/setting/model-routings/$routingId"
+                params={{ projectId, routingId: routing.id }}
+                className="rounded-sm text-sm font-semibold text-foreground underline-offset-4 hover:text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {routing.name}
+              </Link>
+            ) : editable && onConfigure ? (
+              <button
+                type="button"
+                onClick={onConfigure}
+                className="rounded-sm text-left text-sm font-semibold text-foreground underline-offset-4 hover:text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {routing.name}
+              </button>
+            ) : (
+              <strong className="text-sm font-semibold">{routing.name}</strong>
             )}
-          >
-            {routing.isDefault
-              ? <Check className="size-4" />
-              : <Workflow className="size-4" />}
-          </span>
-          <span className="min-w-0">
-            <span className="flex flex-wrap items-center gap-2">
-              <strong className="text-sm">{routing.name}</strong>
-              <GatewaySyncStatus
-                compact
-                message={routing.validationMessage}
-                status={routing.status}
-              />
-              {routing.isDefault ? (
-                <Badge variant="secondary">{scopeLabel} default</Badge>
-              ) : null}
-              <InheritedBadge resource={routing} />
-            </span>
-            <span className="mt-1 block max-w-xs truncate text-[11px] text-muted-foreground">
-              {routing.description || routing.publicModelAlias}
-            </span>
-          </span>
-        </span>
-      </td>
-      <td className="px-4 py-3">
-        <strong className="block text-xs font-medium">{summary.label}</strong>
-        <span className="mt-0.5 block text-[11px] text-muted-foreground">
-          {summary.detail}
-        </span>
-      </td>
-      <td className="px-4 py-3">
-        <strong className="block text-xs font-medium">
-          {fallbackCount
-            ? `${fallbackCount} fallback${fallbackCount === 1 ? "" : "s"}`
-            : "No fallback"}
-        </strong>
-        <span className="mt-0.5 block text-[11px] text-muted-foreground">
-          {retries} retries before failover
-        </span>
-      </td>
-      <td className="px-4 py-3">
-        <Boundary domain={routing.complianceDomain} />
-      </td>
-      <td className="px-4 py-3">
-        <span className="block text-xs text-muted-foreground">
-          {routing.consumers} active Instance
-          {routing.consumers === 1 ? "" : "s"}
-        </span>
-      </td>
-      <td className="px-5 py-3">
-        <div className="flex items-center justify-end gap-1">
-          {onAssign ? (
-            <Button size="sm" variant="outline" onClick={onAssign}>
-              <Building2 /> Assign
-            </Button>
-          ) : null}
-          {canReconcile && editable ? (
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={`Refresh ${routing.name}`}
-              disabled={refreshing}
-              onClick={onRefresh}
-            >
-              <RefreshCw className={cn(refreshing && "animate-spin")} />
-            </Button>
-          ) : null}
-          {!routing.isDefault && canUpdate ? (
-            <Button
-              variant="outline"
-              disabled={!canBecomeDefault || selecting}
-              title={
-                canBecomeDefault
-                  ? undefined
-                  : `Only ready routing can become the ${scopeLabel} default.`
-              }
-              onClick={onSelectDefault}
-            >
-              {selecting ? <Spinner /> : <Check />}
-              Set default
-            </Button>
-          ) : null}
-          {editable && projectId ? (
-            <Button asChild variant="ghost">
-              <a href={`/${encodeURIComponent(projectId)}/setting/model-routings/${encodeURIComponent(routing.id)}`}>
-                Configure
-                <ArrowRight />
-              </a>
-            </Button>
-          ) : editable && onConfigure ? (
-            <Button variant="ghost" onClick={onConfigure}>
-              Configure
-              <ArrowRight />
-            </Button>
-          ) : !editable ? (
-            <Button
-              disabled
-              title="Inherited Department Routing is updated at the Department level."
-              variant="ghost"
-            >
-              <LockKeyhole />
-              Read only
-            </Button>
+            {routing.isDefault ? (
+              <Badge variant="secondary">{scopeLabel} default</Badge>
+            ) : null}
+            <InheritedBadge resource={routing} />
+          </div>
+          <code className="mt-1 block max-w-xs truncate font-mono text-[11px] text-muted-foreground">
+            {routing.publicModelAlias}
+          </code>
+          {routing.description && routing.description !== routing.publicModelAlias ? (
+            <p className="mt-0.5 max-w-xs truncate text-[11px] text-muted-foreground/80">
+              {routing.description}
+            </p>
           ) : null}
         </div>
+      </td>
+      <td className="px-4 py-3.5 align-top">
+        <strong className="block max-w-[16rem] truncate text-xs font-medium text-foreground" title={summary.targetText}>
+          {summary.targetText}
+        </strong>
+        <span className="mt-1 block text-[11px] text-muted-foreground">
+          {summary.label}
+          {fallbackCount > 0
+            ? ` · +${fallbackCount} fallback${fallbackCount === 1 ? "" : "s"}`
+            : ""}
+          {retries > 0 ? ` · ${retries} ${retries === 1 ? "retry" : "retries"}` : ""}
+        </span>
+      </td>
+      <td className="px-4 py-3.5 align-top">
+        <GatewaySyncStatus
+          message={routing.validationMessage}
+          status={routing.status}
+        />
+        {routing.status !== "READY" && routing.validationMessage ? (
+          <p className="mt-1 max-w-[14rem] truncate text-[11px] text-muted-foreground" title={routing.validationMessage}>
+            {routing.validationMessage}
+          </p>
+        ) : null}
+      </td>
+      <td className="px-4 py-3.5 align-top">
+        <Boundary domain={routing.complianceDomain} />
+        <span className="mt-1 block text-[11px] tabular-nums text-muted-foreground">
+          {routing.consumers} active {routing.consumers === 1 ? "Instance" : "Instances"}
+        </span>
+      </td>
+      <td className="px-3 py-3.5 align-top text-right">
+        {hasMenu ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                disabled={busy}
+                aria-label={`Actions for ${routing.name}`}
+              >
+                {busy ? <Spinner /> : <Ellipsis />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {hasDetailLink && projectId ? (
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/$projectId/setting/model-routings/$routingId"
+                    params={{ projectId, routingId: routing.id }}
+                  >
+                    <SlidersHorizontal />
+                    Configure
+                  </Link>
+                </DropdownMenuItem>
+              ) : editable && onConfigure ? (
+                <DropdownMenuItem onSelect={onConfigure}>
+                  <SlidersHorizontal />
+                  Configure
+                </DropdownMenuItem>
+              ) : null}
+              {hasDefaultAction ? (
+                <DropdownMenuItem
+                  disabled={!canBecomeDefault || selecting}
+                  onSelect={onSelectDefault}
+                >
+                  <Check />
+                  Set as {scopeLabel} default
+                </DropdownMenuItem>
+              ) : null}
+              {hasRefreshAction ? (
+                <DropdownMenuItem disabled={refreshing} onSelect={onRefresh}>
+                  <RefreshCw />
+                  Refresh sync
+                </DropdownMenuItem>
+              ) : null}
+              {onAssign ? (
+                <DropdownMenuItem onSelect={onAssign}>
+                  <Building2 />
+                  Assign to Projects
+                </DropdownMenuItem>
+              ) : null}
+              {hasDeleteAction ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={routing.isDefault}
+                    onSelect={onDelete}
+                  >
+                    <Trash2 />
+                    {routing.isDefault ? "Default cannot be deleted" : "Delete routing"}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex size-8 items-center justify-center text-muted-foreground"
+                aria-label="Read-only inherited routing"
+              >
+                <LockKeyhole className="size-3.5" />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              Inherited Department Routing is managed at the Department level.
+            </TooltipContent>
+          </Tooltip>
+        )}
       </td>
     </tr>
   );
@@ -1633,7 +1827,7 @@ function InheritedBadge({
         : `Inherited from ${resource.origin.scopeName ?? "Department"}`;
   return (
     <Badge
-      className="gap-1 border-sky-500/20 bg-sky-500/8 text-sky-800"
+      className="gap-1 border-sky-500/20 bg-sky-500/8 text-sky-800 dark:text-sky-300"
       title="Referenced by ID. Department updates apply automatically."
       variant="outline"
     >
@@ -1810,24 +2004,33 @@ function ErrorState({
   );
 }
 
-function routingSummary(routing: ModelRouting): {
+function routingSummary(
+  routing: ModelRouting,
+  modelById?: Map<string, ModelDeployment>,
+): {
   label: string;
-  detail: string;
+  targetText: string;
 } {
+  const resolveModel = (id: string) => {
+    const model = modelById?.get(id);
+    return model ? model.displayName : id;
+  };
   if (routing.routingPolicy.mode === "SINGLE") {
-    return { label: "Fixed model", detail: "One primary model" };
+    return {
+      label: "Fixed model",
+      targetText: resolveModel(routing.routingPolicy.modelDeploymentId),
+    };
   }
   if (routing.routingPolicy.mode === "COMPLEXITY") {
     return {
       label: "By complexity",
-      detail: "SIMPLE / MEDIUM · COMPLEX / REASONING",
+      targetText: `${resolveModel(routing.routingPolicy.simpleModelDeploymentId)} → ${resolveModel(routing.routingPolicy.complexModelDeploymentId)}`,
     };
   }
+  const routeCount = routing.routingPolicy.routes.length;
   return {
-    label: "By intent",
-    detail: `${routing.routingPolicy.routes.length} semantic intent${
-      routing.routingPolicy.routes.length === 1 ? "" : "s"
-    }`,
+    label: `By intent · ${routeCount} ${routeCount === 1 ? "route" : "routes"}`,
+    targetText: resolveModel(routing.routingPolicy.defaultModelDeploymentId),
   };
 }
 

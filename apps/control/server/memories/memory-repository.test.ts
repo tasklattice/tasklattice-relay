@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createTestPrisma } from "../test/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
 import { MemoryRepository } from "./memory-repository";
+import { personalHermesUserKey } from "../works/personal-hermes-identity";
 
 const databases: PrismaClient[] = [];
 
@@ -146,5 +147,28 @@ describe("MemoryRepository", () => {
       runtimeType: "hermes",
       idempotencyKey: "bind:deleting:a",
     })).rejects.toThrow("ready, unbound Memory");
+  });
+
+  it("scopes a personal bank to its own Hermes and excludes it from another User's list", async () => {
+    const { repository, database } = await fixture();
+    const instanceKey = `${personalHermesUserKey("local-admin")}test`;
+    await database.agentRecord.update({
+      where: { projectId_id: { projectId: "individual", id: "memory-agent-a" } },
+      data: { creationIdempotencyKey: instanceKey },
+    });
+    const personal = await repository.createMemory({ displayName: "Personal", idempotencyKey: `agent-memory:${instanceKey}` });
+    const shared = await repository.createMemory({ displayName: "Shared", idempotencyKey: "shared" });
+    await repository.transitionMemory({ memoryId: personal.id, to: "ready", actorId: "test", providerRef: "personal-bank" });
+    await expect(repository.bindPrimary({
+      memoryId: personal.id, instanceId: "memory-agent-b", runtimeType: "hermes", idempotencyKey: "wrong-instance",
+    })).rejects.toThrow("its own Instance");
+    await expect(repository.bindPrimary({
+      memoryId: personal.id, instanceId: "memory-agent-a", runtimeType: "hermes", idempotencyKey: "correct-instance",
+    })).resolves.toMatchObject({ instanceId: "memory-agent-a", status: "active" });
+    const own = await repository.listMemories({ limit: 5, personalMemoryUserId: "local-admin" });
+    const colleague = await repository.listMemories({ limit: 5, personalMemoryUserId: "user-b" });
+    expect(own.items.map(({ id }) => id).sort()).toEqual([personal.id, shared.id].sort());
+    expect(colleague.items.map(({ id }) => id)).toEqual([shared.id]);
+    expect(colleague.totalCount).toBe(1);
   });
 });

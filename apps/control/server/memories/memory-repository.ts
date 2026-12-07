@@ -17,6 +17,7 @@ import {
   transitionMemoryBindingStatus,
   transitionMemoryStatus,
 } from "./memory-domain";
+import { personalHermesKeyPrefix, personalHermesMemoryKeyPrefix, personalHermesMemoryUserKey } from "../works/personal-hermes-identity";
 
 export interface CreateMemoryRecordInput {
   displayName: string;
@@ -58,6 +59,7 @@ export interface MemoryListInput {
   limit: number;
   query?: string;
   statuses?: MemoryStatus[];
+  personalMemoryUserId?: string;
 }
 
 export interface MemoryOutboxListInput {
@@ -180,6 +182,11 @@ export class MemoryRepository {
     const baseWhere: Prisma.MemoryRecordWhereInput = {
       projectId: this.projectId,
       deletedAt: null,
+      ...(input.personalMemoryUserId ? { OR: [
+        { idempotencyKey: null },
+        { NOT: { idempotencyKey: { startsWith: personalHermesMemoryKeyPrefix } } },
+        { idempotencyKey: { startsWith: personalHermesMemoryUserKey(input.personalMemoryUserId) } },
+      ] } : {}),
       ...(input.statuses?.length ? { status: { in: input.statuses } } : {}),
       ...(input.query?.trim()
         ? { displayName: { contains: input.query.trim(), mode: "insensitive" } }
@@ -402,10 +409,20 @@ export class MemoryRepository {
         where: {
           projectId_id: { projectId: this.projectId, id: input.memoryId },
         },
-        select: { status: true },
+        select: { idempotencyKey: true, status: true },
       });
       if (!memory || memory.status !== "ready") {
         throw new Error("Select a ready, unbound Memory.");
+      }
+      const instance = await transaction.agentRecord.findUnique({
+        where: { projectId_id: { projectId: this.projectId, id: input.instanceId } },
+        select: { creationIdempotencyKey: true },
+      });
+      const personalInstanceKey = instance?.creationIdempotencyKey;
+      if ((personalInstanceKey?.startsWith(personalHermesKeyPrefix)
+        || memory.idempotencyKey?.startsWith(personalHermesMemoryKeyPrefix))
+        && (!personalInstanceKey || memory.idempotencyKey !== `agent-memory:${personalInstanceKey}`)) {
+        throw new Error("Personal Hermes requires the Memory created for its own Instance.");
       }
 
       const pending = await transaction.memoryBinding.create({

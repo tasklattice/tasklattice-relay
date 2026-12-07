@@ -473,6 +473,38 @@ agentSandbox:
       cpu: 500m
       memory: 256Mi
 
+# SPIFFE / SPIRE Workload Identity integration.
+# Supports both a Relay-managed local SPIRE install (scripts/deploy-spiffe-local.sh)
+# and reusing an existing cluster-wide SPIRE deployment (set spiffe.enabled=true
+# with spireNamespace / trustDomain / className matching your cluster SPIRE).
+spiffe:
+  # Enable SPIFFE CSI mounting, read-only SPIRE inspection RBAC, and embedded webhook wiring.
+  enabled: false
+  # Namespace where the cluster's SPIRE Server, Agent, and CSI Driver run.
+  spireNamespace: spire-system
+  # Trust domain configured on the cluster's SPIRE deployment.
+  trustDomain: relay.local
+  # SPIRE controller-manager className for Relay's ClusterSPIFFEID rules.
+  className: spire-system-spire
+  # Install Relay's ClusterSPIFFEID rules. Set false when platform GitOps manages them.
+  manageClusterSpiffeIds: true
+  # Embedded Control Plane MutatingAdmissionWebhook for injecting csi.spiffe.io into
+  # OpenShell Sandbox and opt-in agent pods (requires no third-party policy engine).
+  webhook:
+    enabled: true
+    port: 9443
+    # TLS Secret in the release namespace containing tls.crt and tls.key.
+    # Defaults to "<control-name>-spiffe-webhook-tls".
+    tlsSecretName: ""
+    # Base64-encoded PEM CA bundle for MutatingWebhookConfiguration.
+    # Leave empty to manage MutatingWebhookConfiguration externally (e.g. cert-manager).
+    caBundle: ""
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - kube-node-lease
+      - spire-system
+
 # Worker installs the bundled OpenShell chart only in Project Namespaces.
 # Gateways use ClusterIP with the supported internal plaintext/auth mode, and
 # Agent Web UI is exposed through authenticated Control paths.

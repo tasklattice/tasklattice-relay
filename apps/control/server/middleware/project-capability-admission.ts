@@ -5,7 +5,7 @@ import { requireAuth, unauthorizedResponse } from "../auth/auth";
 import { prisma } from "../db/prisma";
 import { errorResponse, problemResponse } from "../http/responses";
 import { requireProjectCapability } from "../services";
-import { markProjectAdmissionComplete } from "../authorization/authorization-context";
+import { admissionEvidenceForRequest, decisiveAdmissionEvidence, markProjectAdmissionComplete } from "../authorization/authorization-context";
 import {
   conditionalRequestRequirements,
   concreteRelation,
@@ -20,6 +20,7 @@ import {
   type ProjectRole,
 } from "../projects/project-access";
 import { durableMemoryEnabledForProject } from "../memories/durable-memory-feature";
+import { personalHermesMemoryKeyPrefix, personalHermesMemoryUserKey } from "../works/personal-hermes-identity";
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -227,6 +228,18 @@ export default defineMiddleware(async (event) => {
         ...(admission.resourceId ? { resourceId: admission.resourceId } : {}),
         resourceType: requirement.resourceType,
       });
+    }
+    if (decisiveAdmissionEvidence(admissionEvidenceForRequest(event.req))?.roleId === "ROLE_USER"
+      && /^\/api\/v1\/projects\/[^/]+\/memories\//.test(url.pathname)
+      && z.uuid().safeParse(admission.resourceId).success) {
+      const memory = await prisma().memoryRecord.findUnique({
+        where: { projectId_id: { projectId: scopedProjectId, id: admission.resourceId! } },
+        select: { idempotencyKey: true },
+      });
+      if (memory?.idempotencyKey?.startsWith(personalHermesMemoryKeyPrefix)
+        && !memory.idempotencyKey.startsWith(personalHermesMemoryUserKey(actorId))) {
+        return problemResponse(404, "Memory not found.");
+      }
     }
     markProjectAdmissionComplete(event.req);
   } catch (error) {

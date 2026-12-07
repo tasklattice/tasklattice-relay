@@ -3,6 +3,8 @@ import { defineHandler } from "nitro";
 import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
 import { errorResponse, jsonResponse } from "../../../../../../http/responses";
 import { getInstanceService } from "../../../../../../services";
+import { ProblemError } from "../../../../../../http/problem-error";
+import { personalHermesKeyPrefix } from "../../../../../../works/personal-hermes-identity";
 
 export default defineHandler(async (event) => {
   let actorId: string;
@@ -14,6 +16,9 @@ export default defineHandler(async (event) => {
   try {
     const input = createInstanceSchema.parse(await event.req.json());
     const idempotencyKey = event.req.headers.get("idempotency-key")?.trim();
+    if (idempotencyKey?.startsWith(personalHermesKeyPrefix)) {
+      throw new ProblemError(400, "reserved_idempotency_key", "Select a different Instance idempotency key.");
+    }
     const service = await getInstanceService(event.req);
     const agent = await service.create(
       input,

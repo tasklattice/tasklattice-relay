@@ -751,7 +751,264 @@ export const api = {
       body: JSON.stringify({ confirmation }),
     }),
   getMemoryOverview: (memoryId: string) =>
-    request<MemoryOverviewView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/overview`),
+    request<
+      MemoryOverviewView & {
+        mentalModels?: Array<{
+          id: string;
+          name: string;
+          sourceQuery: string;
+          content: string;
+          tags: string[];
+          isStale: boolean;
+          lastRefreshedAt: string | null;
+          createdAt: string | null;
+        }>;
+        entities?: Array<{
+          id: string;
+          canonicalName: string;
+          mentionCount: number;
+          firstSeen: string | null;
+          lastSeen: string | null;
+        }>;
+        entitiesTotal?: number;
+        profile?: {
+          mission: string;
+          background: string;
+          disposition: { skepticism: number; literalism: number; empathy: number };
+          directives: Array<{
+            id: string;
+            name: string;
+            content: string;
+            priority: number;
+            isActive: boolean;
+            tags: string[];
+            createdAt: string | null;
+          }>;
+          stats: {
+            totalNodes: number;
+            totalLinks: number;
+            totalDocuments: number;
+            totalObservations: number;
+            pendingOperations: number;
+            pendingConsolidation: number;
+            lastConsolidatedAt: string | null;
+            lastMemoryWriteAt: string | null;
+          };
+        } | null;
+      }
+    >(`/api/v1/memories/${encodeURIComponent(memoryId)}/overview`),
+  retainMemoryContent: (
+    memoryId: string,
+    input: {
+      content: string;
+      context?: string;
+      tags?: string[];
+      timestamp?: string;
+      async?: boolean;
+    },
+  ) =>
+    request<{
+      success: boolean;
+      itemsCount: number;
+      async: boolean;
+      operationId?: string | null;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/retain`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  recallMemory: (
+    memoryId: string,
+    input: {
+      query: string;
+      maxItems?: number;
+      budget?: "low" | "mid" | "high";
+      types?: Array<"fact" | "experience" | "insight">;
+    },
+  ) =>
+    request<{
+      items: Array<{
+        item: MemoryFact | MemoryExperience | MemoryInsight;
+        score: number;
+      }>;
+      summary: unknown;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/recall`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  reflectMemory: (
+    memoryId: string,
+    input: {
+      query: string;
+      budget?: "low" | "mid" | "high";
+      context?: string;
+      maxTokens?: number;
+    },
+  ) =>
+    request<{
+      text: string;
+      basedOn: Array<{
+        id: string;
+        kind: "fact" | "experience" | "insight" | "mental_model" | "directive";
+        text: string;
+        context?: string | null;
+        occurredAt?: string | null;
+      }>;
+      usage?: {
+        inputTokens?: number;
+        outputTokens?: number;
+        totalTokens?: number;
+      };
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/reflect`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  listMemoryMentalModels: (memoryId: string) =>
+    request<{
+      items: Array<{
+        id: string;
+        name: string;
+        sourceQuery: string;
+        content: string;
+        tags: string[];
+        isStale: boolean;
+        lastRefreshedAt: string | null;
+        createdAt: string | null;
+      }>;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/mental-models`),
+  createMemoryMentalModel: (
+    memoryId: string,
+    input: { name: string; sourceQuery: string; tags?: string[]; maxTokens?: number },
+  ) =>
+    request<{ id: string; operationId?: string | null }>(
+      `/api/v1/memories/${encodeURIComponent(memoryId)}/mental-models`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  refreshMemoryMentalModel: (memoryId: string, mentalModelId: string) =>
+    request<{ operationId?: string | null; status?: string }>(
+      `/api/v1/memories/${encodeURIComponent(memoryId)}/mental-models/${encodeURIComponent(mentalModelId)}/refresh`,
+      { method: "POST" },
+    ),
+  deleteMemoryMentalModel: (memoryId: string, mentalModelId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/v1/memories/${encodeURIComponent(memoryId)}/mental-models/${encodeURIComponent(mentalModelId)}`,
+      { method: "DELETE" },
+    ),
+  consolidateMemory: (memoryId: string) =>
+    request<{ operationId?: string | null; deduplicated?: boolean }>(
+      `/api/v1/memories/${encodeURIComponent(memoryId)}/consolidate`,
+      { method: "POST" },
+    ),
+  listMemoryEntities: (memoryId: string, params: { limit?: number; offset?: number } = {}) =>
+    request<{
+      items: Array<{
+        id: string;
+        canonicalName: string;
+        mentionCount: number;
+        firstSeen: string | null;
+        lastSeen: string | null;
+      }>;
+      total: number;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/entities${memorySearch(params)}`),
+  getMemoryEntity: (memoryId: string, entityId: string) =>
+    request<{
+      id: string;
+      canonicalName: string;
+      mentionCount: number;
+      firstSeen: string | null;
+      lastSeen: string | null;
+      observations: Array<{ text: string; mentionedAt?: string | null }>;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/entities/${encodeURIComponent(entityId)}`),
+  regenerateMemoryEntity: (memoryId: string, entityId: string) =>
+    request<{
+      id: string;
+      canonicalName: string;
+      mentionCount: number;
+      firstSeen: string | null;
+      lastSeen: string | null;
+      observations: Array<{ text: string; mentionedAt?: string | null }>;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/entities/${encodeURIComponent(entityId)}/regenerate`, {
+      method: "POST",
+    }),
+  getMemoryProfile: (memoryId: string) =>
+    request<{
+      mission: string;
+      background: string;
+      disposition: { skepticism: number; literalism: number; empathy: number };
+      directives: Array<{
+        id: string;
+        name: string;
+        content: string;
+        priority: number;
+        isActive: boolean;
+        tags: string[];
+        createdAt: string | null;
+      }>;
+      stats: {
+        totalNodes: number;
+        totalLinks: number;
+        totalDocuments: number;
+        totalObservations: number;
+        pendingOperations: number;
+        pendingConsolidation: number;
+        lastConsolidatedAt: string | null;
+        lastMemoryWriteAt: string | null;
+      };
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/profile`),
+  updateMemoryProfile: (
+    memoryId: string,
+    input: {
+      mission?: string;
+      disposition?: { skepticism: number; literalism: number; empathy: number };
+    },
+  ) =>
+    request<{
+      mission: string;
+      background: string;
+      disposition: { skepticism: number; literalism: number; empathy: number };
+      directives: Array<{
+        id: string;
+        name: string;
+        content: string;
+        priority: number;
+        isActive: boolean;
+        tags: string[];
+        createdAt: string | null;
+      }>;
+      stats: {
+        totalNodes: number;
+        totalLinks: number;
+        totalDocuments: number;
+        totalObservations: number;
+        pendingOperations: number;
+        pendingConsolidation: number;
+        lastConsolidatedAt: string | null;
+        lastMemoryWriteAt: string | null;
+      };
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/profile`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  createMemoryDirective: (
+    memoryId: string,
+    input: { name: string; content: string; priority?: number; isActive?: boolean; tags?: string[] },
+  ) =>
+    request<{
+      id: string;
+      name: string;
+      content: string;
+      priority: number;
+      isActive: boolean;
+      tags: string[];
+      createdAt: string | null;
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/directives`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  deleteMemoryDirective: (memoryId: string, directiveId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/v1/memories/${encodeURIComponent(memoryId)}/directives/${encodeURIComponent(directiveId)}`,
+      { method: "DELETE" },
+    ),
   getMemorySettings: (memoryId: string) =>
     request<MemorySettingsView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/settings`),
   listMemoryActivity: (memoryId: string) =>
@@ -948,6 +1205,90 @@ export const api = {
         usagePercent: number | null;
       };
     }>(`/api/v1/instances/${encodeURIComponent(id)}/resources`),
+  getAgentIdentity: (id: string) =>
+    request<{
+      collectedAt: string;
+      enabled: boolean;
+      trustDomain: string;
+      instanceId: string;
+      instanceName: string;
+      runtimeKind: "openshell-sandbox" | "managed-a2a";
+      status: "ISSUED" | "REGISTERED" | "PENDING" | "UNAVAILABLE";
+      spiffeId: string | null;
+      attestationRule: string | null;
+      attestationSelector: string | null;
+      ttl: string;
+      podName?: string;
+      podUid?: string;
+      podPhase?: string;
+      socketMounted: boolean;
+      workloadApiSocket: string;
+      svid: {
+        available: boolean;
+        type: "X.509-SVID";
+        spiffeId?: string;
+        hint?: string;
+        serialNumber?: string;
+        fingerprintSha256?: string;
+        validAfter?: string;
+        validUntil?: string;
+        caValidUntil?: string;
+        jwtSupported: boolean;
+        jwtAudience?: string;
+        jwtIssuer?: string;
+        jwtValidUntil?: string;
+        error?: string;
+      } | null;
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/identity`),
+  getProjectWorkloadIdentity: () =>
+    request<{
+      collectedAt: string;
+      enabled: boolean;
+      trustDomain: string;
+      jwtIssuer?: string;
+      trustBundlePem?: string | null;
+      spireNamespace: string;
+      csiDriverRegistered: boolean;
+      podInjectorReady: boolean;
+      components: Array<{
+        name: string;
+        role: string;
+        ready: boolean;
+        readyCount: number;
+        totalCount: number;
+      }>;
+      attestationRules: Array<{
+        name: string;
+        className: string;
+        hint?: string;
+        ttl: string;
+        template: string;
+        selectorSummary: string;
+        fallback: boolean;
+        podsSelected: number;
+        entriesToSet: number;
+        entryFailures: number;
+      }>;
+      identities: Array<{
+        collectedAt: string;
+        enabled: boolean;
+        trustDomain: string;
+        instanceId: string;
+        instanceName: string;
+        runtimeKind: "openshell-sandbox" | "managed-a2a";
+        status: "ISSUED" | "REGISTERED" | "PENDING" | "UNAVAILABLE";
+        spiffeId: string | null;
+        attestationRule: string | null;
+        attestationSelector: string | null;
+        ttl: string;
+        podName?: string;
+        podUid?: string;
+        podPhase?: string;
+        socketMounted: boolean;
+        workloadApiSocket: string;
+        svid: null;
+      }>;
+    }>("/api/v1/workload-identity"),
   updateAgentCapabilities: (
     id: string,
     input: {

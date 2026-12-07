@@ -46,9 +46,9 @@ export function GatewaySyncStatus({
       className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium",
         synchronized
-          ? "text-emerald-700"
+          ? "text-emerald-700 dark:text-emerald-400"
           : pending
-            ? "text-amber-700"
+            ? "text-amber-700 dark:text-amber-300"
             : "text-destructive",
       )}
     >

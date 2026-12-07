@@ -22,7 +22,7 @@ describe("Project control-plane navigation", () => {
     expect(navGroups.map((group) => group.items.map((item) => item.labelKey))).toEqual([
       ["instances", "personas", "agentGarden"],
       ["mcpConnections", "skills", "vectorDatabases", "memory"],
-      ["accessPolicies", "runtimePolicies"],
+      ["accessPolicies", "runtimePolicies", "workloadIdentity"],
       ["traces", "auditLogs", "cost"],
     ]);
     expect(navGroups.flatMap((group) => group.items.map((item) => item.labelKey))).not.toContain("home");
@@ -46,18 +46,16 @@ describe("Project control-plane navigation", () => {
       ]);
   });
 
-  it("keeps Developer navigation aligned with the four enterprise groups", () => {
+  it("keeps Developer navigation focused on SDLC without Governance while reusing shared group names", () => {
     expect(developerNavGroups.map((group) => group.labelKey)).toEqual([
       "agents",
       "resources",
-      "governance",
       "observability",
     ]);
     expect(developerNavGroups.map((group) => group.items.map((item) => item.labelKey)))
       .toEqual([
-        ["instances", "personas", "agents", "agentGarden"],
+        ["agents", "personas", "agentGarden", "instances"],
         ["mcpConnections", "skills", "vectorDatabases", "memory"],
-        ["accessPolicies", "runtimePolicies"],
         ["traces"],
       ]);
   });
@@ -75,7 +73,7 @@ describe("Project control-plane navigation", () => {
     ))).toEqual([
       ["Agents", "Personas", "Agent Garden"],
       ["MCP 服务", "技能", "向量数据库", "记忆"],
-      ["访问策略", "运行时策略"],
+      ["访问策略", "运行时策略", "工作负载身份"],
       ["追踪记录", "审计日志", "成本"],
     ]);
   });
@@ -119,7 +117,7 @@ describe("Project control-plane navigation", () => {
   });
 
   it("keeps Agent details under Agents while Garden stays independent", () => {
-    const agents = developerNavGroups[0]!.items[2]!;
+    const agents = developerNavGroups[0]!.items[0]!;
     expect(itemIsActive(agents, "/p-hr/agents/agent-1", "p-hr")).toBe(true);
     expect(itemIsActive(agents, "/p-hr/agent-garden", "p-hr")).toBe(false);
     expect(itemIsActive(agents, "/p-hr/instances", "p-hr")).toBe(false);

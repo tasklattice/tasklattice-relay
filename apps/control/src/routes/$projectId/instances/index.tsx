@@ -30,7 +30,11 @@ import {
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
 import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
-import { CreateInstanceSheet } from "@/components/agents/create-instance-sheet";
+import {
+  CREATE_INSTANCE_STEP_SLUGS,
+  CreateInstanceSheet,
+  parseCreateInstanceStep,
+} from "@/components/agents/create-instance-sheet";
 import { resolveProvisioningState } from "@/components/agents/provisioning-state";
 import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
 import {
@@ -80,10 +84,17 @@ import { useAccessContext } from "@/components/auth/access-context-provider";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
+import { requestPersonalHermes, type PersonalHermesDirectory } from "@/features/works/personal-hermes-api";
 
 export const Route = createFileRoute("/$projectId/instances/")({
   validateSearch: z.object({
     create: z.literal("instance").optional(),
+    step: z
+      .union([
+        z.enum(CREATE_INSTANCE_STEP_SLUGS),
+        z.coerce.number().int().min(1).max(CREATE_INSTANCE_STEP_SLUGS.length),
+      ])
+      .optional(),
     created: z.string().optional(),
     retainedMemory: z.string().uuid().optional(),
     retainedMemoryName: z.string().optional(),
@@ -107,6 +118,7 @@ const statusFilters = [
 const sourceFilters = [
   "ALL",
   "WORKSPACE_INSTANCE",
+  "PERSONAL_HERMES",
   "MANAGED_A2A",
   "PROJECT_AGENT",
 ] as const;
@@ -451,8 +463,19 @@ function Instances() {
   const inventory = useQuery({ queryKey: scope.key("runtime-inventory"), queryFn: api.listRuntimeInventory, refetchInterval: 4_000 });
   const agents = useQuery({ queryKey: scope.key("agents"), queryFn: api.listInstances, refetchInterval: 4_000 });
   const garden = useQuery({ queryKey: scope.key("agent-garden"), queryFn: api.getAgentGarden });
+  const personalDirectory = useQuery({
+    queryKey: scope.key("personal-hermes-directory"),
+    queryFn: () => requestPersonalHermes<PersonalHermesDirectory>(projectId, "/directory"),
+    enabled: Boolean(projectId) && currentProject?.activeRole !== "user",
+    refetchInterval: 10_000,
+  });
 
   const agentById = useMemo(() => new Map((agents.data ?? []).map((agent) => [agent.id, agent])), [agents.data]);
+  const personalByInstanceId = useMemo(
+    () => new Map((personalDirectory.data?.assignments ?? []).map((assignment) => [assignment.instanceId, assignment])),
+    [personalDirectory.data?.assignments],
+  );
+  const templateInstanceId = personalDirectory.data?.templateInstanceId ?? null;
   const managedById = useMemo(() => new Map(
     (garden.data?.instances ?? [])
       .filter((instance): instance is A2aAgentInstance => instance.kind === "A2A")
@@ -470,11 +493,18 @@ function Instances() {
 
   const visibleInventory = useMemo(() => {
     const filtered = (inventory.data?.data ?? []).filter((item) => {
+      const personalAssignment = personalByInstanceId.get(item.sourceId);
+      const isTemplate = templateInstanceId !== null && item.sourceId === templateInstanceId;
       const searchable = [
         item.name,
         item.sourceId,
         item.sourceType,
         item.subtype,
+        personalAssignment ? "personal" : undefined,
+        personalAssignment?.user.displayName,
+        personalAssignment?.user.username,
+        personalAssignment?.user.email,
+        isTemplate ? "template" : undefined,
         item.classification.form,
         item.classification.role,
         item.classification.executionStrategy,
@@ -491,7 +521,14 @@ function Instances() {
       ].filter(Boolean).join(" ").toLowerCase();
       return searchable.includes(query.trim().toLowerCase())
         && (status === "ALL" || item.status === status)
-        && (source === "ALL" || (source === "PROJECT_AGENT" ? isProjectAgentSource(item.sourceType) : item.sourceType === source));
+        && (
+          source === "ALL"
+          || (source === "PERSONAL_HERMES"
+            ? Boolean(personalAssignment)
+            : source === "PROJECT_AGENT"
+              ? isProjectAgentSource(item.sourceType)
+              : item.sourceType === source)
+        );
     });
 
     const factor = sortDirection === "asc" ? 1 : -1;
@@ -506,7 +543,7 @@ function Instances() {
       const rightTime = new Date(sortField === "createdAt" ? right.createdAt : right.updatedAt).getTime();
       return ((Number.isNaN(leftTime) ? 0 : leftTime) - (Number.isNaN(rightTime) ? 0 : rightTime)) * factor;
     });
-  }, [inventory.data?.data, query, sortDirection, sortField, source, status]);
+  }, [inventory.data?.data, personalByInstanceId, query, sortDirection, sortField, source, status, templateInstanceId]);
 
   const visibleColumns = useMemo(() => {
     const hidden = new Set(hiddenColumns);
@@ -621,6 +658,7 @@ function Instances() {
               <SelectContent>
                 <SelectItem value="ALL">All sources</SelectItem>
                 <SelectItem value="WORKSPACE_INSTANCE">Workspace</SelectItem>
+                <SelectItem value="PERSONAL_HERMES">Personal Hermes</SelectItem>
                 <SelectItem value="MANAGED_A2A">Agent Garden</SelectItem>
                 <SelectItem value="PROJECT_AGENT">Agent Studio</SelectItem>
               </SelectContent>
@@ -860,6 +898,13 @@ function Instances() {
                       const agent = agentById.get(inventoryItem.sourceId);
                       if (!agent) return null;
                       const platform = getAgentPlatformPresentation(agent.agentPlatform);
+                      const personalAssignment = personalByInstanceId.get(agent.id);
+                      const isTemplate = templateInstanceId !== null && agent.id === templateInstanceId;
+                      const personalHandle = personalAssignment
+                        ? (personalAssignment.user.username && personalAssignment.user.username !== personalAssignment.user.email
+                          ? `@${personalAssignment.user.username}`
+                          : personalAssignment.user.displayName)
+                        : null;
 
                       return (
                         <tr
@@ -872,13 +917,27 @@ function Instances() {
                           <td className="px-4 py-2.5">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <AgentPlatformIcon platform={platform} className="size-8 shrink-0" />
-                              <Link
-                                to="/$projectId/instances/$instanceId"
-                                params={{ projectId, instanceId: agent.id }}
-                                className="truncate font-medium text-link hover:underline"
-                              >
-                                {agent.name}
-                              </Link>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <Link
+                                    to="/$projectId/instances/$instanceId"
+                                    params={{ projectId, instanceId: agent.id }}
+                                    className="truncate font-medium text-link hover:underline"
+                                  >
+                                    {agent.name}
+                                  </Link>
+                                  {isTemplate ? (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                                      Template
+                                    </span>
+                                  ) : null}
+                                  {personalHandle ? (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                      Personal · {personalHandle}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
                             </div>
                           </td>
                           {isVisible("instanceId") ? <td className="px-2.5 py-2.5"><InstanceIdCell id={agent.id} /></td> : null}
@@ -978,6 +1037,22 @@ function Instances() {
           open
           {...(search.platform ? { initialAgentPlatform: search.platform } : {})}
           {...(search.specialization ? { initialSpecializationId: search.specialization } : {})}
+          {...(search.step !== undefined ? { initialStep: search.step } : {})}
+          onStepUrlChange={(slug) => {
+            const currentIndex = parseCreateInstanceStep(search.step);
+            const targetIndex = parseCreateInstanceStep(slug);
+            if (currentIndex === targetIndex && search.step === slug) return;
+            void navigate({
+              to: "/$projectId/instances",
+              params: { projectId },
+              search: (prev) => ({
+                ...prev,
+                create: "instance",
+                step: slug,
+              }),
+              replace: true,
+            });
+          }}
           onOpenChange={(open) => {
             if (open) return;
             void navigate({

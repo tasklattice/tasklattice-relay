@@ -5,6 +5,7 @@ vi.mock("../db/prisma", () => ({ prisma: () => ({ agentUiSession: { findUnique: 
 vi.mock("../services", () => ({ getInstanceServiceForProject: () => ({ store: { get: mocks.get }, runnerRuntimeTarget: mocks.target }) }));
 vi.mock("../authorization/admission-control", () => ({ ProjectAdmissionService: class { authorize = mocks.authorize; } }));
 import { validateAgentUiSession } from "./access";
+import { personalHermesUserKey } from "../works/personal-hermes-identity";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const credential = "a".repeat(43);
@@ -20,6 +21,17 @@ describe("Agent access revocation", () => {
   it("reauthorizes every use against the original user and instance", async () => {
     await validateAgentUiSession(id, credential);
     expect(mocks.authorize).toHaveBeenCalledWith(expect.any(Request), "user-a", "CAP_AGENT_INSTANCE_INTERACT", expect.objectContaining({ resourceId: "instance-a", relation: "OWNER" }), "admin");
+  });
+  it("grants a personal Hermes session only to its assigned User", async () => {
+    const current = record();
+    current.authSession.accessContext.roleId = "ROLE_USER";
+    mocks.find.mockResolvedValue(current);
+    mocks.owner.mockResolvedValue({ ownerUserId: "user-a", deletedAt: null, creationIdempotencyKey: `${personalHermesUserKey("user-a")}test` });
+    await expect(validateAgentUiSession(id, credential)).resolves.toEqual(current);
+    expect(mocks.authorize).toHaveBeenCalledWith(expect.any(Request), "user-a", "CAP_AGENT_INSTANCE_INTERACT", expect.objectContaining({ relation: "ASSIGNED" }), "user");
+
+    mocks.owner.mockResolvedValue({ ownerUserId: "user-b", deletedAt: null, creationIdempotencyKey: `${personalHermesUserKey("user-b")}test` });
+    await expect(validateAgentUiSession(id, credential)).rejects.toMatchObject({ status: 404 });
   });
   it("rejects a guessed credential, missing login, expiry and disabled user", async () => {
     await expect(validateAgentUiSession(id, "b".repeat(43))).rejects.toBeInstanceOf(Response);

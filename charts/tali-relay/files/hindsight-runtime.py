@@ -11,7 +11,15 @@ def bind_knowledge_page_operations():
     # Hindsight 1.1 binds retain/recall/reflect but omits knowledge-page calls.
     # Reuse its task-local set/reset decorator; never relax the router's Bank
     # requirement or replace it with a process-wide/default Project identity.
-    for name in ('search_knowledge_pages', 'create_knowledge_page', 'update_knowledge_node'):
+    for name in (
+        'search_knowledge_pages',
+        'create_knowledge_page',
+        'update_knowledge_node',
+        'create_mental_model',
+        'update_mental_model',
+        'refresh_mental_model',
+        '_mental_model_embedding_vector',
+    ):
         setattr(MemoryEngine, name, _bind_bank_id()(getattr(MemoryEngine, name)))
 
 

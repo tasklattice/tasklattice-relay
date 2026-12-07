@@ -188,6 +188,7 @@ function deploymentResource(
     name,
     input.containerPort,
   );
+  const spiffeEnabled = process.env.TALI_SPIFFE_CSI_ENABLED === "true";
   return {
     apiVersion: "apps/v1",
     kind: "Deployment",
@@ -220,6 +221,19 @@ function deploymentResource(
           securityContext: {
             seccompProfile: { type: "RuntimeDefault" },
           },
+          ...(spiffeEnabled
+            ? {
+                volumes: [
+                  {
+                    name: "spiffe-workload-api",
+                    csi: {
+                      driver: "csi.spiffe.io",
+                      readOnly: true,
+                    },
+                  },
+                ],
+              }
+            : {}),
           containers: [
             {
               name: "agent",
@@ -233,7 +247,26 @@ function deploymentResource(
                 { name: "TALI_AGENT_ID", value: input.agentId },
                 { name: "TALI_INSTANCE_ID", value: input.instanceId },
                 { name: "TALI_A2A_BASE_URL", value: endpoint },
+                ...(spiffeEnabled
+                  ? [
+                      {
+                        name: "SPIFFE_ENDPOINT_SOCKET",
+                        value: "unix:///run/spire/sockets/spire-agent.sock",
+                      },
+                    ]
+                  : []),
               ],
+              ...(spiffeEnabled
+                ? {
+                    volumeMounts: [
+                      {
+                        name: "spiffe-workload-api",
+                        mountPath: "/run/spire/sockets",
+                        readOnly: true,
+                      },
+                    ],
+                  }
+                : {}),
               ports: [
                 {
                   name: "http",

@@ -24,6 +24,7 @@ function platformI18nOptions(language: SupportedLanguage): InitOptions {
       "sidebar",
       "createInstance",
       "breadcrumbs",
+      "workPortal",
       "help",
       "skills",
     ],

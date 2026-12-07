@@ -107,6 +107,29 @@ export function projectRouteAdmissionPolicy(
   if (tail[0] === "personal-onboarding" && ((tail.length === 1 && method === "GET") || (tail.length === 2 && ["connect", "prepare"].includes(tail[1]!) && method === "POST"))) {
     return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalOnboarding")]);
   }
+  if (tail[0] === "personal-hermes") {
+    if (tail.length === 1 && ["GET", "POST"].includes(method)) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail.length === 2 && tail[1] === "directory" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail.length === 2 && tail[1] === "memory" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail.length === 2 && tail[1] === "tools" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail.length === 2 && tail[1] === "settings" && ["GET", "PUT"].includes(method)) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_SETTINGS_UPDATE", "PersonalHermesTemplate")]);
+    }
+    if (tail[1] === "conversations" && (
+      (tail.length === 2 && ["GET", "POST"].includes(method))
+      || (tail.length === 4 && ((tail[3] === "messages" && method === "GET") || (tail[3] === "turn" && method === "POST")))
+    )) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+  }
   if (!tail.length) {
     if (method === "PATCH") return policy("PROJECT", [requirement("CAP_PROJECT_SETTINGS_UPDATE", "Project")]);
     if (method === "DELETE") return policy("PROJECT", [requirement("CAP_PROJECT_DELETE", "Project")]);
@@ -221,7 +244,7 @@ export function projectRouteAdmissionPolicy(
     if (tail.length === 3 && tail[2] === "log-sessions" && method === "POST") {
       return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_LOG_VIEW", "AgentInstance")], instanceId);
     }
-    if (tail.length === 3 && tail[2] === "resources" && method === "GET") {
+    if (tail.length === 3 && (tail[2] === "resources" || tail[2] === "identity") && method === "GET") {
       return policy("INSTANCE", [requirement("CAP_AGENT_INSTANCE_VIEW", "AgentInstance")], instanceId);
     }
     if (tail.length === 3 && tail[2] === "access-policies" && method === "PUT") {
@@ -304,6 +327,15 @@ export function projectRouteAdmissionPolicy(
         requirement("CAP_AGENT_REGISTRATION_DISCOVER", "AgentRegistration"),
       ]);
     }
+    if (tail[1] === "dify" && tail[2] && tail.length === 4) {
+      const id = tail[2];
+      if (tail[3] === "agent-card.json" && method === "GET") {
+        return policy("REGISTERED_AGENT", [requirement("CAP_AGENT_REGISTRATION_VIEW", "AgentRegistration")], id);
+      }
+      if (tail[3] === "a2a" && method === "POST") {
+        return policy("REGISTERED_AGENT", [requirement("CAP_AGENT_REGISTRATION_VIEW", "AgentRegistration")], id);
+      }
+    }
     if (tail[1] === "agents") {
       const id = tail[2];
       if (id && tail.length === 4 && tail[3] === "discover" && method === "POST") {
@@ -357,10 +389,40 @@ export function projectRouteAdmissionPolicy(
     }
     if (
       tail.length === 3
-      && ["conversations", "facts", "experiences", "insights"].includes(tail[2]!)
+      && ["conversations", "facts", "experiences", "insights", "mental-models", "entities"].includes(tail[2]!)
       && method === "GET"
     ) {
       return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_VIEW", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && ["recall", "reflect"].includes(tail[2]!) && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_VIEW", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && ["retain", "consolidate", "mental-models"].includes(tail[2]!) && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_WRITE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "mental-models" && method === "DELETE") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_WRITE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 5 && tail[2] === "mental-models" && tail[4] === "refresh" && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_WRITE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "entities" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_VIEW", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 5 && tail[2] === "entities" && tail[4] === "regenerate" && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_WRITE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && tail[2] === "profile" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_VIEW", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && tail[2] === "profile" && method === "PUT") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_UPDATE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && tail[2] === "directives" && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_UPDATE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "directives" && method === "DELETE") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_UPDATE", "DurableMemory")], memoryId);
     }
     if (tail.length === 3 && tail[2] === "settings" && method === "GET") {
       return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_VIEW", "DurableMemory")], memoryId);
@@ -634,6 +696,10 @@ export function projectRouteAdmissionPolicy(
     if (tail.length === 1 && method === "POST") return policy("PROJECT", [requirement("CAP_RUNTIME_POLICY_CREATE", "RuntimePolicy")]);
     if (tail.length === 2 && tail[1] && method === "PUT") return policy("PROJECT", [requirement("CAP_RUNTIME_POLICY_UPDATE", "RuntimePolicy")], tail[1]);
     if (tail.length === 2 && tail[1] && method === "DELETE") return policy("PROJECT", [requirement("CAP_RUNTIME_POLICY_DELETE", "RuntimePolicy")], tail[1]);
+  }
+
+  if (tail[0] === "workload-identity" && tail.length === 1 && method === "GET") {
+    return policy("PROJECT", [requirement("CAP_RUNTIME_POLICY_VIEW", "WorkloadIdentity")]);
   }
 
   if (tail[0] === "providers") {

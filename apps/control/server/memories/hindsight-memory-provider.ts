@@ -26,6 +26,8 @@ import {
   type AppendConversationInput,
   type AppendConversationResult,
   type ChangeMemoryItemStatusInput,
+  type CreateDirectiveInput,
+  type CreateMentalModelInput,
   type CreateProviderMemoryInput,
   type DeleteConversationInput,
   type DeleteProviderMemoryInput,
@@ -33,8 +35,14 @@ import {
   type GetMemoryConversationInput,
   type GetMemoryItemInput,
   type ListMemoryItemsInput,
+  type MemoryBankCognitiveProfile,
+  type MemoryDirective,
+  type MemoryEntityDetail,
+  type MemoryEntitySummary,
+  type MemoryMentalModel,
   type MemoryProvider,
   type MemoryProviderCapabilities,
+  type MemoryProviderScope,
   type ProviderDeleteResult,
   type ProviderExportResult,
   type ProviderHealth,
@@ -42,6 +50,12 @@ import {
   type ProviderMemoryRef,
   type RecallInput,
   type RecallResult,
+  type ReflectCitation,
+  type ReflectInput,
+  type ReflectResult,
+  type RetainContentInput,
+  type RetainContentResult,
+  type UpdateBankProfileInput,
   type UpdateMemoryItemInput,
 } from "./memory-provider";
 
@@ -337,11 +351,12 @@ export class HindsightMemoryProvider implements MemoryProvider {
         ...(input.types
           ? { types: input.types.map((type) => providerKindMap[type]) }
           : {}),
+        ...(input.budget ? { budget: input.budget } : {}),
         preferObservations: true,
         includeSourceFacts: true,
         includeChunks: false,
         maxTokens: Math.max(256, Math.min(8_192, input.maxItems * 384)),
-        signal: input.signal ?? this.signal(),
+        signal: input.signal ?? this.signal(20_000),
       },
     ));
     return {
@@ -351,6 +366,421 @@ export class HindsightMemoryProvider implements MemoryProvider {
       })),
       summary: null,
     };
+  }
+
+  async retainContent(input: RetainContentInput): Promise<RetainContentResult> {
+    const data = await this.bankJson<{
+      success?: boolean;
+      items_count?: number;
+      async?: boolean;
+      operation_id?: string | null;
+    }>(
+      "retain content",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/memories`,
+      {
+        async: input.async ?? false,
+        items: [
+          {
+            content: input.content,
+            ...(input.context ? { context: input.context } : {}),
+            ...(input.documentId ? { document_id: input.documentId } : {}),
+            ...(input.timestamp ? { timestamp: input.timestamp } : {}),
+            ...(input.tags?.length ? { tags: input.tags } : {}),
+          },
+        ],
+      },
+      45_000,
+    );
+    return {
+      success: data.success !== false,
+      itemsCount: data.items_count ?? 1,
+      async: Boolean(data.async),
+      operationId: data.operation_id ?? null,
+    };
+  }
+
+  async reflect(input: ReflectInput): Promise<ReflectResult> {
+    const data = await this.bankJson<{
+      text?: string;
+      based_on?: Record<string, Array<{
+        id?: string;
+        text?: string;
+        content?: string;
+        name?: string;
+        context?: string | null;
+        occurred_start?: string | null;
+        mentioned_at?: string | null;
+      }>>;
+      usage?: {
+        input_tokens?: number;
+        output_tokens?: number;
+        total_tokens?: number;
+      };
+    }>(
+      "reflect",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/reflect`,
+      {
+        query: input.query,
+        budget: input.budget ?? "mid",
+        ...(input.context ? { context: input.context } : {}),
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+        include: { facts: {} },
+      },
+      60_000,
+    );
+
+    const basedOn: ReflectCitation[] = [];
+    const kindMapping: Record<string, ReflectCitation["kind"]> = {
+      world: "fact",
+      fact: "fact",
+      facts: "fact",
+      experience: "experience",
+      experiences: "experience",
+      observation: "insight",
+      observations: "insight",
+      mental_model: "mental_model",
+      mental_models: "mental_model",
+      directive: "directive",
+      directives: "directive",
+    };
+    for (const [bucket, entries] of Object.entries(data.based_on ?? {})) {
+      if (!Array.isArray(entries)) continue;
+      const kind = kindMapping[bucket.toLowerCase()] ?? "fact";
+      for (const entry of entries) {
+        const text = (entry.text ?? entry.content ?? entry.name ?? "").trim();
+        if (!text) continue;
+        basedOn.push({
+          id: entry.id ?? `${bucket}-${basedOn.length}`,
+          kind,
+          text,
+          context: entry.context ?? null,
+          occurredAt: entry.occurred_start ?? entry.mentioned_at ?? null,
+        });
+      }
+    }
+
+    return {
+      text: (data.text ?? "").trim(),
+      basedOn,
+      ...(data.usage
+        ? {
+            usage: {
+              inputTokens: data.usage.input_tokens,
+              outputTokens: data.usage.output_tokens,
+              totalTokens: data.usage.total_tokens,
+            },
+          }
+        : {}),
+    };
+  }
+
+  async listMentalModels(input: MemoryProviderScope): Promise<MemoryMentalModel[]> {
+    const data = await this.bankJson<{
+      items?: Array<{
+        id: string;
+        name: string;
+        source_query?: string;
+        content?: string;
+        tags?: string[];
+        is_stale?: boolean;
+        last_refreshed_at?: string | null;
+        created_at?: string | null;
+      }>;
+    }>(
+      "list mental models",
+      "GET",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/mental-models?limit=100`,
+    );
+    return (data.items ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      sourceQuery: item.source_query ?? "",
+      content: item.content ?? "",
+      tags: Array.isArray(item.tags) ? item.tags : [],
+      isStale: Boolean(item.is_stale),
+      lastRefreshedAt: item.last_refreshed_at ?? null,
+      createdAt: item.created_at ?? null,
+    }));
+  }
+
+  async createMentalModel(
+    input: CreateMentalModelInput,
+  ): Promise<{ id: string; operationId?: string | null }> {
+    const data = await this.bankJson<{
+      mental_model_id?: string;
+      id?: string;
+      operation_id?: string | null;
+    }>(
+      "create mental model",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/mental-models`,
+      {
+        name: input.name,
+        source_query: input.sourceQuery,
+        ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+      },
+      30_000,
+    );
+    return {
+      id: data.mental_model_id ?? data.id ?? "",
+      operationId: data.operation_id ?? null,
+    };
+  }
+
+  async refreshMentalModel(
+    input: MemoryProviderScope & { mentalModelId: string },
+  ): Promise<{ operationId?: string | null; status?: string }> {
+    const data = await this.bankJson<{
+      operation_id?: string | null;
+      status?: string;
+    }>(
+      "refresh mental model",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/mental-models/${encodeURIComponent(input.mentalModelId)}/refresh`,
+      {},
+      30_000,
+    );
+    return {
+      operationId: data.operation_id ?? null,
+      status: data.status ?? "submitted",
+    };
+  }
+
+  async deleteMentalModel(
+    input: MemoryProviderScope & { mentalModelId: string },
+  ): Promise<void> {
+    await this.bankJson(
+      "delete mental model",
+      "DELETE",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/mental-models/${encodeURIComponent(input.mentalModelId)}`,
+    );
+  }
+
+  async triggerConsolidation(
+    input: MemoryProviderScope,
+  ): Promise<{ operationId?: string | null; deduplicated?: boolean }> {
+    const data = await this.bankJson<{
+      operation_id?: string | null;
+      deduplicated?: boolean;
+    }>(
+      "consolidate",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/consolidate`,
+      {},
+      30_000,
+    );
+    return {
+      operationId: data.operation_id ?? null,
+      deduplicated: Boolean(data.deduplicated),
+    };
+  }
+
+  async listEntities(
+    input: MemoryProviderScope & { limit?: number; offset?: number },
+  ): Promise<{ items: MemoryEntitySummary[]; total: number }> {
+    const limit = Math.max(1, Math.min(200, input.limit ?? 50));
+    const offset = Math.max(0, input.offset ?? 0);
+    const data = await this.bankJson<{
+      items?: Array<{
+        id: string;
+        canonical_name: string;
+        mention_count?: number;
+        first_seen?: string | null;
+        last_seen?: string | null;
+      }>;
+      total?: number;
+    }>(
+      "list entities",
+      "GET",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/entities?limit=${limit}&offset=${offset}`,
+    );
+    const items = (data.items ?? []).map((item) => ({
+      id: item.id,
+      canonicalName: item.canonical_name,
+      mentionCount: item.mention_count ?? 0,
+      firstSeen: item.first_seen ?? null,
+      lastSeen: item.last_seen ?? null,
+    }));
+    return { items, total: data.total ?? items.length };
+  }
+
+  async getEntity(
+    input: MemoryProviderScope & { entityId: string },
+  ): Promise<MemoryEntityDetail> {
+    const data = await this.bankJson<{
+      id: string;
+      canonical_name: string;
+      mention_count?: number;
+      first_seen?: string | null;
+      last_seen?: string | null;
+      observations?: Array<{ text?: string; mentioned_at?: string | null }>;
+    }>(
+      "get entity",
+      "GET",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/entities/${encodeURIComponent(input.entityId)}`,
+    );
+    return {
+      id: data.id,
+      canonicalName: data.canonical_name,
+      mentionCount: data.mention_count ?? 0,
+      firstSeen: data.first_seen ?? null,
+      lastSeen: data.last_seen ?? null,
+      observations: (data.observations ?? [])
+        .filter((o) => Boolean(o.text))
+        .map((o) => ({ text: o.text ?? "", mentionedAt: o.mentioned_at ?? null })),
+    };
+  }
+
+  async regenerateEntity(
+    input: MemoryProviderScope & { entityId: string },
+  ): Promise<MemoryEntityDetail> {
+    const data = await this.bankJson<{
+      id: string;
+      canonical_name: string;
+      mention_count?: number;
+      first_seen?: string | null;
+      last_seen?: string | null;
+      observations?: Array<{ text?: string; mentioned_at?: string | null }>;
+    }>(
+      "regenerate entity",
+      "POST",
+      `/v1/default/banks/${encodeURIComponent(input.providerRef)}/entities/${encodeURIComponent(input.entityId)}/regenerate`,
+      {},
+      30_000,
+    );
+    return {
+      id: data.id,
+      canonicalName: data.canonical_name,
+      mentionCount: data.mention_count ?? 0,
+      firstSeen: data.first_seen ?? null,
+      lastSeen: data.last_seen ?? null,
+      observations: (data.observations ?? [])
+        .filter((o) => Boolean(o.text))
+        .map((o) => ({ text: o.text ?? "", mentionedAt: o.mentioned_at ?? null })),
+    };
+  }
+
+  async getCognitiveProfile(
+    input: MemoryProviderScope,
+  ): Promise<MemoryBankCognitiveProfile> {
+    const bank = encodeURIComponent(input.providerRef);
+    const [profile, directivesResp, statsResp] = await Promise.all([
+      this.bankJson<{
+        mission?: string | null;
+        background?: string | null;
+        disposition?: { skepticism?: number; literalism?: number; empathy?: number };
+      }>("get bank profile", "GET", `/v1/default/banks/${bank}/profile`),
+      this.bankJson<{
+        items?: Array<{
+          id: string;
+          name: string;
+          content: string;
+          priority?: number;
+          is_active?: boolean;
+          tags?: string[];
+          created_at?: string | null;
+        }>;
+      }>("list directives", "GET", `/v1/default/banks/${bank}/directives?limit=100`).catch(
+        () => ({ items: [] }),
+      ),
+      this.bankJson<{
+        total_nodes?: number;
+        total_links?: number;
+        total_documents?: number;
+        total_observations?: number;
+        pending_operations?: number;
+        pending_consolidation?: number;
+        last_consolidated_at?: string | null;
+        last_memory_write_at?: string | null;
+      }>("get bank stats", "GET", `/v1/default/banks/${bank}/stats`).catch(() => ({})),
+    ]);
+
+    return {
+      mission: profile.mission ?? "",
+      background: profile.background ?? "",
+      disposition: {
+        skepticism: profile.disposition?.skepticism ?? 3,
+        literalism: profile.disposition?.literalism ?? 3,
+        empathy: profile.disposition?.empathy ?? 3,
+      },
+      directives: (directivesResp.items ?? []).map((item) => ({
+        id: item.id,
+        name: item.name,
+        content: item.content,
+        priority: item.priority ?? 0,
+        isActive: item.is_active !== false,
+        tags: Array.isArray(item.tags) ? item.tags : [],
+        createdAt: item.created_at ?? null,
+      })),
+      stats: {
+        totalNodes: statsResp.total_nodes ?? 0,
+        totalLinks: statsResp.total_links ?? 0,
+        totalDocuments: statsResp.total_documents ?? 0,
+        totalObservations: statsResp.total_observations ?? 0,
+        pendingOperations: statsResp.pending_operations ?? 0,
+        pendingConsolidation: statsResp.pending_consolidation ?? 0,
+        lastConsolidatedAt: statsResp.last_consolidated_at ?? null,
+        lastMemoryWriteAt: statsResp.last_memory_write_at ?? null,
+      },
+    };
+  }
+
+  async updateCognitiveProfile(
+    input: UpdateBankProfileInput,
+  ): Promise<MemoryBankCognitiveProfile> {
+    const bank = encodeURIComponent(input.providerRef);
+    const body: Record<string, unknown> = {};
+    if (input.mission !== undefined) body.mission = input.mission;
+    if (input.disposition) {
+      body.disposition = input.disposition;
+      body.disposition_skepticism = input.disposition.skepticism;
+      body.disposition_literalism = input.disposition.literalism;
+      body.disposition_empathy = input.disposition.empathy;
+    }
+    await this.bankJson("update bank profile", "PATCH", `/v1/default/banks/${bank}`, body);
+    return this.getCognitiveProfile(input);
+  }
+
+  async createDirective(input: CreateDirectiveInput): Promise<MemoryDirective> {
+    const bank = encodeURIComponent(input.providerRef);
+    const data = await this.bankJson<{
+      id: string;
+      name: string;
+      content: string;
+      priority?: number;
+      is_active?: boolean;
+      tags?: string[];
+      created_at?: string | null;
+    }>("create directive", "POST", `/v1/default/banks/${bank}/directives`, {
+      name: input.name,
+      content: input.content,
+      priority: input.priority ?? 0,
+      is_active: input.isActive ?? true,
+      ...(input.tags?.length ? { tags: input.tags } : {}),
+    });
+    return {
+      id: data.id,
+      name: data.name,
+      content: data.content,
+      priority: data.priority ?? 0,
+      isActive: data.is_active !== false,
+      tags: Array.isArray(data.tags) ? data.tags : [],
+      createdAt: data.created_at ?? null,
+    };
+  }
+
+  async deleteDirective(
+    input: MemoryProviderScope & { directiveId: string },
+  ): Promise<void> {
+    const bank = encodeURIComponent(input.providerRef);
+    await this.bankJson(
+      "delete directive",
+      "DELETE",
+      `/v1/default/banks/${bank}/directives/${encodeURIComponent(input.directiveId)}`,
+    );
   }
 
   async listConversations(input: ListMemoryItemsInput): Promise<MemoryPage<MemoryConversation>> {
@@ -559,6 +989,33 @@ export class HindsightMemoryProvider implements MemoryProvider {
       ?? result.scores?.reranker
       ?? result.scores?.semantic
       ?? 0;
+  }
+
+  private async bankJson<T = Record<string, unknown>>(
+    operation: string,
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+    timeoutMs = this.requestTimeoutMs,
+  ): Promise<T> {
+    return this.withErrors(operation, async () => {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "User-Agent": "tasklattice-relay-memory/1",
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: this.signal(timeoutMs),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        throw new HindsightError(`${operation} failed`, response.status, text);
+      }
+      if (!text.trim()) return {} as T;
+      return JSON.parse(text) as T;
+    });
   }
 
   private async bankExists(providerRef: string): Promise<boolean> {

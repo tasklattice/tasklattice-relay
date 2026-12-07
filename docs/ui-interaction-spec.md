@@ -137,16 +137,31 @@ and loading, zero-data, unavailable, stale, and error states. Preserve filters
 when moving into related details. Shared category meanings keep the same color
 role in both modes; use mode-specific contrast values, not screenshot colors.
 
-### 2.4 End-user Work profile (2026-10-12)
+### 2.4 End-user Works
 
-The user-approved Work collaboration reference introduces a scoped warm-neutral
-and purple profile on `/$projectId/works` and the end-user home only. Its tokens
-live in `features/works/work.css`; Admin and Agent Developer keep the existing
-blue family profile. Both modes retain named controls, visible focus, readable
-contrast, and independent desktop scrolling. The Work navigation contains
-Project selection and Work groups; technical capabilities appear in disclosed
-member details. This explicit user-directed profile supersedes the shared blue
-accent only on that surface. Dialogs inherit the standard accessible primitives.
+Works is the User's desktop conversation workspace. Its shared Relay sidebar
+contains New chat, Work groups, and recent conversations alongside the Project
+switcher, Help, and the account menu. New chat centers the composer. In an
+active conversation, messages scroll in the main pane and the composer stays
+within reach at the bottom. Light and dark modes use shared Relay tokens.
+Personal chat starts at `/{projectId}/chat`. Existing conversations open at
+`/{projectId}/chat/{conversationId}`. The legacy `/{projectId}/works` entry
+redirects Users to chat. Work group links keep their existing Works URLs.
+
+Work groups open from the same sidebar. An open group keeps its conversation in
+the main pane, with its task board and artifacts available on demand. Personal
+model and team setup is available to eligible Projects from Work groups.
+
+Project administrators choose a Hermes instance as the template in General
+settings. A User starts their dedicated Hermes from Works. Provisioning uses
+the template's Model Routing, agent settings, and memory mode. The Relay chat panel
+shows conversations, a transcript, and a composer. Relay calls the native Hermes
+session API inside the User's instance and streams replies into the transcript.
+Each instance starts with its own Profile and empty memory. Works finds the
+instance by Project and account ID, and synchronizes the Profile's display
+name with the account's username when loading conversations.
+A template with Durable Memory creates a separate Hindsight bank for each
+instance. A template with native memory uses the instance's own memory files.
 
 ## 3. Source of truth and precedence
 

@@ -29,7 +29,7 @@ function projectIdFromUrl(): string | null {
 }
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
-  const { options: accessOptions, select: selectAccess } = useAccessContext();
+  const { active: activeAccess, options: accessOptions, select: selectAccess } = useAccessContext();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
@@ -42,7 +42,16 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     (projectId: string) => {
       if (typeof window === "undefined") return;
       const nextUrl = new URL(window.location.href);
-      if (!projectIdFromPathname(nextUrl.pathname)) return;
+      const previousProjectId = projectIdFromPathname(nextUrl.pathname);
+      if (!previousProjectId) return;
+      if (previousProjectId !== projectId) {
+        if (/^\/[^/]+\/works\/?$/.test(nextUrl.pathname)) {
+          nextUrl.searchParams.delete("work");
+        }
+        if (/^\/[^/]+\/chat\/[^/]+\/?$/.test(nextUrl.pathname)) {
+          nextUrl.pathname = nextUrl.pathname.split("/").slice(0, 3).join("/");
+        }
+      }
       nextUrl.pathname = replaceProjectInPath(nextUrl.pathname, projectId);
       router.history.replace(
         `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`,
@@ -132,15 +141,22 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setSwitchingProjectId(nextProject.id);
       setError("");
       try {
-        const accessOption = accessOptions.find((option) =>
-          option.level === "project"
-          && option.resourceId === nextProject.id
-          && option.roleId === projectRoleToBuiltinRole[nextProject.activeRole]
+        const preferredRoleId = activeAccess?.level === "project" ? activeAccess.roleId : null;
+        const projectAccessOptions = accessOptions.filter(
+          (option) => option.level === "project" && option.resourceId === nextProject.id,
         );
+        const accessOption =
+          (preferredRoleId
+            ? projectAccessOptions.find((option) => option.roleId === preferredRoleId)
+            : undefined)
+          ?? projectAccessOptions.find(
+            (option) => option.roleId === projectRoleToBuiltinRole[nextProject.activeRole],
+          )
+          ?? projectAccessOptions[0];
         if (!accessOption) {
           throw new Error("No assigned access is available for this Project.");
         }
-        await selectAccess(accessOption);
+        const selected = await selectAccess(accessOption);
         if (currentProject) {
           await queryClient.cancelQueries({
             queryKey: ["project", currentProject.id],
@@ -152,7 +168,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         });
         setCurrentProject(nextProject);
         storeProjectId(nextProject.id);
-        replaceProjectInUrl(nextProject.id);
+        const sameRole = preferredRoleId !== null && selected.roleId === preferredRoleId;
+        const onChatConversation = typeof window !== "undefined" && /^\/[^/]+\/chat\/[^/]+/.test(window.location.pathname);
+        if (!sameRole || onChatConversation) {
+          void router.navigate({ href: selected.target });
+        } else {
+          replaceProjectInUrl(nextProject.id);
+        }
         if (typeof window !== "undefined") {
           window.dispatchEvent(
             new CustomEvent(PROJECT_CHANGED_EVENT, {
@@ -175,11 +197,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       }
     },
     [
+      activeAccess,
       availableProjects,
       accessOptions,
       currentProject?.id,
       queryClient,
       replaceProjectInUrl,
+      router,
       selectAccess,
       switchingProjectId,
     ],

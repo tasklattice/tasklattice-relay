@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccountAvatar } from "@/components/account/account-avatar";
+import { hermesChatReturnPath } from "@/features/works/hermes-chat-route";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { Badge } from "@/components/ui/badge";
@@ -359,7 +360,7 @@ function ResourceAccessRow({
   );
 }
 
-export function AccessContextSelection() {
+export function AccessContextSelection({ redirect }: { redirect?: string | undefined }) {
   const { t } = useTranslation("access");
   const { logout, user } = useAuth();
   const { active, error: loadError, errorKind: loadErrorKind, loading, options, reload, select } = useAccessContext();
@@ -406,12 +407,15 @@ export function AccessContextSelection() {
       if (selected.level === "project" && selected.resourceId) {
         storeProjectId(selected.resourceId);
       }
-      window.location.assign(selected.target);
+      const chatReturn = hermesChatReturnPath(redirect);
+      const projectChat = `/${encodeURIComponent(selected.resourceId ?? "")}/chat`;
+      window.location.assign(selected.level === "project" && selected.roleId === "ROLE_USER" && chatReturn
+        && (chatReturn === projectChat || chatReturn.startsWith(`${projectChat}/`)) ? chatReturn : selected.target);
     } catch (reason) {
       setSelectionError(classifyAccessContextError(reason));
       setSelectingId(null);
     }
-  }, [select]);
+  }, [redirect, select]);
 
   const refreshOptions = async () => {
     // Refreshing after failure must not silently submit a newly sole option.

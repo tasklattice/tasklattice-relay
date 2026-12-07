@@ -10,6 +10,7 @@ import {
   admissionEvidenceForRequest,
   isProjectAdmissionComplete,
 } from "../authorization/authorization-context";
+import { personalHermesMemoryUserKey } from "../works/personal-hermes-identity";
 
 type AdmissionMiddleware = (event: {
   context: Record<string, unknown>;
@@ -50,6 +51,23 @@ const projectAgentIds = {
   other: "00000000-0000-4000-8000-000000000003",
   owned: "00000000-0000-4000-8000-000000000001",
 } as const;
+
+it("only admits a User to their own Hermes Memory details", async () => {
+  const own = "00000000-0000-4000-8000-000000000040";
+  const other = "00000000-0000-4000-8000-000000000041";
+  await database.memoryRecord.createMany({ data: [
+    { projectId: "individual", id: own, displayName: "Own Memory", idempotencyKey: `${personalHermesMemoryUserKey(users.user.id)}first` },
+    { projectId: "individual", id: other, displayName: "Another User's Memory", idempotencyKey: `${personalHermesMemoryUserKey(users.admin.id)}first` },
+  ] });
+  const admit = await middleware();
+  const ownRequest = authorizedRequest(users.user, `/api/v1/projects/individual/memories/${own}/conversations`);
+  const otherRequest = authorizedRequest(users.user, `/api/v1/projects/individual/memories/${other}/conversations`);
+  const response = await admit({ context: {}, req: ownRequest });
+  expect(response).toBeUndefined();
+  expect(isProjectAdmissionComplete(ownRequest)).toBe(true);
+  const denied = await admit({ context: {}, req: otherRequest });
+  expect(denied?.status).toBe(404);
+});
 
 function authorizedRequest(
   user: AuthUser,

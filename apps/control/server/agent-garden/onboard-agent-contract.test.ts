@@ -81,4 +81,25 @@ describe("Agent onboarding contract", () => {
     expect(() => onboardAgentSchema.safeParse(input)).not.toThrow();
     expect(onboardAgentSchema.safeParse(input).success).toBe(false);
   });
+
+  it("validates Dify Workflow onboarding requires URL and API Key or Secret reference", () => {
+    expect(onboardAgentSchema.parse({
+      ...identity,
+      sourceType: "dify-workflow",
+      difyBaseUrl: "https://api.dify.ai/v1",
+      apiKey: "app-secret-token",
+    })).toMatchObject({
+      sourceType: "dify-workflow",
+      appMode: "workflow",
+      inputKey: "query",
+      outputKey: "",
+      internalNetworkOnly: false,
+    });
+
+    expect(onboardAgentSchema.safeParse({
+      ...identity,
+      sourceType: "dify-workflow",
+      difyBaseUrl: "https://api.dify.ai/v1",
+    }).success).toBe(false);
+  });
 });

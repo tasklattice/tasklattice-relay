@@ -19,6 +19,8 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { ExpertAgentA2aExecutor, expertAgentCard } from "./a2a-executor.js";
 import { DeterministicCustomerSupportEngine } from "./engines/deterministic-customer-support-engine.js";
 import { ControlledOffboardingEngine } from "./engines/controlled-offboarding-engine.js";
+import { GenericAgenticEngine } from "./engines/generic-agentic-engine.js";
+import { GenericWorkflowEngine } from "./engines/generic-workflow-engine.js";
 import { GitHubWeeklyCommitEngine } from "./engines/github-weekly-commit-engine.js";
 import { WorkTextEngine } from "./engines/work-text-engine.js";
 import { ExpertAgentRuntime } from "./expert-agent-runtime.js";
@@ -128,8 +130,10 @@ export function startExpertAgentServer(): void {
     engines: [
       new GitHubWeeklyCommitEngine(),
       new WorkTextEngine(),
+      new GenericAgenticEngine(),
       new DeterministicCustomerSupportEngine(),
       new ControlledOffboardingEngine(),
+      new GenericWorkflowEngine(),
     ],
   });
   const publicEndpoint = process.env.TALI_A2A_PUBLIC_URL?.trim()

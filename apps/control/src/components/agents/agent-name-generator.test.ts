@@ -25,6 +25,16 @@ describe("agent-name-generator", () => {
     expect(name).toMatch(K8S_DNS_LABEL_PATTERN);
   });
 
+  it("prefers Persona display name over opaque Persona ID and falls back to ID for non-ASCII names", () => {
+    const suffix = { adjective: "swift", animal: "otter", hash: "a4f2" };
+    expect(buildAgentName("hermes", "persona-uuid-1234", suffix, "Security Auditor")).toBe(
+      "security-auditor-hermes-swift-otter-a4f2",
+    );
+    expect(buildAgentName("hermes", "devops-engineer", suffix, "运维专家")).toBe(
+      "devops-engineer-hermes-swift-otter-a4f2",
+    );
+  });
+
   it("normalizes uppercase/special chars and stays within Kubernetes 63-char RFC 1123 limit without truncating suffix", () => {
     const suffix = generateAgentNameSuffix();
     const name = buildAgentName(

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, LoaderCircle, KeyRound, Users } from "lucide-react";
 import type { PersonalOnboardingStatus } from "@tali/contracts";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 
 const providers = {
@@ -11,8 +12,8 @@ const providers = {
   "nvidia-nim": { name: "NVIDIA NIM", endpoint: "https://integrate.api.nvidia.com/v1" },
   "custom-openai-compatible": { name: "兼容 OpenAI 的服务", endpoint: "" },
 };
-export function PersonalOnboarding({ projectId, status, onContinue, onSkip, onBegin }: {
-  projectId: string; status: PersonalOnboardingStatus; onContinue: () => void; onSkip: () => void; onBegin: () => void;
+export function PersonalOnboarding({ projectId, status, onContinue, onSkip }: {
+  projectId: string; status: PersonalOnboardingStatus; onContinue: () => void; onSkip: () => void;
 }) {
   const client = useQueryClient();
   const [provider, setProvider] = useState<keyof typeof providers>("openai");
@@ -24,7 +25,6 @@ export function PersonalOnboarding({ projectId, status, onContinue, onSkip, onBe
   const connected = Boolean(status.state.modelDeploymentId), ready = status.status === "READY";
   const pending = busy || status.busy;
   async function submit() {
-    onBegin();
     setBusy(true); setError("");
     try {
       const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/personal-onboarding/${connected ? "prepare" : "connect"}`, {
@@ -40,11 +40,12 @@ export function PersonalOnboarding({ projectId, status, onContinue, onSkip, onBe
     } catch (reason) { setError(reason instanceof Error ? reason.message : "连接中断。请先刷新准备状态，确认后再试。"); }
     finally { setBusy(false); }
   }
-  return <main className="work-onboarding">
+  return <div className="work-onboarding space-y-6">
+    <PageHeader title="模型与团队" />
     <div className="work-onboarding-body">
       <section className="work-onboarding-form">
         <div className="work-onboarding-steps" aria-label="设置进度"><span data-current={!connected}>01 连接模型</span><span data-current={connected && !ready}>02 准备团队</span><span data-current={ready}>03 开始工作</span></div>
-        <h1>{ready ? "你的团队，准备好了。" : connected ? "让专家准备好，等你开工。" : "接上模型，就可以开始了。"}</h1>
+        <h2 className="text-base font-semibold">{ready ? "团队已就绪" : connected ? "准备团队" : "连接模型"}</h2>
         <p className="work-onboarding-intro">{ready ? "说出目标，协调者负责规划，专家负责整理草稿。你随时可以调整方向。" : connected ? "我们会验证模型、发布默认角色，并为新工作群自动分配团队。以后需要时再微调。" : "你的个人 Project 已创建。使用自己的模型账户，Relay 会自动准备协调者和工作专家。"}</p>
         {!connected ? <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <label>模型服务商 · Provider<select value={provider} disabled={pending} onChange={(e) => { const next = e.target.value as keyof typeof providers; setProvider(next); setEndpoint(providers[next].endpoint); setModelId(""); }}>
@@ -73,5 +74,5 @@ export function PersonalOnboarding({ projectId, status, onContinue, onSkip, onBe
         <p className="work-caption">{ready ? "准备完成。开始工作后，你始终可以查看计划、调用记录和成果。" : "这些是待准备的角色。连接与验证完成之前，不会产生虚假的对话或任务。"}</p>
       </aside>
     </div>
-  </main>;
+  </div>;
 }

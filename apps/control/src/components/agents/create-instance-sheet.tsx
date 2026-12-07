@@ -80,7 +80,8 @@ import {
   evaluateAllHarnessCompatibility,
   resolveCompatibleHarness,
 } from "@/components/agents/persona-harness-compatibility";
-import { StatusBanner } from "@/components/shared/status";
+import { StatusBadge, StatusBanner } from "@/components/shared/status";
+import { SpiffeIcon } from "@/components/shared/spiffe-icon";
 import { CreationFlow } from "@/components/shared/creation-flow";
 import { EntitySheet } from "@/components/shared/entity-sheet";
 import { Button } from "@/components/ui/button";
@@ -269,15 +270,48 @@ function clearCreateInstanceDraft(storageKey: string): void {
   }
 }
 
+export const CREATE_INSTANCE_STEP_SLUGS = [
+  "toolbox",
+  "foundation",
+  "security",
+  "budget",
+  "review",
+] as const;
+
+export type CreateInstanceStepSlug = (typeof CREATE_INSTANCE_STEP_SLUGS)[number];
+
+export function parseCreateInstanceStep(
+  raw?: CreateInstanceStepSlug | number | string | null,
+): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1 && raw <= CREATE_INSTANCE_STEP_SLUGS.length) {
+    return raw - 1;
+  }
+  const normalized = String(raw).trim().toLowerCase();
+  const slugIndex = CREATE_INSTANCE_STEP_SLUGS.indexOf(
+    normalized as CreateInstanceStepSlug,
+  );
+  if (slugIndex !== -1) return slugIndex;
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= CREATE_INSTANCE_STEP_SLUGS.length) {
+    return numeric - 1;
+  }
+  return undefined;
+}
+
 export function CreateInstanceSheet({
   initialAgentPlatform = defaultAgentPlatformId,
   initialSpecializationId = BLANK_PERSONA_ID,
+  initialStep,
   onOpenChange,
+  onStepUrlChange,
   open,
 }: {
   initialAgentPlatform?: AgentPlatformId;
   initialSpecializationId?: string;
+  initialStep?: CreateInstanceStepSlug | number;
   onOpenChange: (open: boolean) => void;
+  onStepUrlChange?: (slug: CreateInstanceStepSlug) => void;
   open: boolean;
 }) {
   const navigate = useNavigate();
@@ -318,7 +352,32 @@ export function CreateInstanceSheet({
       description: t("review.stepDescription"),
     },
   ];
-  const [step, setStep] = useState(0);
+  const urlStepIndex = parseCreateInstanceStep(initialStep);
+  const [step, setStepState] = useState(() => urlStepIndex ?? 0);
+  const setStep = (next: number | ((current: number) => number)) => {
+    setStepState((current) => {
+      const resolved = Math.max(
+        0,
+        Math.min(
+          CREATE_INSTANCE_STEP_SLUGS.length - 1,
+          typeof next === "function" ? next(current) : next,
+        ),
+      );
+      const slug = CREATE_INSTANCE_STEP_SLUGS[resolved];
+      if (slug) onStepUrlChange?.(slug);
+      return resolved;
+    });
+  };
+  useEffect(() => {
+    if (urlStepIndex !== undefined) {
+      setStepState(urlStepIndex);
+    }
+  }, [urlStepIndex]);
+  useEffect(() => {
+    if (!open || urlStepIndex !== undefined) return;
+    const slug = CREATE_INSTANCE_STEP_SLUGS[step];
+    if (slug) onStepUrlChange?.(slug);
+  }, [open, urlStepIndex, step, onStepUrlChange]);
   const [nameSuffix, setNameSuffix] = useState(() => generateAgentNameSuffix());
   const [budget, setBudget] = useState<AgentBudgetConfiguration>(DEFAULT_AGENT_BUDGET);
   const [yamlImportOpen, setYamlImportOpen] = useState(false);
@@ -356,6 +415,11 @@ export function CreateInstanceSheet({
   const resourceCatalog = useQuery({
     queryKey: scope.key("resource-catalog"),
     queryFn: api.getResourceCatalog,
+  });
+  const workloadIdentity = useQuery({
+    queryKey: scope.key("workload-identity"),
+    queryFn: api.getProjectWorkloadIdentity,
+    enabled: open,
   });
   const skills = resourceCatalog.data?.skills ?? [];
   const mcpServers = resourceCatalog.data?.mcpServers ?? [];
@@ -402,8 +466,8 @@ export function CreateInstanceSheet({
     [capabilityRequirements],
   );
   const generatedAgentName = useMemo(
-    () => buildAgentName(draftFormValues.agentPlatform, specializationId, nameSuffix),
-    [draftFormValues.agentPlatform, nameSuffix, specializationId],
+    () => buildAgentName(draftFormValues.agentPlatform, specializationId, nameSuffix, specialization?.name),
+    [draftFormValues.agentPlatform, nameSuffix, specialization?.name, specializationId],
   );
   const durableMemories = useQuery({
     queryKey: scope.key("durable-memories", "agent-create"),
@@ -604,7 +668,9 @@ export function CreateInstanceSheet({
     const draft = readCreateInstanceDraft(draftStorageKey);
     if (draft) {
       setRestoredDraft(draft);
-      setStep(draft.step);
+      if (urlStepIndex === undefined) {
+        setStep(draft.step);
+      }
       setDraftFormValues(draft.values);
       form.setFieldValue("name", draft.values.name);
       form.setFieldValue("description", draft.values.description);
@@ -1363,7 +1429,7 @@ export function CreateInstanceSheet({
                 <CardHeader className="border-b pb-4">
                   <CardTitle>Security Boundaries</CardTitle>
                   <CardDescription>
-                    Configure Access Policies and Runtime Policy for this Agent.
+                    Configure Access Policies, OpenShell Runtime Policy, and SPIFFE Workload Identity for this Agent.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
@@ -1619,6 +1685,96 @@ export function CreateInstanceSheet({
                         </div>
                       )}
                     </form.Field>
+                  </section>
+
+                  <section
+                    className="space-y-3 border-t pt-5"
+                    aria-label="Workload Identity (SPIFFE / SVID)"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-2">
+                        <SpiffeIcon className="size-4" />
+                        <span className="text-sm font-medium">
+                          Workload Identity (SPIFFE / SVID)
+                        </span>
+                        {workloadIdentity.isPending ? null : (
+                          <StatusBadge
+                            label={
+                              workloadIdentity.data?.enabled
+                                ? "Auto-issued"
+                                : "Unavailable"
+                            }
+                            tone={
+                              workloadIdentity.data?.enabled
+                                ? "success"
+                                : "danger"
+                            }
+                          />
+                        )}
+                      </span>
+                      <Link
+                        to="/$projectId/workload-identity"
+                        params={{ projectId }}
+                        className="text-xs font-medium text-link hover:underline"
+                      >
+                        Manage Workload Identity
+                      </Link>
+                    </div>
+
+                    {workloadIdentity.isPending ? (
+                      <p className="text-xs text-muted-foreground">
+                        Checking SPIRE trust domain status…
+                      </p>
+                    ) : workloadIdentity.data?.enabled ? (
+                      <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3.5 text-xs">
+                        <p className="leading-5 text-muted-foreground">
+                          Creating this Agent automatically attests its Pod UID via SPIRE and mounts a dedicated, short-lived{" "}
+                          <strong className="font-medium text-foreground">
+                            X.509 &amp; JWT SVID
+                          </strong>{" "}
+                          at{" "}
+                          <code className="font-mono text-[11px] text-foreground">
+                            /run/spire/sockets/spire-agent.sock
+                          </code>
+                          .
+                        </p>
+                        <dl className="grid gap-2 border-t pt-2.5 sm:grid-cols-2">
+                          <div className="sm:col-span-2">
+                            <dt className="text-[11px] text-muted-foreground">
+                              SPIFFE ID (assigned on creation)
+                            </dt>
+                            <dd className="mt-0.5 break-all font-mono text-[11px] font-medium text-foreground">
+                              spiffe://{workloadIdentity.data.trustDomain}/ns/
+                              {projectId}/sandbox/{projectId}--&lt;instance-id&gt;
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[11px] text-muted-foreground">
+                              Attestation rule
+                            </dt>
+                            <dd className="mt-0.5 font-mono text-[11px] text-foreground">
+                              relay-openshell-sandbox-agents · TTL{" "}
+                              {workloadIdentity.data.attestationRules.find(
+                                (rule) =>
+                                  rule.name === "relay-openshell-sandbox-agents",
+                              )?.ttl ?? "1h"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[11px] text-muted-foreground">
+                              SVID delivery
+                            </dt>
+                            <dd className="mt-0.5 font-mono text-[11px] text-foreground">
+                              csi.spiffe.io · Control Plane Webhook
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    ) : (
+                      <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                        SPIRE is not active in this cluster. This Agent will still start without a Workload SVID.
+                      </p>
+                    )}
                   </section>
                 </CardContent>
               </Card>

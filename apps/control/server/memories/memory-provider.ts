@@ -49,8 +49,129 @@ export interface AppendConversationResult {
 export interface RecallInput extends MemoryProviderScope {
   query: string;
   maxItems: number;
+  budget?: "low" | "mid" | "high";
   types?: Array<"fact" | "experience" | "insight">;
   signal?: AbortSignal;
+}
+
+export interface RetainContentInput extends MemoryProviderScope {
+  content: string;
+  context?: string;
+  documentId?: string;
+  timestamp?: string;
+  tags?: string[];
+  async?: boolean;
+}
+
+export interface RetainContentResult {
+  success: boolean;
+  itemsCount: number;
+  async: boolean;
+  operationId?: string | null;
+}
+
+export interface ReflectInput extends MemoryProviderScope {
+  query: string;
+  budget?: "low" | "mid" | "high";
+  context?: string;
+  maxTokens?: number;
+}
+
+export interface ReflectCitation {
+  id: string;
+  kind: "fact" | "experience" | "insight" | "mental_model" | "directive";
+  text: string;
+  context?: string | null;
+  occurredAt?: string | null;
+}
+
+export interface ReflectResult {
+  text: string;
+  basedOn: ReflectCitation[];
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+  };
+}
+
+export interface MemoryMentalModel {
+  id: string;
+  name: string;
+  sourceQuery: string;
+  content: string;
+  tags: string[];
+  isStale: boolean;
+  lastRefreshedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface CreateMentalModelInput extends MemoryProviderScope {
+  name: string;
+  sourceQuery: string;
+  tags?: string[];
+  maxTokens?: number;
+}
+
+export interface MemoryEntitySummary {
+  id: string;
+  canonicalName: string;
+  mentionCount: number;
+  firstSeen: string | null;
+  lastSeen: string | null;
+}
+
+export interface MemoryEntityDetail extends MemoryEntitySummary {
+  observations: Array<{
+    text: string;
+    mentionedAt?: string | null;
+  }>;
+}
+
+export interface MemoryBankDisposition {
+  skepticism: number;
+  literalism: number;
+  empathy: number;
+}
+
+export interface MemoryDirective {
+  id: string;
+  name: string;
+  content: string;
+  priority: number;
+  isActive: boolean;
+  tags: string[];
+  createdAt: string | null;
+}
+
+export interface MemoryBankCognitiveProfile {
+  mission: string;
+  background: string;
+  disposition: MemoryBankDisposition;
+  directives: MemoryDirective[];
+  stats: {
+    totalNodes: number;
+    totalLinks: number;
+    totalDocuments: number;
+    totalObservations: number;
+    pendingOperations: number;
+    pendingConsolidation: number;
+    lastConsolidatedAt: string | null;
+    lastMemoryWriteAt: string | null;
+  };
+}
+
+export interface UpdateBankProfileInput extends MemoryProviderScope {
+  mission?: string;
+  disposition?: MemoryBankDisposition;
+}
+
+export interface CreateDirectiveInput extends MemoryProviderScope {
+  name: string;
+  content: string;
+  priority?: number;
+  isActive?: boolean;
+  tags?: string[];
 }
 
 export interface RecalledMemoryItem {
@@ -179,4 +300,19 @@ export interface MemoryProvider {
   exportMemory(input: ExportProviderMemoryInput): Promise<ProviderExportResult>;
   deleteMemory(input: DeleteProviderMemoryInput): Promise<ProviderDeleteResult>;
   healthCheck(input: ProviderHealthInput): Promise<ProviderHealth>;
+
+  retainContent?(input: RetainContentInput): Promise<RetainContentResult>;
+  reflect?(input: ReflectInput): Promise<ReflectResult>;
+  listMentalModels?(input: MemoryProviderScope): Promise<MemoryMentalModel[]>;
+  createMentalModel?(input: CreateMentalModelInput): Promise<{ id: string; operationId?: string | null }>;
+  refreshMentalModel?(input: MemoryProviderScope & { mentalModelId: string }): Promise<{ operationId?: string | null; status?: string }>;
+  deleteMentalModel?(input: MemoryProviderScope & { mentalModelId: string }): Promise<void>;
+  triggerConsolidation?(input: MemoryProviderScope): Promise<{ operationId?: string | null; deduplicated?: boolean }>;
+  listEntities?(input: MemoryProviderScope & { limit?: number; offset?: number }): Promise<{ items: MemoryEntitySummary[]; total: number }>;
+  getEntity?(input: MemoryProviderScope & { entityId: string }): Promise<MemoryEntityDetail>;
+  regenerateEntity?(input: MemoryProviderScope & { entityId: string }): Promise<MemoryEntityDetail>;
+  getCognitiveProfile?(input: MemoryProviderScope): Promise<MemoryBankCognitiveProfile>;
+  updateCognitiveProfile?(input: UpdateBankProfileInput): Promise<MemoryBankCognitiveProfile>;
+  createDirective?(input: CreateDirectiveInput): Promise<MemoryDirective>;
+  deleteDirective?(input: MemoryProviderScope & { directiveId: string }): Promise<void>;
 }

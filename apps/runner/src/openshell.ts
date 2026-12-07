@@ -804,6 +804,9 @@ export function composeOpenShellInferencePolicy(
     // itself would fail because that path is a symlink. Landlock authorizes
     // the resolved /dev/pts/ptmx device through this mount-level rule.
     if (!readWrite.includes("/dev/pts")) readWrite.push("/dev/pts");
+    // Allow connecting to the SPIFFE Workload API Unix domain socket injected
+    // by the SPIFFE CSI driver (/run/spire/sockets/spire-agent.sock).
+    if (!readWrite.includes("/run/spire/sockets")) readWrite.push("/run/spire/sockets");
     filesystemPolicy.read_write = readWrite;
     document.filesystem_policy = filesystemPolicy;
   }
@@ -1036,6 +1039,17 @@ export async function execOpenShellSandboxCommand(
       target,
     ),
   );
+}
+
+export function streamOpenShellSandboxCommand(
+  name: string,
+  command: string[],
+  target: OpenShellTarget | undefined,
+) {
+  return spawn(openShellBinary(), openShellArguments([
+    "sandbox", "exec", "--name", name, "--no-tty", "--no-login-shell",
+    "--timeout", "300", "--", ...command,
+  ], target), { stdio: ["pipe", "pipe", "ignore"] });
 }
 
 export function openShellTerminalArguments(

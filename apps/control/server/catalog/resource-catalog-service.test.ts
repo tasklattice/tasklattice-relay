@@ -6,6 +6,7 @@ import { ProjectQuotaService } from "../quotas/project-quota-service";
 import { createTestStore } from "../test/store";
 import type { SecretStore } from "../secrets/secret-store";
 import { KnowledgeVectorDatabase } from "./knowledge-vector-database";
+import { developmentResourceCatalog } from "./development-resource-catalog";
 import { ResourceCatalogService } from "./resource-catalog-service";
 
 function adapter(
@@ -919,5 +920,15 @@ describe("ResourceCatalogService", () => {
         ],
       },
     });
+  });
+
+  it("ships structured four-section system prompts for every built-in Persona", () => {
+    expect(developmentResourceCatalog.specializations.length).toBeGreaterThanOrEqual(5);
+    for (const persona of developmentResourceCatalog.specializations) {
+      expect(persona.systemPrompt).toMatch(/^##\s*Role & Context/m);
+      expect(persona.systemPrompt).toMatch(/^##\s*Responsibilities & Workflow/m);
+      expect(persona.systemPrompt).toMatch(/^##\s*Guardrails/m);
+      expect(persona.systemPrompt).toMatch(/^##\s*Output Format/m);
+    }
   });
 });

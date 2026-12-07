@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/toast";
 import { classifyLoginError, type LoginErrorKind } from "@/lib/login-error";
 import { authClient } from "@/lib/auth-client";
+import { hermesChatReturnPath } from "@/features/works/hermes-chat-route";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
@@ -33,7 +34,8 @@ function LoginPage() {
     if (configError) setNotice({ kind: "configLoad", open: true });
     else if (search.error) setNotice({ kind: "sso", open: true });
   }, [configError, search.error]);
-  const redirect = "/access";
+  const chatReturnPath = hermesChatReturnPath(search.redirect);
+  const redirect = chatReturnPath ? `/access?redirect=${encodeURIComponent(chatReturnPath)}` : "/access";
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

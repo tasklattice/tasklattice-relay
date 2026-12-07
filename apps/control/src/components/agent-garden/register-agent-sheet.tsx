@@ -4,6 +4,7 @@ import {
   onboardAgentSchema,
   type AgentGardenEntry,
   type AgentOnboardSourceType,
+  type DifyAppMode,
   type OnboardAgentInput,
 } from "@tali/contracts";
 import {
@@ -20,6 +21,7 @@ import {
   ServerCog,
   ShieldCheck,
   Trash2,
+  Workflow,
 } from "lucide-react";
 import {
   CreationFlow,
@@ -75,6 +77,17 @@ interface ExistingDraft {
   internalNetworkOnly: boolean;
 }
 
+interface DifyDraft {
+  difyBaseUrl: string;
+  appMode: DifyAppMode;
+  credentialSource: "api-key" | "secret-ref";
+  apiKey: string;
+  authReference: string;
+  inputKey: string;
+  outputKey: string;
+  internalNetworkOnly: boolean;
+}
+
 function emptyIdentity(): IdentityDraft {
   return {
     name: "",
@@ -117,6 +130,19 @@ function emptyExisting(): ExistingDraft {
   };
 }
 
+function emptyDify(): DifyDraft {
+  return {
+    difyBaseUrl: "",
+    appMode: "workflow",
+    credentialSource: "api-key",
+    apiKey: "",
+    authReference: "",
+    inputKey: "query",
+    outputKey: "",
+    internalNetworkOnly: false,
+  };
+}
+
 export function RegisterAgentSheet({
   onOpenChange,
   onRegistered,
@@ -134,6 +160,7 @@ export function RegisterAgentSheet({
   const [image, setImage] = useState<ImageDraft>(emptyImage);
   const [repository, setRepository] = useState<RepositoryDraft>(emptyRepository);
   const [existing, setExisting] = useState<ExistingDraft>(emptyExisting);
+  const [dify, setDify] = useState<DifyDraft>(emptyDify);
   const [formError, setFormError] = useState("");
   const [slowProvision, setSlowProvision] = useState(false);
   const mutation = useMutation({
@@ -152,6 +179,7 @@ export function RegisterAgentSheet({
     setImage(emptyImage());
     setRepository(emptyRepository());
     setExisting(emptyExisting());
+    setDify(emptyDify());
     setFormError("");
     setSlowProvision(false);
     mutation.reset();
@@ -188,12 +216,27 @@ export function RegisterAgentSheet({
         usageMode: "CALLABLE",
       };
     }
+    if (sourceType === "dify-workflow") {
+      return {
+        ...identity,
+        sourceType,
+        difyBaseUrl: dify.difyBaseUrl,
+        appMode: dify.appMode,
+        ...(dify.credentialSource === "api-key" && dify.apiKey.trim()
+          ? { apiKey: dify.apiKey.trim() }
+          : {}),
+        authReference: dify.credentialSource === "secret-ref" ? dify.authReference : "",
+        inputKey: dify.inputKey.trim() || "query",
+        outputKey: dify.outputKey.trim(),
+        internalNetworkOnly: dify.internalNetworkOnly,
+      };
+    }
     return {
       ...identity,
       ...existing,
       sourceType,
     };
-  }, [existing, identity, image, repository, sourceType]);
+  }, [dify, existing, identity, image, repository, sourceType]);
   const parsed = onboardAgentSchema.safeParse(candidate);
   const sourceReady = sourceType === "container-image"
     ? Boolean(image.image.trim())
@@ -205,7 +248,12 @@ export function RegisterAgentSheet({
           && [...image.command, ...image.args].every((item) => item.trim())))
     : sourceType === "existing-agent"
       ? isHttpUrl(existing.agentCardUrl)
-      : false;
+      : sourceType === "dify-workflow"
+        ? isHttpUrl(dify.difyBaseUrl)
+          && (dify.credentialSource === "api-key"
+            ? Boolean(dify.apiKey.trim())
+            : Boolean(dify.authReference.trim()))
+        : false;
 
   const selectSource = (next: string) => {
     setSourceType(next as AgentOnboardSourceType);
@@ -305,6 +353,8 @@ export function RegisterAgentSheet({
               setRepository={setRepository}
               existing={existing}
               setExisting={setExisting}
+              dify={dify}
+              setDify={setDify}
             />
           ) : null}
 
@@ -315,6 +365,8 @@ export function RegisterAgentSheet({
               setIdentity={setIdentity}
               existing={existing}
               setExisting={setExisting}
+              dify={dify}
+              setDify={setDify}
               error={formError || mutation.error?.message || ""}
             />
           ) : null}
@@ -325,6 +377,7 @@ export function RegisterAgentSheet({
               identity={identity}
               image={image}
               existing={existing}
+              dify={dify}
               pending={mutation.isPending}
               slowProvision={slowProvision}
               error={formError || mutation.error?.message || ""}
@@ -337,19 +390,23 @@ export function RegisterAgentSheet({
 }
 
 function SourceStep({
+  dify,
   existing,
   image,
   onSourceChange,
   repository,
+  setDify,
   setExisting,
   setImage,
   setRepository,
   sourceType,
 }: {
+  dify: DifyDraft;
   existing: ExistingDraft;
   image: ImageDraft;
   onSourceChange: (value: string) => void;
   repository: RepositoryDraft;
+  setDify: (value: DifyDraft) => void;
   setExisting: (value: ExistingDraft) => void;
   setImage: (value: ImageDraft) => void;
   setRepository: (value: RepositoryDraft) => void;
@@ -359,14 +416,12 @@ function SourceStep({
     <Tabs value={sourceType} onValueChange={onSourceChange}>
       <div>
         <h3 className="text-sm font-semibold">Choose an onboarding source</h3>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          Container Image and Existing Agent are available now. Both must expose a valid A2A 1.0 Agent Card.
-        </p>
       </div>
-      <TabsList variant="line" className="grid h-auto w-full grid-cols-3" aria-label="Agent onboarding source">
-        <TabsTrigger value="container-image" className="h-12 px-2"><Box /> <span className="hidden sm:inline">Container Image</span><span className="sm:hidden">Image</span></TabsTrigger>
-        <TabsTrigger value="existing-agent" className="h-12 px-2"><Link2 /> <span className="hidden sm:inline">Existing Agent</span><span className="sm:hidden">Existing</span></TabsTrigger>
-        <TabsTrigger value="git-repository" disabled className="h-12 px-2" title="Repository onboarding is planned but not yet available"><GitBranch /> <span className="hidden sm:inline">Git Repository · Planned</span><span className="sm:hidden">Repo · Planned</span></TabsTrigger>
+      <TabsList variant="line" className="grid h-auto w-full grid-cols-4" aria-label="Agent onboarding source">
+        <TabsTrigger value="container-image" className="h-12 px-2"><Box /> <span>Container Image</span></TabsTrigger>
+        <TabsTrigger value="existing-agent" className="h-12 px-2"><Link2 /> <span>Existing Agent</span></TabsTrigger>
+        <TabsTrigger value="dify-workflow" className="h-12 px-2"><Workflow /> <span>Dify Workflow</span></TabsTrigger>
+        <TabsTrigger value="git-repository" disabled className="h-12 px-2" title="Repository onboarding is planned but not yet available"><GitBranch /> <span>Git · Planned</span></TabsTrigger>
       </TabsList>
 
       <TabsContent value="container-image" className="mt-4 space-y-6">
@@ -433,21 +488,97 @@ function SourceStep({
           </Field>
         </FormSection>
       </TabsContent>
+
+      <TabsContent value="dify-workflow" className="mt-4 space-y-6">
+        <p className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-sm leading-6">
+          Connect an existing Dify Workflow or Chatflow app. Relay verifies it via Dify&apos;s API and exposes a Relay-managed A2A 1.0 bridge so Hermes and other agents can invoke it.
+        </p>
+        <FormSection icon={Workflow} title="Dify endpoint & credentials" description="App API keys are stored encrypted in the Project Secret Store and never returned to the browser.">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <Field id="onboard-dify-url" label="Dify API base URL" required>
+              <Input
+                id="onboard-dify-url"
+                className="h-11 font-mono"
+                required
+                value={dify.difyBaseUrl}
+                onChange={(event) => setDify({ ...dify, difyBaseUrl: event.target.value })}
+                placeholder="https://api.dify.ai/v1"
+              />
+            </Field>
+            <Field id="onboard-dify-mode" label="App mode" required>
+              <select
+                id="onboard-dify-mode"
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={dify.appMode}
+                onChange={(event) => setDify({ ...dify, appMode: event.target.value as DifyAppMode })}
+              >
+                <option value="workflow">Workflow</option>
+                <option value="chatflow">Chatflow</option>
+              </select>
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+            <Field id="onboard-dify-cred-source" label="Credential source" required>
+              <select
+                id="onboard-dify-cred-source"
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={dify.credentialSource}
+                onChange={(event) => setDify({
+                  ...dify,
+                  credentialSource: event.target.value as DifyDraft["credentialSource"],
+                })}
+              >
+                <option value="api-key">Dify App API Key</option>
+                <option value="secret-ref">Secret reference</option>
+              </select>
+            </Field>
+            {dify.credentialSource === "api-key" ? (
+              <Field id="onboard-dify-api-key" label="Dify App API Key" required>
+                <Input
+                  id="onboard-dify-api-key"
+                  type="password"
+                  autoComplete="off"
+                  className="h-11 font-mono"
+                  required
+                  value={dify.apiKey}
+                  onChange={(event) => setDify({ ...dify, apiKey: event.target.value })}
+                  placeholder="app-xxxxxxxxxxxxxxxx"
+                />
+              </Field>
+            ) : (
+              <Field id="onboard-dify-secret-ref" label="Credential Secret reference" required>
+                <Input
+                  id="onboard-dify-secret-ref"
+                  className="h-11 font-mono"
+                  required
+                  value={dify.authReference}
+                  onChange={(event) => setDify({ ...dify, authReference: event.target.value })}
+                  placeholder="k8s://namespace/secret#DIFY_API_KEY"
+                />
+              </Field>
+            )}
+          </div>
+        </FormSection>
+      </TabsContent>
     </Tabs>
   );
 }
 
 function DetailsStep({
+  dify,
   error,
   existing,
   identity,
+  setDify,
   setExisting,
   setIdentity,
   sourceType,
 }: {
+  dify: DifyDraft;
   error: string;
   existing: ExistingDraft;
   identity: IdentityDraft;
+  setDify: (value: DifyDraft) => void;
   setExisting: (value: ExistingDraft) => void;
   setIdentity: (value: IdentityDraft) => void;
   sourceType: AgentOnboardSourceType;
@@ -520,12 +651,55 @@ function DetailsStep({
         </>
       ) : null}
 
+      {sourceType === "dify-workflow" ? (
+        <FormSection icon={Workflow} title="Workflow I/O mapping" description="Maps incoming A2A task text to your Dify workflow variables.">
+          {dify.appMode === "workflow" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="onboard-dify-input-key" label="Input variable key" required>
+                <Input
+                  id="onboard-dify-input-key"
+                  className="h-11 font-mono"
+                  required
+                  value={dify.inputKey}
+                  onChange={(event) => setDify({ ...dify, inputKey: event.target.value })}
+                  placeholder="query"
+                />
+              </Field>
+              <Field id="onboard-dify-output-key" label="Output variable key (optional)">
+                <Input
+                  id="onboard-dify-output-key"
+                  className="h-11 font-mono"
+                  value={dify.outputKey}
+                  onChange={(event) => setDify({ ...dify, outputKey: event.target.value })}
+                  placeholder="text"
+                />
+              </Field>
+            </div>
+          ) : null}
+          <label className="flex min-h-12 items-start gap-3 border p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-primary"
+              checked={dify.internalNetworkOnly}
+              onChange={(event) => setDify({ ...dify, internalNetworkOnly: event.target.checked })}
+            />
+            <span>
+              <strong className="block">Internal network only</strong>
+              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                Target is a private self-hosted Dify deployment inside the corporate or cluster network.
+              </span>
+            </span>
+          </label>
+        </FormSection>
+      ) : null}
+
       {error ? <ErrorNotice>{error}</ErrorNotice> : null}
     </form>
   );
 }
 
 function ReviewStep({
+  dify,
   error,
   existing,
   identity,
@@ -534,6 +708,7 @@ function ReviewStep({
   slowProvision,
   sourceType,
 }: {
+  dify: DifyDraft;
   error: string;
   existing: ExistingDraft;
   identity: IdentityDraft;
@@ -543,14 +718,27 @@ function ReviewStep({
   sourceType: AgentOnboardSourceType;
 }) {
   const isImage = sourceType === "container-image";
+  const isDify = sourceType === "dify-workflow";
   return (
     <section className="space-y-6">
       <div className="flex items-start gap-4 border bg-muted/20 p-4">
-        {isImage ? <Box className="size-11 border p-2 text-link" /> : <AgentGardenIcon type="a2a" className="size-12" />}
+        {isImage ? (
+          <Box className="size-11 border p-2 text-link" />
+        ) : isDify ? (
+          <Workflow className="size-11 border p-2 text-link" />
+        ) : (
+          <AgentGardenIcon type="a2a" className="size-12" />
+        )}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold">{identity.name}</h3>
-            <Badge variant="secondary">{isImage ? "A2A Container" : "A2A Standard"}</Badge>
+            <Badge variant="secondary">
+              {isImage
+                ? "A2A Container"
+                : isDify
+                  ? dify.appMode === "chatflow" ? "Dify Chatflow" : "Dify Workflow"
+                  : "A2A Standard"}
+            </Badge>
           </div>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{identity.description}</p>
         </div>
@@ -565,25 +753,41 @@ function ReviewStep({
             { label: "Runtime", value: "Project Namespace / internal Service" },
             { label: "Usage", value: "Receive delegated tasks" },
           ]
-        : [
-            { label: "Agent Card", value: existing.agentCardUrl, mono: true },
-            { label: "Protocol", value: "A2A 1.0" },
-            { label: "Interface", value: "Discovered from Agent Card" },
-            { label: "Usage", value: "Receive delegated tasks" },
-            { label: "Owner", value: identity.owner },
-            { label: "Authentication", value: existing.authType === "none" ? "None" : `${existing.authType} via Secret reference` },
-            { label: "Discovery", value: "Agent Card + supported interface" },
-          ]}
+        : isDify
+          ? [
+              { label: "Dify API", value: dify.difyBaseUrl, mono: true },
+              { label: "App mode", value: dify.appMode === "chatflow" ? "Chatflow (/v1/chat-messages)" : "Workflow (/v1/workflows/run)", mono: true },
+              ...(dify.appMode === "workflow"
+                ? [
+                    { label: "Input key", value: dify.inputKey || "query", mono: true },
+                    { label: "Output key", value: dify.outputKey || "Auto-detect first text output", mono: Boolean(dify.outputKey) },
+                  ]
+                : []),
+              { label: "Authentication", value: dify.credentialSource === "api-key" ? "Dify App API Key (encrypted in Secret Store)" : `Secret reference (${dify.authReference})` },
+              { label: "Bridge protocol", value: "Relay Dify-to-A2A 1.0 (JSON-RPC)" },
+              { label: "Owner", value: identity.owner },
+            ]
+          : [
+              { label: "Agent Card", value: existing.agentCardUrl, mono: true },
+              { label: "Protocol", value: "A2A 1.0" },
+              { label: "Interface", value: "Discovered from Agent Card" },
+              { label: "Usage", value: "Receive delegated tasks" },
+              { label: "Owner", value: identity.owner },
+              { label: "Authentication", value: existing.authType === "none" ? "None" : `${existing.authType} via Secret reference` },
+              { label: "Discovery", value: "Agent Card + supported interface" },
+            ]}
       />
       <p className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-sm leading-6">
         {isImage
           ? "Relay saves the Garden record, deploys the image, pins its immutable digest, and validates the Agent Card. A failure remains visible for diagnosis and retry."
-          : "Relay saves the Project-owned Agent definition, validates its A2A 1.0 Agent Card, and records the selected interface and skills. A failed validation remains visible for diagnosis and retry."}
+          : isDify
+            ? "Relay encrypts the Dify App API Key, verifies connectivity via /v1/info and /v1/parameters, and publishes an internal A2A 1.0 Agent Card and JSON-RPC bridge."
+            : "Relay saves the Project-owned Agent definition, validates its A2A 1.0 Agent Card, and records the selected interface and skills. A failed validation remains visible for diagnosis and retry."}
       </p>
       {pending ? (
         <div role="status" className="flex items-start gap-3 border px-4 py-3 text-sm">
           <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-link" />
-          <span><strong className="block">{isImage ? "Deploying Agent container" : "Validating external Agent"}</strong><span className="mt-1 block text-xs leading-5 text-muted-foreground">{slowProvision ? "The cluster is still pulling the image or waiting for readiness. You can keep this panel open." : isImage ? "Waiting for Kubernetes readiness and A2A discovery…" : "Reading the remote Agent metadata…"}</span></span>
+          <span><strong className="block">{isImage ? "Deploying Agent container" : isDify ? "Verifying Dify workflow" : "Validating external Agent"}</strong><span className="mt-1 block text-xs leading-5 text-muted-foreground">{slowProvision ? "The cluster is still pulling the image or waiting for readiness. You can keep this panel open." : isImage ? "Waiting for Kubernetes readiness and A2A discovery…" : isDify ? "Probing Dify /v1/info and /v1/parameters…" : "Reading the remote Agent metadata…"}</span></span>
         </div>
       ) : null}
       {error ? <ErrorNotice>{error}</ErrorNotice> : null}

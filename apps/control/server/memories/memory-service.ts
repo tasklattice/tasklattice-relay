@@ -27,11 +27,19 @@ import {
 import { getControlConfig } from "../config/control-config";
 import {
   MemoryProviderError,
+  type MemoryBankCognitiveProfile,
+  type MemoryBankDisposition,
+  type MemoryDirective,
+  type MemoryEntityDetail,
+  type MemoryEntitySummary,
+  type MemoryMentalModel,
   type MemoryProvider,
   type MemoryProviderScope,
   type ListMemoryItemsInput,
   type ProviderExportResult,
   type RecallResult,
+  type ReflectResult,
+  type RetainContentResult,
 } from "./memory-provider";
 import { createMemoryProvider } from "./memory-provider-factory";
 import { MemoryOutboxCipher } from "./memory-outbox-cipher";
@@ -247,6 +255,7 @@ export class MemoryService {
   async listResources(input: {
     cursor?: string | null;
     limit?: number;
+    personalMemoryUserId?: string;
     query?: string;
     statuses?: MemoryRecord["status"][];
   } = {}): Promise<{
@@ -259,6 +268,7 @@ export class MemoryService {
       ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
       ...(input.query ? { query: input.query } : {}),
       ...(input.statuses?.length ? { statuses: input.statuses } : {}),
+      ...(input.personalMemoryUserId ? { personalMemoryUserId: input.personalMemoryUserId } : {}),
     });
     return {
       ...page,
@@ -1429,6 +1439,262 @@ export class MemoryService {
       }
     }
     return result;
+  }
+
+  async retainContent(input: {
+    memoryId: string;
+    content: string;
+    context?: string;
+    documentId?: string;
+    timestamp?: string;
+    tags?: string[];
+    async?: boolean;
+    actorId: string;
+  }): Promise<RetainContentResult> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.retainContent) {
+      throw new Error("This Memory provider does not support direct retain.");
+    }
+    const result = await provider.retainContent({
+      ...this.scope(memory),
+      content: input.content,
+      ...(input.context ? { context: input.context } : {}),
+      ...(input.documentId ? { documentId: input.documentId } : {}),
+      ...(input.timestamp ? { timestamp: input.timestamp } : {}),
+      ...(input.tags?.length ? { tags: input.tags } : {}),
+      async: input.async ?? false,
+    });
+    await this.repository.setMemoryActivity(memory.id, new Date()).catch(() => undefined);
+    return result;
+  }
+
+  async recallInteractive(input: {
+    memoryId: string;
+    query: string;
+    maxItems?: number;
+    budget?: "low" | "mid" | "high";
+    types?: Array<"fact" | "experience" | "insight">;
+  }): Promise<RecallResult> {
+    const memory = await this.requireReadableMemory(input.memoryId);
+    return this.provider().recall({
+      ...this.scope(memory),
+      query: input.query,
+      maxItems: Math.max(1, Math.min(30, input.maxItems ?? 12)),
+      ...(input.budget ? { budget: input.budget } : {}),
+      ...(input.types?.length ? { types: input.types } : {}),
+    });
+  }
+
+  async reflect(input: {
+    memoryId: string;
+    query: string;
+    budget?: "low" | "mid" | "high";
+    context?: string;
+    maxTokens?: number;
+  }): Promise<ReflectResult> {
+    const memory = await this.requireReadableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.reflect) {
+      throw new Error("This Memory provider does not support reflect.");
+    }
+    return provider.reflect({
+      ...this.scope(memory),
+      query: input.query,
+      budget: input.budget ?? "mid",
+      ...(input.context ? { context: input.context } : {}),
+      ...(input.maxTokens ? { maxTokens: input.maxTokens } : {}),
+    });
+  }
+
+  async listMentalModels(memoryId: string): Promise<MemoryMentalModel[]> {
+    const memory = await this.requireReadableMemory(memoryId);
+    const provider = this.provider();
+    if (!provider.listMentalModels) return [];
+    return provider.listMentalModels(this.scope(memory));
+  }
+
+  async createMentalModel(input: {
+    memoryId: string;
+    name: string;
+    sourceQuery: string;
+    tags?: string[];
+    maxTokens?: number;
+    actorId: string;
+  }): Promise<{ id: string; operationId?: string | null }> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.createMentalModel) {
+      throw new Error("This Memory provider does not support mental models.");
+    }
+    const created = await provider.createMentalModel({
+      ...this.scope(memory),
+      name: input.name,
+      sourceQuery: input.sourceQuery,
+      ...(input.tags?.length ? { tags: input.tags } : {}),
+      ...(input.maxTokens ? { maxTokens: input.maxTokens } : {}),
+    });
+    await this.repository.setMemoryActivity(memory.id, new Date()).catch(() => undefined);
+    return created;
+  }
+
+  async refreshMentalModel(input: {
+    memoryId: string;
+    mentalModelId: string;
+    actorId: string;
+  }): Promise<{ operationId?: string | null; status?: string }> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.refreshMentalModel) {
+      throw new Error("This Memory provider does not support mental model refresh.");
+    }
+    return provider.refreshMentalModel({
+      ...this.scope(memory),
+      mentalModelId: input.mentalModelId,
+    });
+  }
+
+  async deleteMentalModel(input: {
+    memoryId: string;
+    mentalModelId: string;
+    actorId: string;
+  }): Promise<void> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.deleteMentalModel) {
+      throw new Error("This Memory provider does not support deleting mental models.");
+    }
+    await provider.deleteMentalModel({
+      ...this.scope(memory),
+      mentalModelId: input.mentalModelId,
+    });
+  }
+
+  async triggerConsolidation(input: {
+    memoryId: string;
+    actorId: string;
+  }): Promise<{ operationId?: string | null; deduplicated?: boolean }> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.triggerConsolidation) {
+      throw new Error("This Memory provider does not support consolidation.");
+    }
+    const res = await provider.triggerConsolidation(this.scope(memory));
+    await this.repository.setMemoryActivity(memory.id, new Date()).catch(() => undefined);
+    return res;
+  }
+
+  async listEntities(input: {
+    memoryId: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ items: MemoryEntitySummary[]; total: number }> {
+    const memory = await this.requireReadableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.listEntities) return { items: [], total: 0 };
+    return provider.listEntities({
+      ...this.scope(memory),
+      limit: input.limit ?? 50,
+      offset: input.offset ?? 0,
+    });
+  }
+
+  async getEntity(memoryId: string, entityId: string): Promise<MemoryEntityDetail> {
+    const memory = await this.requireReadableMemory(memoryId);
+    const provider = this.provider();
+    if (!provider.getEntity) {
+      throw new Error("This Memory provider does not support entity inspection.");
+    }
+    return provider.getEntity({ ...this.scope(memory), entityId });
+  }
+
+  async regenerateEntity(
+    memoryId: string,
+    entityId: string,
+  ): Promise<MemoryEntityDetail> {
+    const memory = await this.requireWritableMemory(memoryId);
+    const provider = this.provider();
+    if (!provider.regenerateEntity) {
+      throw new Error("This Memory provider does not support entity regeneration.");
+    }
+    return provider.regenerateEntity({ ...this.scope(memory), entityId });
+  }
+
+  async getCognitiveProfile(memoryId: string): Promise<MemoryBankCognitiveProfile> {
+    const memory = await this.requireReadableMemory(memoryId);
+    const provider = this.provider();
+    if (!provider.getCognitiveProfile) {
+      return {
+        mission: "",
+        background: "",
+        disposition: { skepticism: 3, literalism: 3, empathy: 3 },
+        directives: [],
+        stats: {
+          totalNodes: 0,
+          totalLinks: 0,
+          totalDocuments: 0,
+          totalObservations: 0,
+          pendingOperations: 0,
+          pendingConsolidation: 0,
+          lastConsolidatedAt: null,
+          lastMemoryWriteAt: null,
+        },
+      };
+    }
+    return provider.getCognitiveProfile(this.scope(memory));
+  }
+
+  async updateCognitiveProfile(input: {
+    memoryId: string;
+    mission?: string;
+    disposition?: MemoryBankDisposition;
+    actorId: string;
+  }): Promise<MemoryBankCognitiveProfile> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.updateCognitiveProfile) {
+      throw new Error("This Memory provider does not support cognitive profile updates.");
+    }
+    const updated = await provider.updateCognitiveProfile({
+      ...this.scope(memory),
+      ...(input.mission !== undefined ? { mission: input.mission } : {}),
+      ...(input.disposition ? { disposition: input.disposition } : {}),
+    });
+    await this.repository.setMemoryActivity(memory.id, new Date()).catch(() => undefined);
+    return updated;
+  }
+
+  async createDirective(input: {
+    memoryId: string;
+    name: string;
+    content: string;
+    priority?: number;
+    isActive?: boolean;
+    tags?: string[];
+    actorId: string;
+  }): Promise<MemoryDirective> {
+    const memory = await this.requireWritableMemory(input.memoryId);
+    const provider = this.provider();
+    if (!provider.createDirective) {
+      throw new Error("This Memory provider does not support directives.");
+    }
+    return provider.createDirective({
+      ...this.scope(memory),
+      name: input.name,
+      content: input.content,
+      priority: input.priority ?? 0,
+      isActive: input.isActive ?? true,
+      ...(input.tags?.length ? { tags: input.tags } : {}),
+    });
+  }
+
+  async deleteDirective(memoryId: string, directiveId: string): Promise<void> {
+    const memory = await this.requireWritableMemory(memoryId);
+    const provider = this.provider();
+    if (!provider.deleteDirective) {
+      throw new Error("This Memory provider does not support directives.");
+    }
+    await provider.deleteDirective({ ...this.scope(memory), directiveId });
   }
 
   private resourceView(

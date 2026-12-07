@@ -55,7 +55,7 @@ const projectRoleDescriptions: Record<ProjectMembershipRole, string> = {
 
 function projectRoleTarget(projectId: string, role: ProjectMembershipRole): string {
   const projectRoot = `/${encodeURIComponent(projectId)}`;
-  if (role === "user") return `${projectRoot}/works`;
+  if (role === "user") return `${projectRoot}/chat`;
   return role === "admin" || role === "developer"
     ? projectRoot
     : `${projectRoot}/instances`;

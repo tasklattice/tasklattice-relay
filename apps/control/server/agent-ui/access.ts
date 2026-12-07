@@ -13,6 +13,7 @@ import { projectRoleFromBuiltinRole } from "../projects/project-access";
 import { getInstanceServiceForProject } from "../services";
 import { requestOrigin } from "../http/request-origin";
 import { problemResponse } from "../http/responses";
+import { personalHermesKeyPrefix, personalHermesUserKey } from "../works/personal-hermes-identity";
 
 export const sessionLifetimeMs = 5 * 60_000;
 export const maximumSessionLifetimeMs = 60 * 60_000;
@@ -41,14 +42,19 @@ export async function authorizeInstance(principal: PlatformPrincipal, projectId:
   if (!instance || instance.status !== "READY" || !["hermes", "openclaw"].includes(instance.agentPlatform)) {
     throw new Response("Agent Web UI is unavailable.", { status: 404 });
   }
-  const row = await prisma().agentRecord.findUnique({ where: { projectId_id: { projectId, id: instanceId } }, select: { ownerUserId: true, deletedAt: true } });
+  const row = await prisma().agentRecord.findUnique({ where: { projectId_id: { projectId, id: instanceId } }, select: { creationIdempotencyKey: true, ownerUserId: true, deletedAt: true } });
   if (!row || row.deletedAt) throw new Response("Agent Web UI is unavailable.", { status: 404 });
   const preferredRole = principal.accessContext?.level === "project" && principal.accessContext.resourceId === projectId
     ? projectRoleFromBuiltinRole(principal.accessContext.roleId) : null;
+  const personal = row.creationIdempotencyKey?.startsWith(personalHermesKeyPrefix) ?? false;
+  if (personal && (preferredRole !== "user" || row.ownerUserId !== principal.user.id
+    || !row.creationIdempotencyKey?.startsWith(personalHermesUserKey(principal.user.id)))) {
+    throw new Response("Agent Web UI is unavailable.", { status: 404 });
+  }
   await new ProjectAdmissionService().authorize(
     new Request(`http://internal/api/v1/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/interaction`),
     principal.user.id, "CAP_AGENT_INSTANCE_INTERACT",
-    { resourceType: "AgentInstance", resourceId: instanceId, relation: row.ownerUserId === principal.user.id ? "OWNER" : "PROJECT_ANY" }, preferredRole,
+    { resourceType: "AgentInstance", resourceId: instanceId, relation: personal ? "ASSIGNED" : row.ownerUserId === principal.user.id ? "OWNER" : "PROJECT_ANY" }, preferredRole,
   );
   return { service, instance };
 }

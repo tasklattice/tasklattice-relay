@@ -2043,7 +2043,11 @@ export const agentOnboardSourceTypeIds = [
   "container-image",
   "git-repository",
   "existing-agent",
+  "dify-workflow",
 ] as const;
+
+export const difyAppModes = ["workflow", "chatflow"] as const;
+export type DifyAppMode = (typeof difyAppModes)[number];
 
 const managedAgentIdentitySchema = z.object({
   name: z.string().trim().min(3).max(160),
@@ -2156,10 +2160,46 @@ export const onboardExistingAgentSchema = managedAgentIdentitySchema
     }
   });
 
+export const onboardDifyWorkflowAgentSchema = managedAgentIdentitySchema
+  .extend({
+    sourceType: z.literal("dify-workflow"),
+    difyBaseUrl: z.string().trim().url(),
+    appMode: z.enum(difyAppModes).default("workflow"),
+    apiKey: z.string().trim().min(1).max(512).optional(),
+    authReference: optionalMcpSecretReferenceSchema.default(""),
+    inputKey: z.string().trim().min(1).max(120).default("query"),
+    outputKey: z.string().trim().max(120).default(""),
+    internalNetworkOnly: z.boolean().default(false),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    let protocol: string;
+    try {
+      protocol = new URL(value.difyBaseUrl).protocol;
+    } catch {
+      return;
+    }
+    if (protocol !== "https:" && protocol !== "http:") {
+      context.addIssue({
+        code: "custom",
+        path: ["difyBaseUrl"],
+        message: "Dify API base URL must use HTTP or HTTPS.",
+      });
+    }
+    if (!value.apiKey && !value.authReference) {
+      context.addIssue({
+        code: "custom",
+        path: ["apiKey"],
+        message: "Provide a Dify App API Key or an existing Secret reference.",
+      });
+    }
+  });
+
 export const onboardAgentSchema = z.discriminatedUnion("sourceType", [
   onboardContainerImageAgentSchema,
   onboardGitRepositoryAgentSchema,
   onboardExistingAgentSchema,
+  onboardDifyWorkflowAgentSchema,
 ]).meta({ id: "OnboardAgentInput" });
 
 export const a2aAgentInstanceSchema = z.object({
@@ -2586,6 +2626,9 @@ export type OnboardGitRepositoryAgentInput = z.infer<
 >;
 export type OnboardExistingAgentInput = z.infer<
   typeof onboardExistingAgentSchema
+>;
+export type OnboardDifyWorkflowAgentInput = z.infer<
+  typeof onboardDifyWorkflowAgentSchema
 >;
 export type OnboardAgentInput = z.infer<typeof onboardAgentSchema>;
 

@@ -17,6 +17,12 @@ import {
 } from "@tali/contracts";
 import { resolveOpenShellTarget } from "@tali/runner";
 import { collectInstanceResources, type InstanceResourcesSnapshot } from "./instance-resources";
+import {
+  collectInstanceWorkloadIdentity,
+  collectProjectWorkloadIdentity,
+  type InstanceWorkloadIdentitySnapshot,
+  type ProjectWorkloadIdentitySnapshot,
+} from "../identity/workload-identity-service";
 import { AccessPolicyService } from "../access-policies/access-policy-service";
 import { AccessPolicyStore } from "../access-policies/access-policy-store";
 import { ProjectStore } from "../projects/project-store";
@@ -60,6 +66,7 @@ import {
   durableMemoryEnabledForProject,
 } from "../memories/durable-memory-feature";
 import { InstanceLifecycleOperationService } from "./instance-lifecycle-service";
+import { personalHermesKeyPrefix } from "../works/personal-hermes-identity";
 
 export function agentSandboxName(id: string): string {
   return kubernetesResourceName("instance", id);
@@ -1125,6 +1132,24 @@ export class InstanceService {
     return collectInstanceResources(current, namespace, openShellTarget);
   }
 
+  async getWorkloadIdentity(id: string): Promise<InstanceWorkloadIdentitySnapshot> {
+    const current = await this.store.get(id);
+    if (!current) throw new Error("Agent Instance not found.");
+    const runtimeTarget = await this.runnerRuntimeTarget();
+    const openShellTarget = runtimeTarget ? resolveOpenShellTarget(runtimeTarget) : undefined;
+    const namespace = runtimeTarget?.namespace || this.store.projectId;
+    return collectInstanceWorkloadIdentity(current, namespace, openShellTarget);
+  }
+
+  async getProjectWorkloadIdentity(): Promise<ProjectWorkloadIdentitySnapshot> {
+    const [instances, runtimeTarget] = await Promise.all([
+      this.store.list(),
+      this.runnerRuntimeTarget(),
+    ]);
+    const namespace = runtimeTarget?.namespace || this.store.projectId;
+    return collectProjectWorkloadIdentity(namespace, instances);
+  }
+
   async updateAccessPolicies(
     id: string,
     accessPolicyIds: string[],
@@ -1290,6 +1315,15 @@ export class InstanceService {
             getControlConfig().auth.secret,
           )
         : undefined;
+    if (durableMemoryId && !projectRuntimeBridgeToken) {
+      const instance = await this.store.database().agentRecord.findUnique({
+        where: { projectId_id: { projectId: this.store.projectId, id: input.instanceId } },
+        select: { creationIdempotencyKey: true },
+      });
+      if (instance?.creationIdempotencyKey?.startsWith(personalHermesKeyPrefix)) {
+        throw new Error("The personal Hermes Instance requires the Project runtime bridge for Durable Memory.");
+      }
+    }
     const runtimeInput: CreateSandboxInput = {
       ...input,
       durableMemoryEnabled: Boolean(durableMemoryId),

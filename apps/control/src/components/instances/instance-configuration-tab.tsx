@@ -8,8 +8,17 @@ import type {
 } from "@tali/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Pencil, ShieldCheck } from "lucide-react";
+import {
+  Eye,
+  FileLock2,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { RuntimePolicyViewer } from "@/components/runtime-policies/runtime-policy-viewer";
 import { EntitySheet } from "@/components/shared/entity-sheet";
+import { SpiffeIcon } from "@/components/shared/spiffe-icon";
+import { StatusBadge, type StatusTone } from "@/components/shared/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,16 +35,34 @@ import {
   DetailCardHeader,
 } from "./instance-detail-shared";
 
+const CARD_ACTION_BUTTON_CLASS = "min-w-[8rem]";
+
+function workloadIdentityStatusMeta(
+  status: "ISSUED" | "REGISTERED" | "PENDING" | "UNAVAILABLE",
+  probeError?: string,
+): { label: string; tone: StatusTone; pulse?: boolean } {
+  if (probeError) {
+    return { label: "Error", tone: "danger" };
+  }
+  switch (status) {
+    case "ISSUED":
+      return { label: "SVID Issued", tone: "success" };
+    case "REGISTERED":
+      return { label: "CSI Pending", tone: "warning" };
+    case "PENDING":
+      return { label: "Pending", tone: "info", pulse: true };
+    default:
+      return { label: "Unavailable", tone: "danger" };
+  }
+}
+
 export function InstanceConfigurationTab({
   agent,
-  form,
-  protocol,
-  role: collaborationRole,
 }: {
   agent: Agent;
-  form: AgentProductForm;
+  form?: AgentProductForm;
   protocol?: AgentProtocolView;
-  role: AgentInstanceRole;
+  role?: AgentInstanceRole;
 }) {
   const projectId = useCurrentProjectId();
   const { currentProject } = useProject();
@@ -44,19 +71,29 @@ export function InstanceConfigurationTab({
       "CAP_AGENT_INSTANCE_ACCESS_POLICY_ASSIGN",
     ) ?? false;
   const [policiesOpen, setPoliciesOpen] = useState(false);
+  const [runtimePolicyOpen, setRuntimePolicyOpen] = useState(false);
+  const [runtimePolicyView, setRuntimePolicyView] = useState<"visual" | "yaml">("visual");
   const [selectedAccessPolicyIds, setSelectedAccessPolicyIds] = useState(
     agent.accessPolicyIds,
   );
   const scope = useProjectQueryScope();
   const queryClient = useQueryClient();
-  const catalog = useQuery({
-    queryKey: scope.key("resource-catalog"),
-    queryFn: api.getResourceCatalog,
-  });
   const accessPolicies = useQuery({
     queryKey: scope.key("access-policies"),
     queryFn: api.listAccessPolicies,
   });
+  const runtimePolicies = useQuery({
+    queryKey: scope.key("runtime-policies"),
+    queryFn: api.listRuntimePolicies,
+  });
+  const workloadIdentity = useQuery({
+    queryKey: scope.key("agent-identity", agent.id),
+    queryFn: () => api.getAgentIdentity(agent.id),
+    refetchInterval: 60_000,
+  });
+  const currentRuntimePolicy = runtimePolicies.data?.policies.find(
+    (policy) => policy.id === agent.policyId,
+  );
   const currentAccessPolicies = agent.accessPolicyIds.map(
     (id) =>
       accessPolicies.data?.find((policy) => policy.id === id) ?? {
@@ -106,58 +143,195 @@ export function InstanceConfigurationTab({
     if (!policiesOpen) setSelectedAccessPolicyIds(agent.accessPolicyIds);
   }, [agent.accessPolicyIds, policiesOpen]);
 
-  const role = catalog.data?.specializations.find(
-    (item) => item.id === agent.specializationId,
-  );
-  const managedBy =
-    role?.name ?? (agent.specializationId ? agent.specializationId : "Custom");
+  const identityStatus = workloadIdentity.data
+    ? workloadIdentityStatusMeta(
+        workloadIdentity.data.status,
+        workloadIdentity.data.svid?.error,
+      )
+    : null;
 
   return (
     <div
       role="tabpanel"
-      aria-label="Identity & Access"
-      className="grid items-stretch gap-5 pt-5 lg:grid-cols-2"
+      aria-label="Identity & Security"
+      className="space-y-5 pt-5"
     >
+      {/* 1. Workload Identity (SPIFFE / SVID) */}
       <Card>
-        <DetailCardHeader title="Identity" />
+        <DetailCardHeader
+          title="Workload Identity (SPIFFE / SVID)"
+          badge={
+            <span className="inline-flex items-center gap-2">
+              <SpiffeIcon className="size-4" />
+              {identityStatus ? (
+                <StatusBadge
+                  label={identityStatus.label}
+                  tone={identityStatus.tone}
+                  pulse={identityStatus.pulse}
+                />
+              ) : null}
+            </span>
+          }
+          action={
+            <>
+              <Button type="button" variant="ghost" size="sm" asChild>
+                <Link
+                  to="/$projectId/workload-identity"
+                  params={{ projectId }}
+                >
+                  <SpiffeIcon className="size-3.5" />
+                  Governance
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={CARD_ACTION_BUTTON_CLASS}
+                disabled={workloadIdentity.isFetching}
+                onClick={() => void workloadIdentity.refetch()}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${workloadIdentity.isFetching ? "animate-spin" : ""}`}
+                />
+                Refresh
+              </Button>
+            </>
+          }
+        />
         <CardContent>
-          <DefinitionList
-            items={[
-              {
-                label: "Instance ID",
-                value: <CopyableValue value={agent.id} />,
-              },
-              ...(agent.description
-                ? [{ label: "Description", value: agent.description }]
-                : []),
-              {
-                label: "Product form",
-                value:
-                  form === "INTERACTIVE"
-                    ? "Interactive Agent"
-                    : form === "SERVICE"
-                      ? "Service Agent"
-                      : "Hybrid Agent",
-              },
-              {
-                label: "Collaboration role",
-                value:
-                  collaborationRole === "SUPERVISOR"
-                    ? "Supervisor"
-                    : collaborationRole === "SPECIALIST"
-                      ? "Specialist"
-                      : "Hybrid",
-              },
-              {
-                label: "A2A role",
-                value: protocol?.direction.join(" + ") ?? "Not exposed",
-              },
-              { label: "Persona", value: managedBy },
-            ]}
-          />
+          {workloadIdentity.isPending ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Probing SPIFFE Workload Identity…
+            </p>
+          ) : workloadIdentity.isError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {workloadIdentity.error.message}
+            </p>
+          ) : workloadIdentity.data?.enabled ? (
+            <DefinitionList
+              columns={2}
+              items={[
+                ...(workloadIdentity.data.spiffeId
+                  ? [
+                      {
+                        label: "SPIFFE ID",
+                        value: (
+                          <CopyableValue value={workloadIdentity.data.spiffeId} />
+                        ),
+                      },
+                    ]
+                  : []),
+                {
+                  label: "Trust domain",
+                  value: (
+                    <span className="font-mono text-xs">
+                      {workloadIdentity.data.trustDomain}
+                    </span>
+                  ),
+                },
+                ...(workloadIdentity.data.attestationSelector
+                  ? [
+                      {
+                        label: "Attestation selector",
+                        value: (
+                          <CopyableValue
+                            value={workloadIdentity.data.attestationSelector}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
+                {
+                  label: "Attestation rule",
+                  value: (
+                    <span className="font-mono text-xs">
+                      {workloadIdentity.data.attestationRule ?? "—"} · TTL{" "}
+                      {workloadIdentity.data.ttl}
+                    </span>
+                  ),
+                },
+                {
+                  label: "Workload API socket",
+                  value: (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs">
+                        {workloadIdentity.data.workloadApiSocket}
+                      </span>
+                      <StatusBadge
+                        label={
+                          workloadIdentity.data.socketMounted
+                            ? "CSI Mounted"
+                            : "Recreate to mount"
+                        }
+                        tone={
+                          workloadIdentity.data.socketMounted
+                            ? "success"
+                            : "warning"
+                        }
+                      />
+                    </div>
+                  ),
+                },
+                ...(workloadIdentity.data.svid?.available
+                  ? [
+                      {
+                        label: "X.509-SVID validity",
+                        value: (
+                          <span className="font-mono text-xs">
+                            {workloadIdentity.data.svid.validAfter ?? "—"} →{" "}
+                            {workloadIdentity.data.svid.validUntil ?? "—"}
+                          </span>
+                        ),
+                      },
+                      ...(workloadIdentity.data.svid.serialNumber
+                        ? [
+                            {
+                              label: "Certificate serial",
+                              value: (
+                                <CopyableValue
+                                  value={workloadIdentity.data.svid.serialNumber}
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: "JWT-SVID",
+                        value: workloadIdentity.data.svid.jwtSupported ? (
+                          <span className="font-mono text-xs">
+                            Ready · aud:{" "}
+                            {workloadIdentity.data.svid.jwtAudience ??
+                              "tali-runtime-bridge"}
+                          </span>
+                        ) : (
+                          "Unavailable"
+                        ),
+                      },
+                    ]
+                  : workloadIdentity.data.svid?.error
+                    ? [
+                        {
+                          label: "Live SVID probe",
+                          value: (
+                            <span className="text-xs text-muted-foreground">
+                              {workloadIdentity.data.svid.error}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
+              ]}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              SPIRE Workload Identity is not active in this cluster.
+            </p>
+          )}
         </CardContent>
       </Card>
 
+      {/* 2. Access Policies */}
       <Card>
         <DetailCardHeader
           title="Access Policies"
@@ -166,6 +340,7 @@ export function InstanceConfigurationTab({
               type="button"
               variant="outline"
               size="sm"
+              className={CARD_ACTION_BUTTON_CLASS}
               disabled={!canEditPolicies}
               onClick={() => {
                 setSelectedAccessPolicyIds(agent.accessPolicyIds);
@@ -225,7 +400,8 @@ export function InstanceConfigurationTab({
         </CardContent>
       </Card>
 
-      <Card className="lg:col-span-2">
+      {/* 3. Credentials & Managed Inference */}
+      <Card>
         <DetailCardHeader title="Credentials & Managed Inference" />
         <CardContent>
           <DefinitionList
@@ -284,6 +460,117 @@ export function InstanceConfigurationTab({
           />
         </CardContent>
       </Card>
+
+      {/* 4. OpenShell Policy */}
+      <Card>
+        <DetailCardHeader
+          title="OpenShell Policy"
+          badge={
+            currentRuntimePolicy?.enforcement ? (
+              <StatusBadge
+                label={currentRuntimePolicy.enforcement}
+                tone="success"
+              />
+            ) : null
+          }
+          action={
+            <>
+              <Button type="button" variant="ghost" size="sm" asChild>
+                <Link
+                  to="/$projectId/runtime-policies"
+                  params={{ projectId }}
+                  search={agent.policyId ? { policy: agent.policyId } : {}}
+                >
+                  <FileLock2 className="size-3.5" />
+                  Governance
+                </Link>
+              </Button>
+              {currentRuntimePolicy ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={CARD_ACTION_BUTTON_CLASS}
+                  onClick={() => setRuntimePolicyOpen(true)}
+                >
+                  <Eye className="size-3.5" />
+                  Inspect policy
+                </Button>
+              ) : null}
+            </>
+          }
+        />
+        <CardContent>
+          {runtimePolicies.isPending ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Loading OpenShell Policy…
+            </p>
+          ) : runtimePolicies.isError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {runtimePolicies.error.message}
+            </p>
+          ) : (
+            <DefinitionList
+              columns={2}
+              items={[
+                {
+                  label: "Policy",
+                  value: (
+                    <span className="font-medium">
+                      {currentRuntimePolicy?.name ?? agent.policyId ?? "—"}
+                    </span>
+                  ),
+                },
+                {
+                  label: "Policy ID",
+                  value: <CopyableValue value={agent.policyId || "—"} />,
+                },
+                ...(currentRuntimePolicy?.networkAccess
+                  ? [
+                      {
+                        label: "Network access",
+                        value: currentRuntimePolicy.networkAccess,
+                      },
+                    ]
+                  : []),
+                ...(currentRuntimePolicy?.source
+                  ? [
+                      {
+                        label: "Source",
+                        value: (
+                          <Badge variant="outline" className="font-mono text-[11px]">
+                            {currentRuntimePolicy.source}
+                          </Badge>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      <EntitySheet
+        open={runtimePolicyOpen}
+        onOpenChange={setRuntimePolicyOpen}
+        width="lg"
+        eyebrow="OpenShell Runtime Policy"
+        title={currentRuntimePolicy?.name ?? agent.policyId ?? "OpenShell Policy"}
+        description={currentRuntimePolicy?.description}
+      >
+        {currentRuntimePolicy?.policyYaml ? (
+          <RuntimePolicyViewer
+            policyYaml={currentRuntimePolicy.policyYaml}
+            view={runtimePolicyView}
+            onViewChange={setRuntimePolicyView}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Policy YAML is not available for this runtime policy.
+          </p>
+        )}
+      </EntitySheet>
 
       <EntitySheet
         open={policiesOpen}

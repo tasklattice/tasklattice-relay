@@ -22,5 +22,6 @@ export { observedOpenShellPhase } from "./sandbox-state.js";
 export {
   execOpenShellSandboxCommand,
   openShellWebUiOrigin,
+  streamOpenShellSandboxCommand,
   type OpenShellTarget,
 } from "./openshell.js";

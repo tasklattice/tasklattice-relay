@@ -1,8 +1,8 @@
-import { WorkPage } from "@/features/works/work-page";
+import { hermesChatRoute } from "@/features/works/hermes-chat-route";
 import { ProjectRuntimeStatus } from "@/components/project/project-runtime-status";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import type { ProjectCapability, ProjectOverviewRange } from "@tali/contracts";
 import { LockKeyhole, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -48,7 +48,11 @@ function detectedTimezone(): string {
 
 function ProjectHome() {
   const { currentProject } = useProject();
-  if (currentProject?.activeRole === "user") return <WorkPage />;
+  const { active } = useAccessContext();
+  const { projectId } = Route.useParams();
+  if (currentProject && active?.level === "project" && active.resourceId === projectId && active.roleId === "ROLE_USER") {
+    return <Navigate to={hermesChatRoute} params={{ projectId, conversationId: undefined }} replace />;
+  }
   return <><ProjectRuntimeStatus /><ProjectHomeContent /></>;
 }
 

@@ -24,6 +24,7 @@ import { ProjectMembers } from "@/components/project/project-members";
 import { ProjectQuotaSettings } from "@/components/project/project-quota-settings";
 import { DeleteProjectSheet } from "@/components/project/delete-project-sheet";
 import { ProjectInitializationSettings } from "@/components/project/project-initialization-settings";
+import { PersonalHermesSettings } from "@/features/works/personal-hermes-settings";
 import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import type { Project } from "@/types/project";
@@ -208,6 +209,7 @@ function ProjectGeneralSettings({
         </div>
       </dl>
       <ProjectInitializationSettings key={project.id} project={project} />
+      <PersonalHermesSettings key={`hermes:${project.id}`} projectId={project.id} />
 
       {permissions.canDeleteProject ? (
         <div className="flex flex-col justify-between gap-4 border-t pt-6 sm:flex-row sm:items-center">

@@ -113,6 +113,74 @@ else
     }
 fi
 
+# SPIFFE / SPIRE Workload Identity mode mirrors AGENT_SANDBOX_ENABLED:
+# - managed (default): install SPIRE locally via scripts/deploy-spiffe-local.sh and wire Relay.
+# - external: reuse an existing cluster-wide SPIRE installation (validates CRDs & CSI driver).
+# - disabled: skip SPIFFE integration.
+spiffe_mode="${SPIFFE_MODE:-managed}"
+spire_namespace="${SPIRE_NAMESPACE:-spire-system}"
+spiffe_trust_domain="${SPIFFE_TRUST_DOMAIN:-relay.local}"
+spiffe_class_name="${SPIFFE_CLASS_NAME:-${spire_namespace}-spire}"
+spiffe_manage_rules="${SPIFFE_MANAGE_RULES:-true}"
+spiffe_helm_args=()
+case "$spiffe_mode" in
+  managed)
+    KUBE_CONTEXT="$kube_context" \
+      SPIRE_NAMESPACE="$spire_namespace" \
+      SPIFFE_TRUST_DOMAIN="$spiffe_trust_domain" \
+      bash "$repository_root/scripts/deploy-spiffe-local.sh"
+    ;;
+  external)
+    kubectl --context "$kube_context" get csidriver csi.spiffe.io >/dev/null 2>&1 || {
+      echo "SPIFFE_MODE=external requires the csi.spiffe.io CSIDriver to exist in the cluster." >&2
+      exit 1
+    }
+    kubectl --context "$kube_context" get crd clusterspiffeids.spire.spiffe.io >/dev/null 2>&1 || {
+      echo "SPIFFE_MODE=external requires the clusterspiffeids.spire.spiffe.io CRD to exist in the cluster." >&2
+      exit 1
+    }
+    kubectl --context "$kube_context" get namespace "$spire_namespace" >/dev/null 2>&1 || {
+      echo "SPIFFE_MODE=external requires SPIRE_NAMESPACE ($spire_namespace) to exist." >&2
+      exit 1
+    }
+    ;;
+  disabled)
+    spiffe_helm_args+=(--set "spiffe.enabled=false")
+    ;;
+  *)
+    echo "SPIFFE_MODE must be managed, external, or disabled." >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$spiffe_mode" == "managed" || "$spiffe_mode" == "external" ]]; then
+  kubectl --context "$kube_context" create namespace "$namespace" --dry-run=client -o yaml |
+    kubectl --context "$kube_context" apply -f - >/dev/null
+  webhook_secret_name="${release_name}-control-spiffe-webhook-tls"
+  webhook_service_name="${release_name}-control-webhook"
+  if ! kubectl --context "$kube_context" -n "$namespace" get secret "$webhook_secret_name" >/dev/null 2>&1; then
+    tls_tmp="$(mktemp -d)"
+    openssl req -x509 -newkey rsa:2048 -nodes \
+      -keyout "$tls_tmp/tls.key" -out "$tls_tmp/tls.crt" -days 365 \
+      -subj "/CN=${webhook_service_name}.${namespace}.svc" \
+      -addext "subjectAltName=DNS:${webhook_service_name},DNS:${webhook_service_name}.${namespace},DNS:${webhook_service_name}.${namespace}.svc,DNS:${webhook_service_name}.${namespace}.svc.cluster.local" 2>/dev/null
+    kubectl --context "$kube_context" -n "$namespace" create secret tls "$webhook_secret_name" \
+      --cert="$tls_tmp/tls.crt" --key="$tls_tmp/tls.key" >/dev/null
+    rm -rf "$tls_tmp"
+  fi
+  spiffe_ca_bundle="$(kubectl --context "$kube_context" -n "$namespace" get secret "$webhook_secret_name" -o jsonpath='{.data.tls\.crt}')"
+  spiffe_helm_args+=(
+    --set "spiffe.enabled=true"
+    --set-string "spiffe.spireNamespace=$spire_namespace"
+    --set-string "spiffe.trustDomain=$spiffe_trust_domain"
+    --set-string "spiffe.className=$spiffe_class_name"
+    --set "spiffe.manageClusterSpiffeIds=$spiffe_manage_rules"
+    --set "spiffe.webhook.enabled=true"
+    --set-string "spiffe.webhook.tlsSecretName=$webhook_secret_name"
+    --set-string "spiffe.webhook.caBundle=$spiffe_ca_bundle"
+  )
+fi
+
 # Helm 4 uses server-side apply and can encounter a managed-fields conflict
 # when an existing local release updates a rendered checksum annotation. The
 # local deployment owns these resources, so let Helm reclaim its own fields.
@@ -230,6 +298,7 @@ fi
 helm lint "$repository_root/charts/tali-relay" \
   --values "$repository_root/charts/tali-relay/values-dev.yaml" \
   "${agent_sandbox_helm_args[@]}" \
+  ${spiffe_helm_args[@]+"${spiffe_helm_args[@]}"} \
   ${openshell_compat_helm_args[@]+"${openshell_compat_helm_args[@]}"} \
   ${control_helm_args[@]+"${control_helm_args[@]}"} \
   ${keycloak_helm_args[@]+"${keycloak_helm_args[@]}"} \
@@ -242,6 +311,7 @@ helm upgrade --install "$release_name" "$repository_root/charts/tali-relay" \
   --set-string "global.rolloutRevision=$rollout_revision" \
   --set "control.service.port=$control_service_port" \
   "${agent_sandbox_helm_args[@]}" \
+  ${spiffe_helm_args[@]+"${spiffe_helm_args[@]}"} \
   ${openshell_compat_helm_args[@]+"${openshell_compat_helm_args[@]}"} \
   ${control_helm_args[@]+"${control_helm_args[@]}"} \
   ${keycloak_helm_args[@]+"${keycloak_helm_args[@]}"} \

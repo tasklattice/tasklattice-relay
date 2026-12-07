@@ -41,27 +41,32 @@ export function RelativeTime({ value }: { value: string }) {
 
 export function DetailCardHeader({
   title,
+  badge,
   description,
   action,
 }: {
   title: string;
+  badge?: ReactNode;
   description?: string;
   action?: ReactNode;
 }) {
   return (
     <CardHeader className="border-b">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <CardTitle>
-            <h2>{title}</h2>
-          </CardTitle>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CardTitle>
+              <h2>{title}</h2>
+            </CardTitle>
+            {badge}
+          </div>
           {description ? (
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               {description}
             </p>
           ) : null}
         </div>
-        {action}
+        {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
       </div>
     </CardHeader>
   );

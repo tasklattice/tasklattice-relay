@@ -14,6 +14,7 @@ import {
   type AgentGardenSnapshot,
   type OnboardAgentInput,
   type OnboardContainerImageAgentInput,
+  type OnboardDifyWorkflowAgentInput,
   type OnboardExistingAgentInput,
   type ProjectAgentRuntimeInstance,
 } from "@tali/contracts";
@@ -43,6 +44,7 @@ import { AgentGardenStore } from "./agent-garden-store";
 import { builtInAgentCatalog } from "./built-in-agent-catalog";
 import { databaseAgentCatalog } from "./database-agent-catalog";
 import { configuredDemoAgent } from "./demo-agent-runtime";
+import { difyBridgePaths, normalizeDifyApiBase, probeDifyApp } from "./dify-bridge";
 
 function safeError(error: unknown): string {
   return (
@@ -67,6 +69,7 @@ function developedSkillId(value: string, index: number): string {
 
 const CONTAINER_IMAGE_SOURCE = "CONTAINER_IMAGE";
 const EXISTING_AGENT_SOURCE = "EXISTING_AGENT";
+const DIFY_WORKFLOW_SOURCE = "DIFY_WORKFLOW";
 const MANAGED_DISCOVERY_ATTEMPTS = 3;
 const MANAGED_DISCOVERY_RETRY_DELAY_MS = 250;
 
@@ -596,6 +599,53 @@ export class AgentGardenService {
     return this.discover(agent.id, ownerUserId);
   }
 
+  private async onboardDifyWorkflow(
+    input: OnboardDifyWorkflowAgentInput,
+    ownerUserId?: string,
+  ): Promise<AgentGardenEntry> {
+    const now = new Date().toISOString();
+    const id = this.operationId ?? randomUUID();
+    const authReference = input.apiKey
+      ? await this.secrets.put(this.store.projectId, `dify-agent-${id}`, input.apiKey)
+      : input.authReference;
+    const normalizedBase = normalizeDifyApiBase(input.difyBaseUrl);
+    const agent = agentGardenEntrySchema.parse({
+      id,
+      name: input.name,
+      description: input.description,
+      source: "PROJECT_REGISTERED",
+      integrationType: "a2a",
+      platformLabel: input.appMode === "chatflow" ? "Dify Chatflow" : "Dify Workflow",
+      category: input.category,
+      owner: input.owner,
+      tags: input.tags,
+      status: "UNCHECKED",
+      usageMode: "CALLABLE",
+      usageCapabilities: usageCapabilities("CALLABLE"),
+      endpoint: null,
+      agentCardUrl: null,
+      a2a: null,
+      authType: "bearer_token",
+      authReference,
+      internalNetworkOnly: input.internalNetworkOnly,
+      configuration: {
+        onboardingSource: DIFY_WORKFLOW_SOURCE,
+        difyBaseUrl: normalizedBase,
+        difyAppMode: input.appMode,
+        difyInputKey: input.inputKey,
+        ...(input.outputKey ? { difyOutputKey: input.outputKey } : {}),
+      },
+      skills: [],
+      specializationId: null,
+      createdAt: now,
+      updatedAt: now,
+      lastDiscoveredAt: null,
+      lastDiscoveryError: null,
+    });
+    await this.saveAgent(agent, ownerUserId);
+    return this.discover(agent.id, ownerUserId);
+  }
+
   async instantiate(
     id: string,
     ownerUserId?: string,
@@ -643,6 +693,9 @@ export class AgentGardenService {
     }
     if (input.sourceType === "existing-agent") {
       return this.onboardExisting(input, ownerUserId);
+    }
+    if (input.sourceType === "dify-workflow") {
+      return this.onboardDifyWorkflow(input, ownerUserId);
     }
 
     const now = new Date().toISOString();
@@ -759,6 +812,62 @@ export class AgentGardenService {
       const credential = checking.authReference
         ? await this.secrets.get(checking.authReference)
         : undefined;
+      if (checking.configuration.onboardingSource === DIFY_WORKFLOW_SOURCE) {
+        const difyBaseUrl = checking.configuration.difyBaseUrl;
+        if (!difyBaseUrl) throw new Error("Dify API base URL is missing.");
+        if (!credential) throw new Error("Dify App API Key secret could not be resolved.");
+        const probe = await probeDifyApp({ baseUrl: difyBaseUrl, apiKey: credential });
+        if (!probe.ok) {
+          throw new Error(probe.error ?? "Dify probe failed.");
+        }
+        const mode = checking.configuration.difyAppMode === "chatflow" ? "chatflow" : "workflow";
+        const server = getControlConfig().server;
+        const baseOrigin = (server.internal_url ?? server.public_urls[0] ?? "http://localhost:38080").replace(/\/+$/, "");
+        const paths = difyBridgePaths(this.store.projectId, checking.id);
+        const endpoint = `${baseOrigin}${paths.a2aPath}`;
+        const agentCardUrl = `${baseOrigin}${paths.agentCardPath}`;
+        const detectedInputKey = checking.configuration.difyInputKey || probe.inputKeys[0] || "query";
+        const skills = [
+          {
+            id: `dify-${mode}`,
+            name: probe.appName ?? checking.name,
+            description: probe.description ?? checking.description,
+            tags: ["dify", mode, ...probe.inputKeys.slice(0, 4)],
+          },
+        ];
+        const ready = await this.saveAgent({
+          ...checking,
+          endpoint,
+          agentCardUrl,
+          a2a: {
+            protocolBinding: "JSONRPC",
+            protocolVersion: "1.0",
+            tenant: this.store.projectId,
+            streaming: false,
+            pushNotifications: false,
+            extendedAgentCard: false,
+            defaultInputModes: ["text/plain"],
+            defaultOutputModes: ["text/plain", "application/json"],
+          },
+          configuration: {
+            ...checking.configuration,
+            difyInputKey: detectedInputKey,
+          },
+          skills,
+          status: "READY",
+          updatedAt: new Date().toISOString(),
+          lastDiscoveredAt: new Date().toISOString(),
+          lastDiscoveryError: null,
+        });
+        const previous = await this.store.getManagedInstanceForAgent(ready.id);
+        if (previous || ownerUserId) {
+          await this.saveManagedInstance(
+            externalInstance(ready, previous?.id ?? this.operationId ?? randomUUID(), previous),
+            previous ? undefined : ownerUserId,
+          );
+        }
+        return ready;
+      }
       const result = runtimeResult
         ? await this.discoverManagedAgent(checking, credential)
         : await this.discovery.discover(checking, credential);
@@ -816,7 +925,10 @@ export class AgentGardenService {
           undefined,
           message,
         ));
-      } else if (checking.configuration.onboardingSource === EXISTING_AGENT_SOURCE) {
+      } else if (
+        checking.configuration.onboardingSource === EXISTING_AGENT_SOURCE
+        || checking.configuration.onboardingSource === DIFY_WORKFLOW_SOURCE
+      ) {
         const previous = await this.store.getManagedInstanceForAgent(checking.id);
         if (previous) {
           await this.saveManagedInstance(

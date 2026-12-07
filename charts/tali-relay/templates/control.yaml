@@ -109,6 +109,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            {{- if and .Values.spiffe.enabled .Values.spiffe.webhook.enabled }}
+            - name: webhook
+              containerPort: {{ .Values.spiffe.webhook.port }}
+            {{- end }}
           env:
             - name: PORT
               value: "8080"
@@ -126,6 +130,18 @@ spec:
                   fieldPath: metadata.namespace
             - name: NODE_EXTRA_CA_CERTS
               value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            {{- if .Values.spiffe.enabled }}
+            - name: TALI_SPIFFE_CSI_ENABLED
+              value: "true"
+            - name: TALI_SPIRE_NAMESPACE
+              value: {{ .Values.spiffe.spireNamespace | quote }}
+            - name: TALI_SPIFFE_TRUST_DOMAIN
+              value: {{ .Values.spiffe.trustDomain | quote }}
+            {{- if .Values.spiffe.webhook.enabled }}
+            - name: TALI_SPIFFE_WEBHOOK_PORT
+              value: {{ .Values.spiffe.webhook.port | quote }}
+            {{- end }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /api/health
@@ -154,6 +170,11 @@ spec:
             - name: runner-config
               mountPath: /etc/tali-runner
               readOnly: true
+            {{- if and .Values.spiffe.enabled .Values.spiffe.webhook.enabled }}
+            - name: spiffe-webhook-tls
+              mountPath: /var/run/tali-spiffe-webhook-tls
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir:
@@ -170,6 +191,12 @@ spec:
             items:
               - key: runner.json
                 path: runner.json
+        {{- if and .Values.spiffe.enabled .Values.spiffe.webhook.enabled }}
+        - name: spiffe-webhook-tls
+          secret:
+            secretName: {{ default (printf "%s-spiffe-webhook-tls" $name) .Values.spiffe.webhook.tlsSecretName }}
+            optional: true
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

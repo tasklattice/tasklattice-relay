@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useMatch, useRouterState } from "@tanstack/react-router";
 import {
   Bot,
   Boxes,
@@ -11,7 +11,9 @@ import {
   Database,
   FileClock,
   FileLock2,
+  Fingerprint,
   Layers,
+  MessageSquare,
   Plug,
   ShieldCheck,
   Sparkles,
@@ -52,6 +54,9 @@ import {
   personalProfileQueryKey,
 } from "@/services/personal-profile";
 import { WorkspaceHeader } from "@/components/layout/workspace-header";
+import { WorksSidebarSlot } from "@/components/layout/works-sidebar-slot";
+import { hermesChatRoute, hermesConversationId } from "@/features/works/hermes-chat-route";
+import { PersonalHermesChat } from "@/features/works/personal-hermes-chat";
 import { CreateProjectSheet } from "@/components/project/create-project-sheet";
 import { ProjectSwitcher } from "@/components/project/project-switcher";
 import {
@@ -74,19 +79,21 @@ type ProjectRoute =
   | "/$projectId/access-policies"
   | "/$projectId/audit-logs"
   | "/$projectId/runtime-policies"
+  | "/$projectId/workload-identity"
   | "/$projectId/vector-databases"
   | "/$projectId/memory"
   | "/$projectId/mcp-servers"
   | "/$projectId/personas"
   | "/$projectId/skills"
   | "/$projectId/requests"
-  | "/$projectId/agents";
+  | "/$projectId/agents"
+  | "/$projectId/works";
 
 type NavItemDefinition = {
   icon: LucideIcon;
   labelKey:
     | "instances"
-    | "profiles"
+    | "personas"
     | "memory"
     | "agentGarden"
     | "skills"
@@ -94,10 +101,12 @@ type NavItemDefinition = {
     | "vectorDatabases"
     | "accessPolicies"
     | "runtimePolicies"
+    | "workloadIdentity"
     | "traces"
     | "auditLogs"
     | "cost"
-    | "agents";
+    | "agents"
+    | "works";
   to: ProjectRoute;
   exact?: boolean;
 };
@@ -105,6 +114,12 @@ type NavItemDefinition = {
 type NavGroupDefinition = {
   items: NavItemDefinition[];
   labelKey: "agents" | "resources" | "governance" | "observability";
+};
+
+const worksNavigationItem: NavItemDefinition = {
+  icon: MessageSquare,
+  labelKey: "works",
+  to: "/$projectId/works",
 };
 
 export const navGroups: NavGroupDefinition[] = [
@@ -134,6 +149,7 @@ export const navGroups: NavGroupDefinition[] = [
         to: "/$projectId/access-policies",
       },
       { icon: FileLock2, labelKey: "runtimePolicies", to: "/$projectId/runtime-policies" },
+      { icon: Fingerprint, labelKey: "workloadIdentity", to: "/$projectId/workload-identity" },
     ],
   },
   {
@@ -150,10 +166,10 @@ export const developerNavGroups: NavGroupDefinition[] = [
   {
     labelKey: "agents",
     items: [
-      { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
-      { icon: Layers, labelKey: "personas", to: "/$projectId/personas" },
       { icon: Bot, labelKey: "agents", to: "/$projectId/agents", exact: true },
+      { icon: Layers, labelKey: "personas", to: "/$projectId/personas" },
       { icon: Compass, labelKey: "agentGarden", to: "/$projectId/agent-garden" },
+      { icon: Boxes, labelKey: "instances", to: "/$projectId/instances" },
     ],
   },
   {
@@ -163,17 +179,6 @@ export const developerNavGroups: NavGroupDefinition[] = [
       { icon: Sparkles, labelKey: "skills", to: "/$projectId/skills" },
       { icon: Database, labelKey: "vectorDatabases", to: "/$projectId/vector-databases" },
       { icon: BrainCircuit, labelKey: "memory", to: "/$projectId/memory" },
-    ],
-  },
-  {
-    labelKey: "governance",
-    items: [
-      {
-        icon: ShieldCheck,
-        labelKey: "accessPolicies",
-        to: "/$projectId/access-policies",
-      },
-      { icon: FileLock2, labelKey: "runtimePolicies", to: "/$projectId/runtime-policies" },
     ],
   },
   {
@@ -240,7 +245,8 @@ function NavigationItem({ item, pathname, projectId }: {
 }) {
   const { setOpenMobile } = useSidebar();
   const { t } = useTranslation("sidebar");
-  const active = itemIsActive(item, pathname, projectId);
+  const active = itemIsActive(item, pathname, projectId)
+    || (item === worksNavigationItem && pathname.replace(/\/$/, "") === `/${encodeURIComponent(projectId)}`);
   const label = t(`navigation.items.${item.labelKey}`);
 
   return (
@@ -261,12 +267,13 @@ function NavigationItem({ item, pathname, projectId }: {
   );
 }
 
-function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, pathname, user }: {
+function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, pathname, user, worksSidebarRef }: {
   createProjectOpen: boolean;
   logout: () => void | Promise<void>;
   onCreateProjectOpenChange: (open: boolean) => void;
   pathname: string;
   user: AuthUser | null;
+  worksSidebarRef?: ((element: HTMLDivElement | null) => void) | undefined;
 }) {
   const { t } = useTranslation("sidebar");
   const { isMobile, setOpenMobile, state } = useSidebar();
@@ -279,9 +286,15 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
   const projectId = currentProject?.id ?? "proj1";
   const permissions = useProjectPermissions();
   const { active: activeAccess } = useAccessContext();
-  const activeDeveloperContext = activeAccess?.level === "project"
+  const selectedRole = activeAccess?.level === "project"
     && activeAccess.resourceId === currentProject?.id
-    ? activeAccess.roleId === "ROLE_AGENT_DEVELOPER"
+    ? activeAccess.roleId
+    : null;
+  const activeUserContext = selectedRole
+    ? selectedRole === "ROLE_USER"
+    : currentProject?.activeRole === "user";
+  const activeDeveloperContext = selectedRole
+    ? selectedRole === "ROLE_AGENT_DEVELOPER"
     : currentProject?.activeRole === "developer";
   const visibleNavGroups = activeDeveloperContext
     ? developerNavGroups
@@ -312,36 +325,45 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
           </div>
         </SidebarHeader>
         <SidebarContent>
-          <nav
-            aria-label={t("navigation.title")}
-            className="flex flex-col gap-3.5 py-3 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
-          >
-            {currentProject ? visibleNavGroups.map((group) => (
-              <SidebarGroup key={group.labelKey}>
-                <SidebarGroupLabel>
-                  {t(`navigation.groups.${group.labelKey}`)}
-                </SidebarGroupLabel>
-                <SidebarGroupContent>
+          {worksSidebarRef ? <div ref={worksSidebarRef} /> : (
+            <nav
+              aria-label={t("navigation.title")}
+              className="flex flex-col gap-3.5 py-3 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
+            >
+              {currentProject && activeUserContext && (
+                <SidebarGroup>
                   <SidebarMenu>
-                    {group.items
-                      .filter((item) => navigationItemAvailable(item, {
-                        canViewAuditLogs: permissions.canViewAuditLogs,
-                        durableMemoryEnabled:
-                          currentProject.features?.durableMemory !== false,
-                      }))
-                      .map((item) => (
-                        <NavigationItem
-                          key={item.to}
-                          item={item}
-                          pathname={pathname}
-                          projectId={projectId}
-                        />
-                      ))}
+                    <NavigationItem item={worksNavigationItem} pathname={pathname} projectId={projectId} />
                   </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            )) : null}
-          </nav>
+                </SidebarGroup>
+              )}
+              {currentProject && !activeUserContext ? visibleNavGroups.map((group) => (
+                <SidebarGroup key={group.labelKey}>
+                  <SidebarGroupLabel>
+                    {t(`navigation.groups.${group.labelKey}`)}
+                  </SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {group.items
+                        .filter((item) => navigationItemAvailable(item, {
+                          canViewAuditLogs: permissions.canViewAuditLogs,
+                          durableMemoryEnabled:
+                            currentProject.features?.durableMemory !== false,
+                        }))
+                        .map((item) => (
+                          <NavigationItem
+                            key={item.to}
+                            item={item}
+                            pathname={pathname}
+                            projectId={projectId}
+                          />
+                        ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              )) : null}
+            </nav>
+          )}
         </SidebarContent>
         <AppSidebarUtilityFooter
           collapsed={!isMobile && state === "collapsed"}
@@ -393,6 +415,7 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
 
 export function AppShell() {
   const { logout, user } = useAuth();
+  const { active } = useAccessContext();
   const { t } = useTranslation(["sidebar", "common"]);
   const account = useQuery({
     queryKey: personalProfileQueryKey,
@@ -406,6 +429,13 @@ export function AppShell() {
     refreshProjects,
   } = useProject();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const personalChat = useMatch({ from: hermesChatRoute, shouldThrow: false });
+  const userProject = user && currentProject && active?.level === "project"
+    && active.resourceId === currentProject.id && active.roleId === "ROLE_USER" ? currentProject.id : null;
+  const worksChat = userProject !== null && personalChat?.params.projectId === userProject;
+  const userWorks = userProject !== null && (worksChat || pathname.replace(/\/$/, "") === `/${encodeURIComponent(userProject)}/works`);
+  const conversationSlug = personalChat?.params.conversationId;
+  const [worksSidebar, setWorksSidebar] = useState<HTMLDivElement | null>(null);
   const globalRoute = routeIsGlobal(pathname);
   const fullBleedRoute = routeUsesFullBleedLayout(pathname);
   const workspaceRoute = routeUsesWorkspaceLayout(pathname);
@@ -451,10 +481,6 @@ export function AppShell() {
 
   const activeSidebarOpen = fullBleedRoute ? nestedSidebarOpen : sidebarOpen;
 
-  const workRoute = /^\/[^/]+\/works\/?$/.test(pathname)
-    || (currentProject?.activeRole === "user" && pathname.replace(/\/$/, "") === `/${currentProject.id}`);
-  if (workRoute) return <ToastProvider><TooltipProvider><SidebarProvider><Outlet /></SidebarProvider></TooltipProvider><ToastViewport /></ToastProvider>;
-
   return (
     <ToastProvider duration={3_000} swipeDirection="right">
       <TooltipProvider delayDuration={250}>
@@ -466,17 +492,18 @@ export function AppShell() {
               onCreateProjectOpenChange={setCreateProjectOpen}
               pathname={pathname}
               user={user}
+              worksSidebarRef={userWorks ? setWorksSidebar : undefined}
             />
           )}
-          <SidebarInset>
-            {!fullBleedRoute ? <WorkspaceHeader /> : null}
+          <SidebarInset className={worksChat ? "h-svh overflow-hidden" : undefined}>
+            {!fullBleedRoute && !worksChat ? <WorkspaceHeader /> : null}
             <main
               id="main-content"
               className={cn(
                 "min-w-0 w-full",
-                fullBleedRoute
-                  ? "flex-1"
-                  : workspaceRoute
+                worksChat
+                  ? "flex min-h-0 flex-1 flex-col"
+                  : fullBleedRoute || workspaceRoute
                     ? "flex-1"
                     : "mx-auto max-w-[1600px] p-4 sm:p-6",
               )}
@@ -516,9 +543,20 @@ export function AppShell() {
               ) : (
                 <div
                   key={globalRoute ? pathname : currentProject?.id}
-                  className={cn("min-w-0", fullBleedRoute && "min-h-full")}
+                  className={cn("min-w-0", fullBleedRoute && "min-h-full", worksChat && "flex min-h-0 flex-1 flex-col")}
                 >
-                  <Outlet />
+                  <WorksSidebarSlot.Provider value={userWorks ? worksSidebar : null}>
+                    {userWorks && userProject && user && (
+                      <PersonalHermesChat
+                        key={`${userProject}:${user.id}`}
+                        projectId={userProject}
+                        userId={user.id}
+                        visible={worksChat}
+                        conversationId={conversationSlug ? hermesConversationId(conversationSlug) : null}
+                      />
+                    )}
+                    <Outlet />
+                  </WorksSidebarSlot.Provider>
                 </div>
               )}
             </main>

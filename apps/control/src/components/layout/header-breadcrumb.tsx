@@ -22,10 +22,12 @@ const routeLabelKeys = {
   "requests/new": "routes.requestsNew",
   runtime: "routes.runtime",
   "runtime-policies": "routes.runtimePolicies",
+  "workload-identity": "routes.workloadIdentity",
   setting: "routes.setting",
   "setting/model-routings": "routes.modelRoutings",
   skills: "routes.skills",
   traces: "routes.traces",
+  works: "routes.works",
 } as const;
 
 const detailLabelKeys = {

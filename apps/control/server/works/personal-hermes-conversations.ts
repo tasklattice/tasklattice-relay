@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { authorizeInstance } from "../agent-ui/access";
+import { requireAuth } from "../auth/auth";
+import { ProblemError } from "../http/problem-error";
+import { errorResponse, jsonResponse } from "../http/responses";
+import { ProjectService } from "../projects/project-service";
+import { PersonalHermesService } from "./personal-hermes-service";
+import { personalHermesProfileName } from "./personal-hermes-identity";
+import { hermesChatUnavailable, personalHermesRuntime } from "./personal-hermes-runtime";
+
+const conversationIdSchema = z.string().regex(/^relay-works-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+const turnAttachmentSchema = z.object({
+  kind: z.enum(["skill", "tool"]),
+  id: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(120),
+}).strict();
+const turnSchema = z.object({
+  message: z.string().trim().min(1).max(16_000),
+  mentions: z.array(turnAttachmentSchema).max(8).optional(),
+}).strict();
+const pageSize = 40;
+const noStore = { "cache-control": "no-store" };
+
+type Operation = "list" | "create" | "messages" | "turn";
+
+export async function handlePersonalHermesConversations(request: Request, operation: Operation, rawId?: string) {
+  try {
+    const { projectId, userId, activeRole } = await new ProjectService().resolve(request);
+    if (activeRole !== "user") {
+      throw new ProblemError(403, "hermes_role_required", "Select the User role.");
+    }
+    const personal = await new PersonalHermesService(projectId).findPersonalInstance(userId);
+    if (personal?.agentPlatform !== "hermes" || personal.status !== "READY") {
+      throw new ProblemError(409, "hermes_not_ready", "Start your personal Hermes before opening a conversation.");
+    }
+    const principal = await requireAuth(request);
+    const { service, instance } = await authorizeInstance(principal, projectId, personal.id);
+    const runtime = personalHermesRuntime(instance.sandboxName, await service.runnerRuntimeTarget(), request.signal);
+    if (operation === "list") {
+      const offset = z.coerce.number().int().min(0).max(1_000_000).parse(new URL(request.url).searchParams.get("offset") ?? 0);
+      const payload = await runtimeJson(await runtime(
+        `/api/sessions?source=api_server&limit=${pageSize}&offset=${offset}`,
+        { profileName: offset === 0 ? personalHermesProfileName(principal.user) : undefined },
+      ));
+      const { data, has_more } = z.object({
+        data: z.array(z.object({
+          id: z.string(),
+          title: z.string().nullish(),
+          preview: z.string().nullish(),
+        })),
+        has_more: z.boolean(),
+      }).parse(payload);
+      return jsonResponse({
+        conversations: data.filter(({ id }) => conversationIdSchema.safeParse(id).success)
+          .map(({ id, title, preview }) => ({ id, title: (title?.trim() || preview?.trim() || "").slice(0, 160) })),
+        nextOffset: has_more ? offset + pageSize : null,
+      }, { headers: noStore });
+    }
+    if (operation === "create") {
+      const id = `relay-works-${randomUUID()}`;
+      await runtimeJson(await runtime("/api/sessions", { body: { session_id: id } }));
+      return jsonResponse({ id }, { status: 201, headers: noStore });
+    }
+    const id = conversationIdSchema.safeParse(rawId);
+    if (!id.success) throw conversationNotFound();
+    const sessionPath = `/api/sessions/${id.data}`;
+    if (operation === "messages") {
+      const payload = await runtimeJson(await runtime(`${sessionPath}/messages?limit=500&order=latest`));
+      const { data } = z.object({
+        data: z.array(z.object({
+          id: z.union([z.string(), z.number()]),
+          role: z.string(),
+          content: z.unknown(),
+        })),
+      }).parse(payload);
+      return jsonResponse({
+        messages: data.flatMap(({ id: messageId, role, content }) =>
+          (role === "user" || role === "assistant") && typeof content === "string" && content.trim()
+            ? [{ id: String(messageId), role, content }]
+            : []),
+      }, { headers: noStore });
+    }
+    const input = turnSchema.parse(await request.json().catch(() => null));
+    const effectiveMessage = formatTurnMessage(input.message, input.mentions);
+    const response = await runtime(`${sessionPath}/chat/stream`, { body: { message: effectiveMessage } });
+    await requireSuccessfulResponse(response);
+    if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
+      await response.body?.cancel();
+      throw hermesChatUnavailable();
+    }
+    return new Response(hermesTurnStream(response.body), {
+      headers: { ...noStore, "content-type": "application/x-ndjson; charset=utf-8", "x-accel-buffering": "no" },
+    });
+  } catch (error) {
+    return error instanceof Response ? error : errorResponse(error);
+  }
+}
+
+function conversationNotFound() {
+  return new ProblemError(404, "hermes_conversation_not_found", "This Hermes conversation could not be found.");
+}
+
+async function requireSuccessfulResponse(response: Response) {
+  if (response.ok) return;
+  await response.body?.cancel();
+  if (response.status === 404) throw conversationNotFound();
+  if (response.status === 409 || response.status === 429) {
+    throw new ProblemError(response.status, "hermes_chat_busy", "Hermes is busy. Wait a moment and try again.");
+  }
+  throw hermesChatUnavailable();
+}
+
+async function runtimeJson(response: Response): Promise<unknown> {
+  await requireSuccessfulResponse(response);
+  return response.json().catch(() => { throw hermesChatUnavailable(); });
+}
+
+export function hermesTurnStream(body: ReadableStream<Uint8Array>) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
+      if (buffer.length > 16 * 1024 * 1024) throw hermesChatUnavailable();
+      let boundary = /\r?\n\r?\n/.exec(buffer);
+      while (boundary) {
+        const frame = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const event = publicTurnEvent(frame);
+        if (event) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        boundary = /\r?\n\r?\n/.exec(buffer);
+      }
+    },
+  }));
+}
+
+function formatTurnMessage(
+  message: string,
+  mentions?: Array<{ kind: "skill" | "tool"; id: string; label: string }>,
+): string {
+  if (!mentions?.length) return message;
+  const skillMentions = mentions.filter((m) => m.kind === "skill");
+  const toolMentions = mentions.filter((m) => m.kind === "tool");
+  const directives: string[] = [];
+  if (skillMentions.length) {
+    directives.push(`Use skill(s): ${skillMentions.map((m) => `${m.label} (${m.id})`).join(", ")}.`);
+  }
+  if (toolMentions.length) {
+    directives.push(`Prefer tool(s): ${toolMentions.map((m) => m.label).join(", ")}.`);
+  }
+  return `[${directives.join(" ")}]\n\n${message}`.slice(0, 16_000);
+}
+
+function safeToolName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 120) return null;
+  return trimmed;
+}
+
+function safePreview(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (!normalized) return undefined;
+  return normalized.slice(0, 240);
+}
+
+function publicTurnEvent(frame: string) {
+  const lines = frame.split(/\r?\n/);
+  const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+  const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+  switch (event) {
+    case "run.started": return { type: "started" };
+    case "assistant.delta": {
+      const { delta } = JSON.parse(data);
+      if (typeof delta === "string") return { type: "delta", text: delta };
+      break;
+    }
+    case "assistant.completed": {
+      const { content } = JSON.parse(data);
+      if (typeof content === "string") return { type: "final", text: content };
+      break;
+    }
+    case "tool.progress": {
+      const parsed = JSON.parse(data);
+      const toolName = safeToolName(parsed?.tool_name);
+      const delta = typeof parsed?.delta === "string" ? parsed.delta : "";
+      if (toolName === "_thinking" && delta) {
+        return { type: "thinking", text: delta };
+      }
+      break;
+    }
+    case "tool.started": {
+      const parsed = data ? JSON.parse(data) : {};
+      const tool = safeToolName(parsed?.tool_name);
+      if (!tool) return { type: "working" };
+      const preview = safePreview(parsed?.preview);
+      return { type: "tool_start", tool, ...(preview ? { preview } : {}) };
+    }
+    case "tool.completed":
+    case "tool.failed": {
+      const parsed = data ? JSON.parse(data) : {};
+      const tool = safeToolName(parsed?.tool_name);
+      if (!tool) break;
+      const preview = safePreview(parsed?.preview);
+      return {
+        type: "tool_end",
+        tool,
+        status: event === "tool.failed" ? "failed" : "completed",
+        ...(preview ? { preview } : {}),
+      };
+    }
+    case "approval.request": return { type: "approval_required" };
+    case "run.completed": return { type: "complete" };
+    case "run.cancelled": return { type: "cancelled" };
+    case "error":
+    case "run.failed":
+    case "run.outcome_unknown": return { type: "error" };
+  }
+}
