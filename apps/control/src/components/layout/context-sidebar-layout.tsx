@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useRouterState } from "@tanstack/react-router";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   AppSidebarBrandLink,
@@ -33,7 +32,6 @@ export function ContextSidebarLayout({
   const { logout, user } = useAuth();
   const { currentProject } = useProject();
   const { isMobile } = useSidebar();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const projectId = currentProject?.id ?? "proj1";
   const standaloneMobileSidebar = standaloneSidebar && isMobile;
 
@@ -62,7 +60,6 @@ export function ContextSidebarLayout({
           <AppSidebarUtilityFooter
             collapsed={false}
             logout={logout}
-            pathname={pathname}
             projectId={projectId}
             user={user}
           />

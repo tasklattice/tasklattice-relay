@@ -5,19 +5,28 @@ import {
   ArrowDown,
   Brain,
   Check,
+  ChevronDown,
+  Clock,
   Copy,
+  CreditCard,
+  Download,
   FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  KanbanSquare,
   LoaderCircle,
-  MessageSquare,
+  MessageSquarePlus,
   MoreHorizontal,
   Paperclip,
   Pencil,
   RotateCcw,
+  Route as RouteIcon,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
 import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
 import {
@@ -43,6 +52,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -66,6 +76,8 @@ import { HermesWorkspaceHeader, HermesWorkspaceSidebar } from "./hermes-workspac
 import {
   deleteHermesConversation,
   hermesConversationsPath,
+  hermesFileDownloadUrl,
+  hermesFileInlineUrl,
   hermesMessagesPath,
   PersonalHermesRequestError,
   renameHermesConversation,
@@ -170,6 +182,16 @@ export function HermesConversations({
   const [mentionsEntry, setMentionsEntry] = useState<{ id: string | null; items: AiMentionItem[] }>({ id: null, items: [] });
   const [attachmentsEntry, setAttachmentsEntry] = useState<{ id: string | null; items: HermesUploadedAttachment[] }>({ id: null, items: [] });
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [routingMenuOpen, setRoutingMenuOpen] = useState(false);
+  const [selectedRoutingId, setSelectedRoutingId] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(`tali.hermes.routing.${projectId}`);
+    } catch {
+      return null;
+    }
+  });
   const [turn, setTurn] = useState<PendingTurn | null>(null);
   const [artifactsByMessageId, setArtifactsByMessageId] = useState<Record<string, TurnArtifacts>>({});
   const [noticeEntry, setNoticeEntry] = useState<{ id: string | null; notice: ChatNotice } | null>(null);
@@ -388,16 +410,25 @@ export function HermesConversations({
     requestAnimationFrame(() => composer.current?.focus());
   }
 
-  async function handleFileSelect(file: File) {
+  async function handleFilesSelect(files: readonly File[]) {
+    if (!files.length) return;
     setUploadingFile(true);
+    setUploadError(null);
     try {
-      const uploaded = await uploadHermesFile(projectId, file);
+      const uploadedItems: HermesUploadedAttachment[] = [];
+      for (const file of files.slice(0, 8)) {
+        const uploaded = await uploadHermesFile(projectId, file);
+        uploadedItems.push(uploaded);
+      }
       setAttachmentsEntry((prev) => {
         const base = prev.id === conversationId ? prev.items : [];
-        return { id: conversationId, items: [...base, uploaded] };
+        const existingPaths = new Set(base.map((item) => item.path));
+        const merged = [...base, ...uploadedItems.filter((item) => !existingPaths.has(item.path))].slice(0, 8);
+        return { id: conversationId, items: merged };
       });
-    } catch {
-      setNoticeEntry({ id: conversationId, notice: "turnError" });
+      void client.invalidateQueries({ queryKey: ["personal-hermes-files", projectId] });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Failed to upload file.");
     } finally {
       setUploadingFile(false);
     }
@@ -424,73 +455,147 @@ export function HermesConversations({
     URL.revokeObjectURL(url);
   }
 
+  const availableRoutings = overview.data?.modelRoutings ?? [];
+  const activeRouting = useMemo(() => {
+    if (!availableRoutings.length) return null;
+    return (
+      availableRoutings.find((r) => r.id === selectedRoutingId)
+      ?? availableRoutings.find((r) => r.id === overview.data?.instance.modelRoutingId)
+      ?? availableRoutings.find((r) => r.isDefault)
+      ?? availableRoutings[0]
+      ?? null
+    );
+  }, [availableRoutings, overview.data?.instance.modelRoutingId, selectedRoutingId]);
+
+  function handleSelectRouting(routingId: string) {
+    setSelectedRoutingId(routingId);
+    setRoutingMenuOpen(false);
+    try {
+      window.localStorage.setItem(`tali.hermes.routing.${projectId}`, routingId);
+    } catch {
+      // Ignore storage failures in private browsing.
+    }
+    requestAnimationFrame(() => composer.current?.focus());
+  }
+
+  function routingModeLabel(mode: string): string {
+    switch (mode.toUpperCase()) {
+      case "SINGLE": return "Single";
+      case "COMPLEXITY": return "Complexity";
+      case "SEMANTIC": return "Semantic";
+      case "WEIGHTED": return "Weighted";
+      case "LATENCY": return "Latency";
+      default: return mode;
+    }
+  }
+
   const slashCommands = useMemo<AiSlashCommand[]>(() => [
     {
-      id: "new",
-      command: "new",
-      label: t("hermes.newConversation"),
-      description: "Start a fresh conversation",
-      onSelect: () => newChat(),
+      id: "file",
+      command: "file",
+      label: "File",
+      description: "Attach files or images (max 10 MB)",
+      section: "add",
+      icon: Paperclip,
+      onSelect: () => fileUploadRef.current?.click(),
     },
     {
-      id: "budget",
-      command: "budget",
-      label: "Budget & Usage",
-      description: "Inspect project budget, tokens, and model breakdown",
-      onSelect: () => setBudgetOpen(true),
+      id: "files",
+      command: "files",
+      label: "Workspace files",
+      description: "Browse or download sandbox files",
+      section: "add",
+      icon: FolderOpen,
+      onSelect: () => setActiveView("files"),
+    },
+    {
+      id: "routing",
+      command: "routing",
+      label: "Routing",
+      description: activeRouting
+        ? `Current: ${activeRouting.name} — switch Project model routing`
+        : "Choose Model Routing for this conversation",
+      section: "command",
+      icon: RouteIcon,
+      onSelect: () => setRoutingMenuOpen(true),
+    },
+    {
+      id: "summarize",
+      command: "summarize",
+      label: "Summarize",
+      description: "Summarize this conversation into key takeaways",
+      section: "command",
+      icon: Sparkles,
+      onSelect: () => insertPrompt("Please summarize our discussion so far into concise key takeaways and next steps."),
     },
     {
       id: "schedules",
       command: "schedules",
       label: "Schedules",
       description: "Manage recurring Hermes cron jobs",
+      section: "command",
+      icon: Clock,
       onSelect: () => setActiveView("schedules"),
     },
     {
       id: "tasks",
-      command: "tasks",
-      label: "Tasks",
-      description: "View and queue background Kanban tasks",
+      command: "kanban",
+      label: "Kanban",
+      description: "View multi-agent Kanban boards and task cards",
+      section: "command",
+      icon: KanbanSquare,
       onSelect: () => setActiveView("tasks"),
     },
     {
-      id: "files",
-      command: "files",
-      label: "Files",
-      description: "Browse or download sandbox workspace files",
-      onSelect: () => setActiveView("files"),
-    },
-    {
-      id: "capabilities",
-      command: "capabilities",
-      label: "Capabilities",
-      description: "Inspect assigned Skills, MCP tools, and A2A Agents",
-      onSelect: () => setActiveView("capabilities"),
+      id: "budget",
+      command: "budget",
+      label: "Budget & Usage",
+      description: "Inspect quota, spend, and token breakdown",
+      section: "command",
+      icon: CreditCard,
+      onSelect: () => setBudgetOpen(true),
     },
     {
       id: "memory",
       command: "memory",
       label: t("hermes.memoryDrawerTitle"),
-      description: "Toggle the right-hand Memory & Files inspector",
+      description: "Toggle Memory & Files inspector",
+      section: "command",
+      icon: Brain,
       onSelect: () => {
         setInspectorTab("memory");
         setInspectorOpen((prev) => !prev);
       },
     },
+    ...(existing.length > 0
+      ? [{
+          id: "export",
+          command: "export",
+          label: "Export",
+          description: "Download current conversation as Markdown",
+          section: "command" as const,
+          icon: Download,
+          onSelect: () => exportConversationMarkdown(),
+        }]
+      : []),
     {
-      id: "summarize",
-      command: "summarize",
-      label: "Summarize",
-      description: "Summarize the current conversation into concise key takeaways",
-      onSelect: () => insertPrompt("Please summarize our discussion so far into concise key takeaways and next steps."),
+      id: "new",
+      command: "new",
+      label: t("hermes.newConversation"),
+      description: "Start a fresh conversation",
+      section: "command",
+      icon: MessageSquarePlus,
+      onSelect: () => newChat(),
     },
-  ], [t, conversationId, projectId]);
+  ], [activeRouting, existing.length, t, conversationId, projectId]);
 
   async function send(overrideMessage?: string) {
-    const message = (overrideMessage ?? draft).trim();
-    if (!message || inFlight.current || historyLoading || historyError) return;
     const activeMentions = overrideMessage ? [] : [...selectedMentions];
     const activeAttachments = overrideMessage ? [] : [...selectedAttachments];
+    const rawMessage = (overrideMessage ?? draft).trim();
+    const message = rawMessage || (activeAttachments.length > 0 ? "Please inspect the attached file(s)." : "");
+    if (!message || inFlight.current || historyLoading || historyError) return;
+    setUploadError(null);
     const mentionPayload: HermesMentionAttachment[] = activeMentions.map((item) => ({
       kind: item.kind,
       id: item.id,
@@ -618,7 +723,7 @@ export function HermesConversations({
           working = true;
           syncTurn();
         }
-      }, mentionPayload, attachmentPayload);
+      }, mentionPayload, attachmentPayload, activeRouting?.id);
     } catch {
       failure ??= controller.signal.aborted ? "stopped" : "turnError";
     } finally {
@@ -651,6 +756,8 @@ export function HermesConversations({
         void client.invalidateQueries({ queryKey: listKey });
         void client.invalidateQueries({ queryKey: ["personal-hermes-memory", projectId, userId, instanceId] });
         void client.invalidateQueries({ queryKey: ["personal-hermes-overview", projectId, userId, instanceId] });
+        void client.invalidateQueries({ queryKey: ["personal-hermes-files", projectId] });
+        void client.invalidateQueries({ queryKey: ["personal-hermes-tasks", projectId] });
       }
       inFlight.current = null;
       setTurn(null);
@@ -660,7 +767,7 @@ export function HermesConversations({
   const lastUserMessage = [...existing].reverse().find((m) => m.role === "user")?.content;
   const viewTitles: Record<Exclude<PersonalHermesPortalView, "chat">, string> = {
     schedules: "Schedules",
-    tasks: "Tasks",
+    tasks: "Kanban",
     files: "Files",
     capabilities: "Capabilities",
   };
@@ -691,8 +798,8 @@ export function HermesConversations({
             </p>
           )}
           {groupedConversations.map((group) => (
-            <SidebarGroup key={group.key} className="py-1.5">
-              <SidebarGroupLabel className="h-6 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+            <SidebarGroup key={group.key} className="py-1">
+              <SidebarGroupLabel className="h-6 px-2.5 text-[11px] font-medium text-muted-foreground/75">
                 {group.label}
               </SidebarGroupLabel>
               <SidebarMenu className="gap-0.5">
@@ -701,7 +808,7 @@ export function HermesConversations({
                     <SidebarMenuButton
                       asChild
                       isActive={visible && activeView === "chat" && conversationId === item.id}
-                      className="pr-8"
+                      className="h-8 pr-8 text-[13px]"
                     >
                       <Link
                         to={hermesChatRoute}
@@ -713,7 +820,6 @@ export function HermesConversations({
                         }}
                         title={item.title || t("hermes.untitled")}
                       >
-                        <MessageSquare className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
                         <span className="truncate">{item.title || t("hermes.untitled")}</span>
                       </Link>
                     </SidebarMenuButton>
@@ -801,7 +907,13 @@ export function HermesConversations({
               {activeView === "schedules" ? (
                 <HermesSchedulesView projectId={projectId} />
               ) : activeView === "tasks" ? (
-                <HermesTasksView projectId={projectId} />
+                <HermesTasksView
+                  projectId={projectId}
+                  onDiscussInChat={(prompt) => {
+                    setActiveView("chat");
+                    insertPrompt(prompt);
+                  }}
+                />
               ) : activeView === "files" ? (
                 <HermesFilesView projectId={projectId} onAttachInChat={attachWorkspaceFile} />
               ) : activeView === "capabilities" ? (
@@ -821,7 +933,39 @@ export function HermesConversations({
                   }}
                 />
               ) : (
-                <div className="hermes-chat-body" data-welcome={welcome}>
+                <div
+                  className="hermes-chat-body relative"
+                  data-welcome={welcome}
+                  onDragOver={(event) => {
+                    if (event.dataTransfer?.types.includes("Files")) {
+                      event.preventDefault();
+                      setDragActive(true);
+                    }
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setDragActive(false);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragActive(false);
+                    if (uploadingFile || turn !== null) return;
+                    const dropped = Array.from(event.dataTransfer?.files ?? []);
+                    if (dropped.length > 0) void handleFilesSelect(dropped);
+                  }}
+                >
+                  {dragActive && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary/60 bg-background/85 backdrop-blur-xs"
+                    >
+                      <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-medium text-primary">
+                        <Paperclip className="size-4" />
+                        <span>Drop files or images to attach (max 10 MB)</span>
+                      </div>
+                    </div>
+                  )}
                   {!welcome && (
                     <div
                       className="hermes-transcript focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -860,6 +1004,7 @@ export function HermesConversations({
                               return (
                                 <Message
                                   key={message.id}
+                                  projectId={projectId}
                                   role={message.role}
                                   content={message.content}
                                   thinking={artifacts?.thinking}
@@ -874,6 +1019,7 @@ export function HermesConversations({
                             })}
                             {currentTurn && (
                               <Message
+                                projectId={projectId}
                                 role="user"
                                 content={currentTurn.message}
                                 mentions={currentTurn.mentions}
@@ -882,6 +1028,7 @@ export function HermesConversations({
                             )}
                             {currentTurn && (
                               <Message
+                                projectId={projectId}
                                 role="assistant"
                                 content={currentTurn.answer}
                                 thinking={currentTurn.thinking}
@@ -943,13 +1090,30 @@ export function HermesConversations({
                             {t(`hermes.${notice}`)}
                           </p>
                         )}
+                        {uploadError && (
+                          <div
+                            role="alert"
+                            className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                          >
+                            <span className="min-w-0 truncate">{uploadError}</span>
+                            <button
+                              type="button"
+                              aria-label="Dismiss upload error"
+                              onClick={() => setUploadError(null)}
+                              className="shrink-0 rounded p-0.5 hover:bg-destructive/10"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <input
                           ref={fileUploadRef}
                           type="file"
+                          multiple
                           className="hidden"
                           onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void handleFileSelect(file);
+                            const files = Array.from(e.target.files ?? []);
+                            if (files.length > 0) void handleFilesSelect(files);
                             e.target.value = "";
                           }}
                         />
@@ -960,6 +1124,10 @@ export function HermesConversations({
                           onStop={() => inFlight.current?.abort()}
                           streaming={Boolean(currentTurn)}
                           disabled={turn !== null || historyLoading || historyError}
+                          canSubmit={Boolean(draft.trim()) || selectedAttachments.length > 0}
+                          onPasteFiles={(files) => {
+                            if (!uploadingFile && turn === null) void handleFilesSelect(files);
+                          }}
                           placeholder={`${t("hermes.composer")} (@ skill, / command)`}
                           hint={t("hermes.composerHint")}
                           sendLabel={t("hermes.send")}
@@ -972,46 +1140,135 @@ export function HermesConversations({
                           topSlot={
                             selectedAttachments.length > 0 ? (
                               <>
-                                {selectedAttachments.map((file) => (
-                                  <span
-                                    key={file.path}
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 py-0.5 ps-2 pe-1 text-xs text-foreground"
-                                  >
-                                    <FileText className="size-3 shrink-0 text-muted-foreground" />
-                                    <span className="max-w-[10rem] truncate font-mono text-[11px]">{file.name}</span>
-                                    <button
-                                      type="button"
-                                      aria-label={`Remove ${file.name}`}
-                                      onClick={() =>
-                                        setAttachmentsEntry((prev) => ({
-                                          id: conversationId,
-                                          items: (prev.id === conversationId ? prev.items : []).filter((f) => f.path !== file.path),
-                                        }))
-                                      }
-                                      className="grid size-4 place-items-center rounded-full hover:bg-muted"
+                                {selectedAttachments.map((file) => {
+                                  const isImage = isImageAttachment(file);
+                                  return (
+                                    <span
+                                      key={file.path}
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/60 py-1 ps-1.5 pe-1.5 text-xs text-foreground"
                                     >
-                                      <X className="size-3" />
-                                    </button>
-                                  </span>
-                                ))}
+                                      {isImage ? (
+                                        <img
+                                          src={hermesFileInlineUrl(projectId, file.path)}
+                                          alt={file.name}
+                                          className="size-6 shrink-0 rounded object-cover"
+                                        />
+                                      ) : (
+                                        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                                      )}
+                                      <span className="max-w-[11rem] truncate font-mono text-[11px]">{file.name}</span>
+                                      <button
+                                        type="button"
+                                        aria-label={`Remove ${file.name}`}
+                                        onClick={() =>
+                                          setAttachmentsEntry((prev) => ({
+                                            id: conversationId,
+                                            items: (prev.id === conversationId ? prev.items : []).filter((f) => f.path !== file.path),
+                                          }))
+                                        }
+                                        className="grid size-4 place-items-center rounded-full hover:bg-muted"
+                                      >
+                                        <X className="size-3" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
                               </>
                             ) : undefined
                           }
                           toolbarLeft={
-                            <button
-                              type="button"
-                              disabled={uploadingFile || turn !== null}
-                              onClick={() => fileUploadRef.current?.click()}
-                              title="Attach file or image"
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-                            >
-                              {uploadingFile ? (
+                            uploadingFile ? (
+                              <span className="inline-flex h-7 items-center gap-1.5 px-2 text-[11px] text-muted-foreground">
                                 <LoaderCircle className="size-3 animate-spin" />
-                              ) : (
-                                <Paperclip className="size-3" aria-hidden="true" />
-                              )}
-                              <span>Attach</span>
-                            </button>
+                                <span>Uploading…</span>
+                              </span>
+                            ) : undefined
+                          }
+                          toolbarRight={
+                            availableRoutings.length > 0 && activeRouting ? (
+                              <Popover open={routingMenuOpen} onOpenChange={setRoutingMenuOpen}>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    disabled={turn !== null}
+                                    aria-label="Select Model Routing"
+                                    title={`Model Routing: ${activeRouting.name}`}
+                                    className="inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                                  >
+                                    <span className="truncate text-foreground/90">{activeRouting.name}</span>
+                                    <span className="hidden shrink-0 text-[11px] font-normal text-muted-foreground/80 sm:inline">
+                                      {routingModeLabel(activeRouting.mode)}
+                                    </span>
+                                    <ChevronDown className="size-3.5 shrink-0 opacity-65" aria-hidden="true" />
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent
+                                  side="top"
+                                  align="end"
+                                  sideOffset={10}
+                                  className="w-80 rounded-2xl border-border/80 p-1.5 shadow-xl"
+                                >
+                                  <div className="flex items-center justify-between px-2.5 py-1.5">
+                                    <span className="text-[11px] font-medium text-muted-foreground">
+                                      Model Routing
+                                    </span>
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                      {availableRoutings.length} ready
+                                    </span>
+                                  </div>
+                                  <ul className="max-h-64 space-y-0.5 overflow-y-auto">
+                                    {availableRoutings.map((routing) => {
+                                      const selected = routing.id === activeRouting.id;
+                                      return (
+                                        <li key={routing.id}>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSelectRouting(routing.id)}
+                                            className={cn(
+                                              "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
+                                              selected
+                                                ? "bg-primary/[0.08] text-foreground"
+                                                : "hover:bg-muted/70 text-foreground/90",
+                                            )}
+                                          >
+                                            <RouteIcon
+                                              className={cn(
+                                                "mt-0.5 size-3.5 shrink-0",
+                                                selected ? "text-primary" : "text-muted-foreground",
+                                              )}
+                                              aria-hidden="true"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex items-center gap-1.5">
+                                                <span className="truncate text-xs font-medium text-foreground">
+                                                  {routing.name}
+                                                </span>
+                                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                                  {routingModeLabel(routing.mode)}
+                                                </span>
+                                                {routing.isDefault && (
+                                                  <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                                    Default
+                                                  </span>
+                                                )}
+                                              </div>
+                                              {routing.description && (
+                                                <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                                                  {routing.description}
+                                                </p>
+                                              )}
+                                            </div>
+                                            {selected && (
+                                              <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                            )}
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </PopoverContent>
+                              </Popover>
+                            ) : undefined
                           }
                         />
                       </form>
@@ -1201,7 +1458,100 @@ function MarkdownPre({ children }: { children?: ReactNode }) {
   );
 }
 
+function isImageAttachment(file: { name: string; path: string; mimeType?: string | undefined }): boolean {
+  const mime = (file.mimeType ?? "").toLowerCase();
+  if (mime === "image/png" || mime === "image/jpeg" || mime === "image/jpg" || mime === "image/gif" || mime === "image/webp") {
+    return true;
+  }
+  return /\.(png|jpe?g|gif|webp)$/i.test(file.path) || /\.(png|jpe?g|gif|webp)$/i.test(file.name);
+}
+
+function extractSandboxPath(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let value = raw.trim();
+  if (value.startsWith("sandbox:")) value = value.slice("sandbox:".length);
+  else if (value.startsWith("file://")) value = value.slice("file://".length);
+  value = value.split(/[?#]/, 1)[0] ?? "";
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    // Keep raw path if percent-decoding fails.
+  }
+  if (!value || value.includes("..") || value.includes("\0")) return null;
+  if (value.startsWith("/sandbox/workspace/") || value.startsWith("/sandbox/artifacts/")) {
+    return value.replace(/\/+$/, "");
+  }
+  return null;
+}
+
+function isSafeDataImageUrl(src: string | undefined): boolean {
+  if (!src) return false;
+  return /^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(src.trim());
+}
+
+function extractGeneratedWorkspaceFiles(markdown: string): Array<{ name: string; path: string }> {
+  const matches = markdown.match(/\/sandbox\/workspace\/[A-Za-z0-9._/\-\u4e00-\u9fff]+\.[A-Za-z0-9]{1,10}/g);
+  if (!matches) return [];
+  const seen = new Set<string>();
+  const results: Array<{ name: string; path: string }> = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;:!?)'"`\]]+$/, "");
+    if (!cleaned || cleaned.includes("..") || seen.has(cleaned)) continue;
+    // Skip upload paths the user just sent; highlight workspace outputs.
+    if (cleaned.startsWith("/sandbox/workspace/uploads/")) continue;
+    seen.add(cleaned);
+    const name = cleaned.split("/").pop() || cleaned;
+    results.push({ name, path: cleaned });
+    if (results.length >= 6) break;
+  }
+  return results;
+}
+
+function parsePersistedUserMessage(content: string): {
+  cleanText: string;
+  parsedAttachments: HermesUploadedAttachment[];
+} {
+  let text = content;
+  const parsedAttachments: HermesUploadedAttachment[] = [];
+  const seenPaths = new Set<string>();
+
+  const addAttachment = (name: string, path: string) => {
+    const safe = extractSandboxPath(path);
+    if (!safe || seenPaths.has(safe)) return;
+    seenPaths.add(safe);
+    parsedAttachments.push({
+      name: name.trim() || safe.split("/").pop() || "file",
+      path: safe,
+      size: 0,
+      mimeType: isImageAttachment({ name, path: safe }) ? "image/png" : "application/octet-stream",
+    });
+  };
+
+  // Strip our leading "[Attached file(s): name (/sandbox/...). ...]" directive block.
+  const leadingMatch = /^\[([\s\S]*?)\]\n\n([\s\S]*)$/.exec(text);
+  if (leadingMatch && leadingMatch[1]?.includes("Attached file(s):")) {
+    const directive = leadingMatch[1];
+    const filePattern = /([^,[\]()\n]+?)\s*\((\/sandbox\/(?:workspace|artifacts)\/[^)\n]+)\)/g;
+    for (const match of directive.matchAll(filePattern)) {
+      if (match[1] && match[2]) {
+        const cleanName = match[1].replace(/^.*Attached file\(s\):\s*/i, "").trim();
+        addAttachment(cleanName, match[2]);
+      }
+    }
+    text = leadingMatch[2] ?? text;
+  }
+
+  // Strip Hermes's appended "\n\n[Image attached at: /sandbox/...]\n[screenshot]" notes.
+  text = text.replace(/\n*\[Image attached at:\s*(\/sandbox\/[^\]\n]+)\]\s*(?:\[screenshot\])?/g, (_full, path: string) => {
+    addAttachment(path.split("/").pop() || "image", path);
+    return "";
+  });
+
+  return { cleanText: text.trim() || content.trim(), parsedAttachments };
+}
+
 function Message({
+  projectId,
   role,
   content,
   mentions,
@@ -1212,6 +1562,7 @@ function Message({
   working,
   onRegenerate,
 }: Pick<HermesMessage, "role" | "content"> & {
+  projectId: string;
   mentions?: readonly AiMentionItem[] | undefined;
   attachments?: readonly HermesUploadedAttachment[] | undefined;
   thinking?: string | undefined;
@@ -1223,10 +1574,16 @@ function Message({
   const { t } = useTranslation("workPortal");
 
   if (role === "user") {
+    const parsed = attachments?.length
+      ? { cleanText: content, parsedAttachments: [...attachments] }
+      : parsePersistedUserMessage(content);
+    const displayAttachments = parsed.parsedAttachments;
+    const displayText = parsed.cleanText;
+
     return (
       <li className="group flex flex-col items-end gap-1.5">
-        {((mentions && mentions.length > 0) || (attachments && attachments.length > 0)) && (
-          <div className="flex flex-wrap justify-end gap-1">
+        {((mentions && mentions.length > 0) || displayAttachments.length > 0) && (
+          <div className="flex max-w-[78%] flex-wrap justify-end gap-1.5">
             {mentions?.map((item) => (
               <span
                 key={`${item.kind}:${item.id}`}
@@ -1235,23 +1592,50 @@ function Message({
                 @{item.label}
               </span>
             ))}
-            {attachments?.map((file) => (
-              <span
-                key={file.path}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-foreground"
-              >
-                <FileText className="size-3 text-muted-foreground" />
-                {file.name}
-              </span>
-            ))}
+            {displayAttachments.map((file) => {
+              const isImage = isImageAttachment(file);
+              const downloadHref = hermesFileDownloadUrl(projectId, file.path);
+              const inlineHref = hermesFileInlineUrl(projectId, file.path);
+              return isImage ? (
+                <a
+                  key={file.path}
+                  href={downloadHref}
+                  download={file.name}
+                  title={`Download ${file.name}`}
+                  className="group/att relative overflow-hidden rounded-xl border border-border bg-card shadow-2xs transition-colors hover:border-primary/40"
+                >
+                  <img
+                    src={inlineHref}
+                    alt={file.name}
+                    className="h-24 max-w-[14rem] object-cover"
+                  />
+                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-black/60 px-2 py-0.5 font-mono text-[10px] text-white opacity-0 transition-opacity group-hover/att:opacity-100">
+                    <span className="truncate">{file.name}</span>
+                    <Download className="size-2.5 shrink-0" />
+                  </span>
+                </a>
+              ) : (
+                <a
+                  key={file.path}
+                  href={downloadHref}
+                  download={file.name}
+                  title={`Download ${file.name}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-[11px] text-foreground shadow-2xs transition-colors hover:border-primary/40 hover:text-primary"
+                >
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="max-w-[14rem] truncate">{file.name}</span>
+                  <Download className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              );
+            })}
           </div>
         )}
         <div className="max-w-[78%] rounded-2xl rounded-br-sm border border-border/70 bg-muted/60 px-4 py-2.5 text-[0.9375rem] leading-relaxed text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
           <span className="sr-only">{t("hermes.you")} </span>
-          {content}
+          {displayText}
         </div>
         <div className="flex items-center gap-1 px-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <CopyButton text={content} label="Copy message" />
+          <CopyButton text={displayText} label="Copy message" />
         </div>
       </li>
     );
@@ -1259,6 +1643,7 @@ function Message({
 
   const hasToolCalls = Boolean(toolCalls?.length);
   const showGenericWorking = streaming && !content && !hasToolCalls && !thinking;
+  const generatedFiles = !streaming && content ? extractGeneratedWorkspaceFiles(content) : [];
 
   return (
     <li className="group flex items-start gap-3">
@@ -1282,9 +1667,59 @@ function Message({
             <span className="sr-only">Hermes </span>
             <ReactMarkdown
               skipHtml
-              disallowedElements={["img"]}
+              remarkPlugins={[remarkGfm]}
               components={{
-                a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+                a: ({ node: _node, href, children, ...props }) => {
+                  const sandboxPath = extractSandboxPath(href);
+                  if (sandboxPath) {
+                    const basename = sandboxPath.split("/").pop() || "download";
+                    return (
+                      <a
+                        {...props}
+                        href={hermesFileDownloadUrl(projectId, sandboxPath)}
+                        download={basename}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-foreground no-underline transition-colors hover:border-primary/40 hover:text-primary"
+                      >
+                        <Download className="size-3 shrink-0" aria-hidden="true" />
+                        <span>{children}</span>
+                      </a>
+                    );
+                  }
+                  return <a {...props} href={href} target="_blank" rel="noreferrer">{children}</a>;
+                },
+                img: ({ node: _node, src, alt }) => {
+                  const sandboxPath = extractSandboxPath(src);
+                  const safeSrc = isSafeDataImageUrl(src)
+                    ? src!
+                    : sandboxPath
+                      ? hermesFileInlineUrl(projectId, sandboxPath)
+                      : null;
+                  if (!safeSrc) return null;
+                  const downloadHref = sandboxPath
+                    ? hermesFileDownloadUrl(projectId, sandboxPath)
+                    : safeSrc;
+                  const downloadName = sandboxPath
+                    ? sandboxPath.split("/").pop() || "image.png"
+                    : "hermes-image.png";
+                  return (
+                    <figure className="group/img relative my-3 inline-block max-w-full overflow-hidden rounded-xl border border-border bg-muted/20">
+                      <img
+                        src={safeSrc}
+                        alt={alt || "Generated image"}
+                        className="max-h-[420px] max-w-full object-contain"
+                      />
+                      <a
+                        href={downloadHref}
+                        download={downloadName}
+                        title={`Download ${downloadName}`}
+                        className="absolute top-2 right-2 inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card/90 px-2 text-[11px] font-medium text-foreground no-underline opacity-0 shadow-xs backdrop-blur-xs transition-opacity hover:border-primary/40 group-hover/img:opacity-100 focus-visible:opacity-100"
+                      >
+                        <Download className="size-3" />
+                        <span>Download</span>
+                      </a>
+                    </figure>
+                  );
+                },
                 pre: ({ node: _node, children }) => <MarkdownPre>{children}</MarkdownPre>,
               }}
             >
@@ -1293,6 +1728,30 @@ function Message({
             {streaming && !working && <span className="hermes-cursor" aria-hidden="true" />}
           </div>
         ) : null}
+
+        {generatedFiles.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {generatedFiles.map((file) => {
+              const isImg = isImageAttachment(file);
+              return (
+                <a
+                  key={file.path}
+                  href={hermesFileDownloadUrl(projectId, file.path)}
+                  download={file.name}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-accent/50"
+                >
+                  {isImg ? (
+                    <ImageIcon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  ) : (
+                    <FileText className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  )}
+                  <span className="max-w-[16rem] truncate font-mono text-[11px]">{file.name}</span>
+                  <Download className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </a>
+              );
+            })}
+          </div>
+        )}
 
         {showGenericWorking && (
           <div

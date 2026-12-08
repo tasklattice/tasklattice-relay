@@ -5,12 +5,14 @@ import {
   Database,
   FileCode2,
   Globe,
+  Plus,
   Slash,
   Sparkles,
   Square,
   Terminal,
   Wrench,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +32,8 @@ export interface AiSlashCommand {
   command: string;
   label: string;
   description: string;
+  section?: "add" | "command";
+  icon?: LucideIcon;
   onSelect: () => void;
 }
 
@@ -84,6 +88,8 @@ export function AiPromptComposer({
   toolbarLeft,
   toolbarRight,
   topSlot,
+  canSubmit,
+  onPasteFiles,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -103,12 +109,28 @@ export function AiPromptComposer({
   toolbarLeft?: ReactNode;
   toolbarRight?: ReactNode;
   topSlot?: ReactNode;
+  canSubmit?: boolean;
+  onPasteFiles?: (files: File[]) => void;
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = textareaRef ?? internalRef;
   const [trigger, setTrigger] = useState<ActiveTrigger | null>(null);
-  const [manualMenuOpen, setManualMenuOpen] = useState(false);
+  const [manualMenuMode, setManualMenuMode] = useState<"@" | "/" | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  // Close floating menu when clicking outside the composer container.
+  useEffect(() => {
+    if (!manualMenuMode && !trigger) return;
+    function handlePointerDown(event: MouseEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setManualMenuMode(null);
+        setTrigger(null);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [manualMenuMode, trigger]);
 
   // Smoothly auto-resize textarea height
   useEffect(() => {
@@ -123,7 +145,7 @@ export function AiPromptComposer({
     [selectedMentions],
   );
 
-  const menuMode: "@" | "/" | null = trigger ? trigger.mode : manualMenuOpen ? "@" : null;
+  const menuMode: "@" | "/" | null = trigger ? trigger.mode : manualMenuMode;
   const query = (trigger?.query ?? "").trim().toLowerCase();
 
   const filteredMentions = useMemo(() => {
@@ -145,12 +167,26 @@ export function AiPromptComposer({
     });
   }, [menuMode, query, slashCommands]);
 
-  const menuCount = menuMode === "@" ? filteredMentions.length : menuMode === "/" ? filteredCommands.length : 0;
+  const groupedCommands = useMemo(() => {
+    const addItems = filteredCommands.filter((cmd) => cmd.section === "add");
+    const cmdItems = filteredCommands.filter((cmd) => cmd.section !== "add");
+    const groups: Array<{ key: "add" | "command"; heading: string; items: AiSlashCommand[] }> = [];
+    if (addItems.length > 0) groups.push({ key: "add", heading: "Add", items: addItems });
+    if (cmdItems.length > 0) groups.push({ key: "command", heading: "Commands", items: cmdItems });
+    return groups;
+  }, [filteredCommands]);
+
+  const orderedCommands = useMemo(
+    () => groupedCommands.flatMap((group) => group.items),
+    [groupedCommands],
+  );
+
+  const menuCount = menuMode === "@" ? filteredMentions.length : menuMode === "/" ? orderedCommands.length : 0;
   const boundedIndex = menuCount > 0 ? Math.min(activeIndex, menuCount - 1) : 0;
 
   function closeMenu() {
     setTrigger(null);
-    setManualMenuOpen(false);
+    setManualMenuMode(null);
     setActiveIndex(0);
   }
 
@@ -167,10 +203,11 @@ export function AiPromptComposer({
   }
 
   function selectSlashCommand(cmd: AiSlashCommand) {
-    onChange("");
+    if (trigger?.mode === "/") {
+      onChange("");
+    }
     closeMenu();
     cmd.onSelect();
-    requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   function removeMention(target: AiMentionItem) {
@@ -188,106 +225,126 @@ export function AiPromptComposer({
     const found = detectTrigger(nextValue, cursor);
     setTrigger(found);
     if (found) {
-      setManualMenuOpen(false);
+      setManualMenuMode(null);
       setActiveIndex(0);
     }
   }
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       {menuMode && menuCount > 0 && (
         <div
           role="listbox"
-          aria-label={menuMode === "@" ? "Skills and tools" : "Commands"}
-          className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+          aria-label={menuMode === "@" ? "Skills and tools" : "Actions and commands"}
+          className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-88 overflow-y-auto rounded-2xl border border-border/80 bg-popover p-2 text-popover-foreground shadow-xl"
         >
-          <div className="flex items-center justify-between px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              {menuMode === "@" ? <AtSign className="size-3 text-primary" /> : <Slash className="size-3 text-primary" />}
-              {menuMode === "@" ? "Skills & Hermes Tools" : "Commands"}
-            </span>
-            <span className="font-mono text-[10px]">↑↓ · Enter · Esc</span>
-          </div>
-
           {menuMode === "@" ? (
-            <ul className="space-y-0.5">
-              {filteredMentions.map((item, index) => {
-                const Icon = mentionIcon(item);
-                const active = index === boundedIndex;
-                return (
-                  <li key={`${item.kind}:${item.id}`}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        selectMention(item);
-                      }}
-                      className={cn(
-                        "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
-                        active ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
-                      )}
-                    >
-                      <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-border bg-background text-primary">
-                        <Icon className="size-3.5" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-xs font-semibold text-foreground">{item.label}</span>
-                          {item.category && (
-                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                              {item.category}
-                            </span>
-                          )}
-                          {item.bound && (
-                            <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        {item.description && (
-                          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{item.description}</p>
+            <>
+              <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <AtSign className="size-3 text-primary" />
+                  Skills & Hermes Tools
+                </span>
+                <span className="font-mono text-[10px]">↑↓ · Enter · Esc</span>
+              </div>
+              <ul className="mt-0.5 space-y-0.5">
+                {filteredMentions.map((item, index) => {
+                  const Icon = mentionIcon(item);
+                  const active = index === boundedIndex;
+                  return (
+                    <li key={`${item.kind}:${item.id}`}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          selectMention(item);
+                        }}
+                        className={cn(
+                          "flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+                          active ? "bg-muted/90 text-foreground" : "hover:bg-muted/60",
                         )}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <ul className="space-y-0.5">
-              {filteredCommands.map((cmd, index) => {
-                const active = index === boundedIndex;
-                return (
-                  <li key={cmd.id}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        selectSlashCommand(cmd);
-                      }}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors",
-                        active ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-primary">/{cmd.command}</span>
-                          <span className="text-xs font-medium text-foreground">{cmd.label}</span>
+                      >
+                        <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-border bg-background text-primary">
+                          <Icon className="size-3.5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-xs font-semibold text-foreground">{item.label}</span>
+                            {item.category && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                {item.category}
+                              </span>
+                            )}
+                            {item.bound && (
+                              <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          {item.description && (
+                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{item.description}</p>
+                          )}
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{cmd.description}</p>
-                      </div>
-                    </button>
-                  </li>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <div className="space-y-2">
+              {groupedCommands.map((group) => {
+                const startOffset = groupedCommands
+                  .slice(0, groupedCommands.indexOf(group))
+                  .reduce((sum, g) => sum + g.items.length, 0);
+                return (
+                  <div key={group.key}>
+                    <div className="px-3 pt-1 pb-1 text-[11px] font-medium text-muted-foreground">
+                      {group.heading}
+                    </div>
+                    <ul className="space-y-0.5">
+                      {group.items.map((cmd, localIndex) => {
+                        const globalIndex = startOffset + localIndex;
+                        const active = globalIndex === boundedIndex;
+                        const CmdIcon = cmd.icon ?? Slash;
+                        return (
+                          <li key={cmd.id}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={active}
+                              onMouseEnter={() => setActiveIndex(globalIndex)}
+                              onMouseDown={(event) => {
+                                event.preventDefault();
+                                selectSlashCommand(cmd);
+                              }}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left transition-colors",
+                                active ? "bg-muted/90 text-foreground" : "hover:bg-muted/60",
+                              )}
+                            >
+                              <span className="flex min-w-0 items-center gap-2.5">
+                                <CmdIcon className="size-4 shrink-0 text-foreground/75" aria-hidden="true" />
+                                <span className="truncate text-[13px] font-medium text-foreground">{cmd.label}</span>
+                                <span className="shrink-0 font-mono text-xs text-muted-foreground/80">
+                                  {cmd.command}
+                                </span>
+                              </span>
+                              <span className="hidden max-w-[52%] truncate text-xs text-muted-foreground sm:inline">
+                                {cmd.description}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           )}
         </div>
       )}
@@ -333,9 +390,20 @@ export function AiPromptComposer({
             syncTrigger(event.target.value, event.target.selectionStart);
           }}
           onClick={(event) => syncTrigger(event.currentTarget.value, event.currentTarget.selectionStart)}
-          onBlur={() => {
-            // Defer closing slightly so option clicks complete cleanly.
-            window.setTimeout(() => setManualMenuOpen(false), 120);
+          onPaste={(event) => {
+            if (!onPasteFiles || disabled) return;
+            const items = Array.from(event.clipboardData?.items ?? []);
+            const files: File[] = [];
+            for (const item of items) {
+              if (item.kind === "file") {
+                const file = item.getAsFile();
+                if (file) files.push(file);
+              }
+            }
+            if (files.length > 0) {
+              event.preventDefault();
+              onPasteFiles(files);
+            }
           }}
           onKeyDown={(event) => {
             if (menuMode && menuCount > 0) {
@@ -355,7 +423,7 @@ export function AiPromptComposer({
                   const chosen = filteredMentions[boundedIndex];
                   if (chosen) selectMention(chosen);
                 } else {
-                  const chosen = filteredCommands[boundedIndex];
+                  const chosen = orderedCommands[boundedIndex];
                   if (chosen) selectSlashCommand(chosen);
                 }
                 return;
@@ -380,20 +448,43 @@ export function AiPromptComposer({
         />
 
         <div className="hermes-composer-toolbar">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {slashCommands.length > 0 && (
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label="Add or run command"
+                title="Add file or run command (/)"
+                aria-expanded={menuMode === "/"}
+                onClick={() => {
+                  setTrigger(null);
+                  setManualMenuMode((prev) => (prev === "/" ? null : "/"));
+                  setActiveIndex(0);
+                }}
+                className={cn(
+                  "grid size-7 place-items-center rounded-full transition-colors disabled:opacity-50",
+                  menuMode === "/"
+                    ? "bg-primary/12 text-primary"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <Plus className={cn("size-4 transition-transform", menuMode === "/" && "rotate-45")} aria-hidden="true" />
+              </button>
+            )}
             {mentions.length > 0 && (
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => {
                   setTrigger(null);
-                  setManualMenuOpen((prev) => !prev);
+                  setManualMenuMode((prev) => (prev === "@" ? null : "@"));
                   setActiveIndex(0);
                   inputRef.current?.focus();
                 }}
-                aria-expanded={manualMenuOpen || trigger?.mode === "@"}
+                aria-expanded={menuMode === "@"}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                  manualMenuOpen || trigger?.mode === "@"
+                  "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors disabled:opacity-50",
+                  menuMode === "@"
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
@@ -403,12 +494,12 @@ export function AiPromptComposer({
               </button>
             )}
             {toolbarLeft}
-            <span id="hermes-composer-hint" className="hidden text-[11px] text-muted-foreground/80 sm:inline">
+            <span id="hermes-composer-hint" className="sr-only">
               {hint}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {toolbarRight}
             {streaming ? (
               <Button
@@ -428,7 +519,7 @@ export function AiPromptComposer({
                 type="submit"
                 size="icon"
                 className="size-8 rounded-full"
-                disabled={disabled || !value.trim()}
+                disabled={disabled || !(canSubmit ?? Boolean(value.trim()))}
                 aria-label={sendLabel}
                 title={sendLabel}
               >

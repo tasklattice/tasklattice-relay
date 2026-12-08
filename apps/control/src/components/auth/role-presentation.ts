@@ -3,9 +3,9 @@ import {
   ClipboardCheck,
   Code2,
   FileSearch,
+  FolderCog,
   ShieldCheck,
-  Sparkles,
-  UserCog,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import type { BuiltinRoleId } from "@tali/contracts";
@@ -25,7 +25,7 @@ export const rolePresentationMap = {
   },
   ROLE_PROJECT_ADMIN: {
     description: "roles.projectAdministrator.description",
-    icon: UserCog,
+    icon: FolderCog,
     iconClass: "text-link",
     label: "roles.projectAdministrator.label",
   },
@@ -37,8 +37,8 @@ export const rolePresentationMap = {
   },
   ROLE_USER: {
     description: "roles.user.description",
-    icon: Sparkles,
-    iconClass: "text-violet-600 dark:text-violet-400",
+    icon: UserRound,
+    iconClass: "text-slate-600 dark:text-slate-300",
     label: "roles.user.label",
   },
   ROLE_AUDITOR: {

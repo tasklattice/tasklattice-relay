@@ -7,12 +7,13 @@ import { errorResponse, jsonResponse } from "../http/responses";
 import { ProjectService } from "../projects/project-service";
 import { ProjectStore } from "../projects/project-store";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
-import { personalHermesDashboardRuntime } from "./personal-hermes-runtime";
+import { personalHermesDashboardRuntime, personalHermesRuntime } from "./personal-hermes-runtime";
 import { PersonalHermesService } from "./personal-hermes-service";
 
 const noStore = { "cache-control": "no-store" };
 const conversationIdSchema = z.string().regex(/^relay-works-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const safeIdSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9._:-]+$/);
+const safeBoardSlugSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/);
 const ALLOWED_FILE_ROOTS = ["/sandbox/workspace", "/sandbox/artifacts"];
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -75,6 +76,7 @@ async function resolveReadyPersonalHermes(request: Request) {
     userId,
     principal,
     instance,
+    target,
     dashboard: personalHermesDashboardRuntime(instance.sandboxName, target, request.signal),
   };
 }
@@ -112,6 +114,7 @@ export async function handlePersonalHermesOverview(request: Request) {
         { key: "sessions", path: "/api/sessions/stats" },
         { key: "cron", path: "/api/cron/jobs" },
         { key: "kanban", path: "/api/plugins/kanban/stats" },
+        { key: "kanbanBoards", path: "/api/plugins/kanban/boards" },
       ]).catch((): Record<string, { ok: boolean; status: number; data: unknown }> => ({})),
     ]);
 
@@ -167,10 +170,23 @@ export async function handlePersonalHermesOverview(request: Request) {
     const kanbanStats = (hermesBatch.kanban?.ok ? hermesBatch.kanban.data : null) as {
       by_status?: Record<string, number>;
     } | null;
+    const kanbanBoardsPayload = (hermesBatch.kanbanBoards?.ok ? hermesBatch.kanbanBoards.data : null) as {
+      boards?: Array<{ archived?: boolean; counts?: Record<string, number>; total?: number }>;
+    } | null;
 
-    const activeTasksCount = Object.entries(kanbanStats?.by_status ?? {})
-      .filter(([status]) => status !== "done")
-      .reduce((sum, [, count]) => sum + (Number(count) || 0), 0);
+    const nonArchivedBoards = (kanbanBoardsPayload?.boards ?? []).filter((b) => !b.archived);
+    const activeTasksAcrossBoards = nonArchivedBoards.length > 0
+      ? nonArchivedBoards.reduce((sum, board) => {
+          const counts = board.counts ?? {};
+          const activeOnBoard = Object.entries(counts)
+            .filter(([status]) => status !== "done" && status !== "archived")
+            .reduce((acc, [, n]) => acc + (Number(n) || 0), 0);
+          return sum + activeOnBoard;
+        }, 0)
+      : Object.entries(kanbanStats?.by_status ?? {})
+          .filter(([status]) => status !== "done" && status !== "archived")
+          .reduce((sum, [, count]) => sum + (Number(count) || 0), 0);
+    const activeTasksCount = activeTasksAcrossBoards;
     const activeSchedulesCount = cronJobs.filter((job) => !job.paused).length;
 
     const projectSpendUsd = quota?.usage.spendUsd ?? 0;
@@ -191,10 +207,21 @@ export async function handlePersonalHermesOverview(request: Request) {
         memory: instance.durableMemoryId ? "durable" : "native",
         personaName: activePersona?.name ?? null,
         personaRole: activePersona?.roleLabel ?? null,
+        modelRoutingId: activeRouting?.id ?? instance.modelRoutingId ?? null,
         modelRoutingName: activeRouting?.name ?? null,
         modelName: modelInfo?.model ?? instance.model,
         contextLength: modelInfo?.effective_context_length ?? null,
       },
+      modelRoutings: routings
+        .filter((r) => r.status === "READY")
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          description: r.description ?? "",
+          mode: r.routingPolicy.mode,
+          isDefault: r.isDefault,
+          publicModelAlias: r.publicModelAlias,
+        })),
       budget: {
         hardBudgetUsd,
         budgetDuration: quota?.budgetDuration ?? null,
@@ -242,7 +269,7 @@ export async function handlePersonalHermesConversationAction(
     if (!parsedId.success) {
       throw new ProblemError(404, "hermes_conversation_not_found", "This Hermes conversation could not be found.");
     }
-    const { dashboard } = await resolveReadyPersonalHermes(request);
+    const { instance, target, dashboard } = await resolveReadyPersonalHermes(request);
     const sessionPath = `/api/sessions/${encodeURIComponent(parsedId.data)}`;
     if (operation === "rename") {
       const { title } = renameSchema.parse(await request.json().catch(() => null));
@@ -252,7 +279,11 @@ export async function handlePersonalHermesConversationAction(
       return jsonResponse({ id: parsedId.data, title, updated: payload }, { headers: noStore });
     }
     if (operation === "delete") {
-      await parseDashboardJson(await dashboard.request(sessionPath, { method: "DELETE" }));
+      const apiRuntime = personalHermesRuntime(instance.sandboxName, target, request.signal);
+      const response = await apiRuntime(sessionPath, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) {
+        await parseDashboardJson(response);
+      }
       return jsonResponse({ id: parsedId.data, deleted: true }, { headers: noStore });
     }
     const timeline = await parseDashboardJson(await dashboard.request(`${sessionPath}/timeline`, { method: "GET" }));
@@ -311,17 +342,54 @@ export async function handlePersonalHermesSchedules(
 
 export async function handlePersonalHermesTasks(
   request: Request,
-  operation: "list" | "create" | "update" | "delete",
+  operation: "list" | "create" | "update" | "delete" | "detail",
   rawTaskId?: string,
 ) {
   try {
     const { dashboard } = await resolveReadyPersonalHermes(request);
+    const url = new URL(request.url);
+    const rawBoard = url.searchParams.get("board");
+    const requestedBoard = rawBoard ? safeBoardSlugSchema.parse(rawBoard) : null;
+    const boardQuery = requestedBoard ? `?board=${encodeURIComponent(requestedBoard)}` : "";
+
     if (operation === "list") {
+      const boardsRes = await dashboard.request("/api/plugins/kanban/boards", { method: "GET" });
+      const boardsPayload = (boardsRes.ok ? await boardsRes.json().catch(() => ({})) : {}) as {
+        boards?: Array<{
+          slug: string;
+          name: string;
+          description?: string;
+          icon?: string;
+          color?: string;
+          archived?: boolean;
+          is_current?: boolean;
+          counts?: Record<string, number>;
+          total?: number;
+        }>;
+        current?: string;
+      };
+      const allBoards = (boardsPayload.boards ?? []).filter((b) => !b.archived);
+      const currentSlug = boardsPayload.current || "default";
+      let activeBoard = requestedBoard;
+      if (!activeBoard) {
+        const currentEntry = allBoards.find((b) => b.slug === currentSlug);
+        const firstNonEmpty = allBoards.find((b) => (b.total ?? 0) > 0);
+        // Prefer the current board if it has tasks; otherwise jump straight to the
+        // first board that actually has cards so freshly created named boards appear immediately.
+        activeBoard = (currentEntry && (currentEntry.total ?? 0) > 0)
+          ? currentEntry.slug
+          : (firstNonEmpty?.slug ?? currentSlug);
+      }
+      const activeBoardQuery = activeBoard && activeBoard !== "default"
+        ? `?board=${encodeURIComponent(activeBoard)}`
+        : "";
       const batch = await dashboard.batch([
-        { key: "board", path: "/api/plugins/kanban/board" },
-        { key: "stats", path: "/api/plugins/kanban/stats" },
+        { key: "board", path: `/api/plugins/kanban/board${activeBoardQuery}` },
+        { key: "stats", path: `/api/plugins/kanban/stats${activeBoardQuery}` },
       ]);
       return jsonResponse({
+        boards: allBoards,
+        activeBoard,
         board: batch.board?.ok ? batch.board.data : { columns: [] },
         stats: batch.stats?.ok ? batch.stats.data : { by_status: {} },
       }, { headers: noStore });
@@ -329,7 +397,7 @@ export async function handlePersonalHermesTasks(
     if (operation === "create") {
       const input = createTaskSchema.parse(await request.json().catch(() => null));
       const data = await parseDashboardJson(
-        await dashboard.request("/api/plugins/kanban/tasks", {
+        await dashboard.request(`/api/plugins/kanban/tasks${boardQuery}`, {
           method: "POST",
           body: {
             title: input.title,
@@ -341,7 +409,11 @@ export async function handlePersonalHermesTasks(
       return jsonResponse(data, { status: 201, headers: noStore });
     }
     const taskId = safeIdSchema.parse(rawTaskId);
-    const taskPath = `/api/plugins/kanban/tasks/${encodeURIComponent(taskId)}`;
+    const taskPath = `/api/plugins/kanban/tasks/${encodeURIComponent(taskId)}${boardQuery}`;
+    if (operation === "detail") {
+      const data = await parseDashboardJson(await dashboard.request(taskPath, { method: "GET" }));
+      return jsonResponse(data, { headers: noStore });
+    }
     if (operation === "delete") {
       await parseDashboardJson(await dashboard.request(taskPath, { method: "DELETE" }));
       return jsonResponse({ id: taskId, deleted: true }, { headers: noStore });
@@ -382,6 +454,7 @@ export async function handlePersonalHermesFiles(
     }
     if (operation === "download") {
       const filePath = assertSafeSandboxPath(url.searchParams.get("path"));
+      const wantsInline = url.searchParams.get("inline") === "1";
       const upstream = await dashboard.request(`/api/fs/download?path=${encodeURIComponent(filePath)}`, {
         method: "GET",
         allowAnyContentType: true,
@@ -389,17 +462,31 @@ export async function handlePersonalHermesFiles(
       if (!upstream.ok) {
         throw new ProblemError(upstream.status === 404 ? 404 : 502, "file_download_failed", "Unable to download file.");
       }
-      const basename = filePath.split("/").pop()?.replace(/[^a-zA-Z0-9._-]/g, "_") || "download";
+      const rawBasename = filePath.split("/").pop() || "download";
+      const asciiBasename = rawBasename.replace(/[^a-zA-Z0-9._-]/g, "_") || "download";
+      const encodedBasename = encodeURIComponent(rawBasename);
+      const rawContentType = (upstream.headers.get("content-type") || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
+      const SAFE_INLINE_TYPES = new Set([
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "application/pdf",
+        "text/plain",
+      ]);
+      const disposition = wantsInline && SAFE_INLINE_TYPES.has(rawContentType) ? "inline" : "attachment";
       return new Response(upstream.body, {
         status: 200,
         headers: {
           ...noStore,
           "content-type": upstream.headers.get("content-type") || "application/octet-stream",
-          "content-disposition": `attachment; filename="${basename}"`,
+          "content-disposition": `${disposition}; filename="${asciiBasename}"; filename*=UTF-8''${encodedBasename}`,
+          "x-content-type-options": "nosniff",
         },
       });
     }
-    // Multipart upload to Hermes chat/workspace upload endpoint.
+    // Stage uploaded file directly into /sandbox/workspace/uploads (or an explicit
+    // jailed directory under /sandbox/workspace when uploading from the Files view).
     const form = await request.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File) || file.size === 0) {
@@ -408,22 +495,27 @@ export async function handlePersonalHermesFiles(
     if (file.size > MAX_UPLOAD_BYTES) {
       throw new ProblemError(413, "file_too_large", "File exceeds the 10 MB upload limit.");
     }
+    const requestedDir = url.searchParams.get("dir");
+    let targetDir = "/sandbox/workspace/uploads";
+    if (requestedDir) {
+      const checked = assertSafeSandboxPath(requestedDir, "/sandbox/workspace");
+      if (checked === "/sandbox/workspace" || checked.startsWith("/sandbox/workspace/")) {
+        targetDir = checked;
+      }
+    }
     const bytes = Buffer.from(await file.arrayBuffer());
-    const uploadEndpoint = file.type.startsWith("image/") ? "/api/chat/image-upload" : "/api/chat/file-upload";
-    const upstream = await dashboard.request(uploadEndpoint, {
-      method: "POST",
-      upload: {
-        filename: file.name || "attachment",
-        contentType: file.type || "application/octet-stream",
-        dataBase64: bytes.toString("base64"),
-      },
+    const upstream = await dashboard.uploadFile({
+      filename: file.name || "attachment",
+      contentType: file.type || "application/octet-stream",
+      dataBase64: bytes.toString("base64"),
+      targetDir,
     });
     const uploaded = await parseDashboardJson(upstream) as Record<string, unknown>;
     return jsonResponse({
-      name: file.name,
-      size: file.size,
-      mimeType: file.type || "application/octet-stream",
-      path: String(uploaded.path ?? uploaded.file_path ?? uploaded.url ?? file.name),
+      name: String(uploaded.name ?? file.name),
+      size: Number(uploaded.size ?? file.size),
+      mimeType: String(uploaded.mimeType ?? file.type ?? "application/octet-stream"),
+      path: String(uploaded.path ?? file.name),
       raw: uploaded,
     }, { status: 201, headers: noStore });
   } catch (error) {

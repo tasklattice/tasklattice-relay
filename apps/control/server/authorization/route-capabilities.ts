@@ -136,7 +136,7 @@ export function projectRouteAdmissionPolicy(
     }
     if (tail[1] === "tasks" && (
       (tail.length === 2 && ["GET", "POST"].includes(method))
-      || (tail.length === 3 && ["PATCH", "DELETE"].includes(method))
+      || (tail.length === 3 && ["GET", "PATCH", "DELETE"].includes(method))
     )) {
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
     }

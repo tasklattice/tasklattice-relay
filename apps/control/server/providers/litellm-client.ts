@@ -755,6 +755,26 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     });
   }
 
+  async updateInstanceModelRoutings(
+    tokenId: string,
+    input: {
+      models: string[];
+      aliases: Record<string, string>;
+      routerSettings?: LiteLLMInstanceServiceAccountInput["routerSettings"];
+    },
+  ): Promise<void> {
+    this.assertConfigured();
+    await this.request("/key/update", {
+      method: "POST",
+      body: JSON.stringify({
+        key: tokenId,
+        models: input.models,
+        aliases: input.aliases,
+        ...(input.routerSettings ? { router_settings: input.routerSettings } : {}),
+      }),
+    });
+  }
+
   async registerMcpServer(input: LiteLLMMcpServerInput): Promise<void> {
     this.assertConfigured();
     await this.request("/v1/mcp/server", {

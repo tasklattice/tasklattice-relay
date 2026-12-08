@@ -7,10 +7,40 @@ const logger = createStructuredLogger("personal-hermes");
 // Run against the native loopback API inside the existing Profile. The API
 // token stays in the Sandbox. Request data crosses stdin, never shell arguments.
 const requestScript = String.raw`
+import base64
 import http.client
 import json
 import sys
 from pathlib import Path
+
+ALLOWED_IMAGE_ROOTS = (Path("/sandbox/workspace"), Path("/sandbox/artifacts"))
+MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024
+
+def _detect_image_mime(data: bytes):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+def _is_allowed_path(p: Path) -> bool:
+    try:
+        resolved = p.resolve(strict=True)
+    except OSError:
+        return False
+    if not resolved.is_file():
+        return False
+    for root in ALLOWED_IMAGE_ROOTS:
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 request = json.load(sys.stdin.buffer)
 profile_home = Path("/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main")
@@ -25,8 +55,34 @@ if profile_name:
         profile_synced = True
     except (ImportError, OSError, ValueError):
         profile_synced = False
-body = json.dumps(request["body"]).encode() if "body" in request else None
-connection = http.client.HTTPConnection("127.0.0.1", 8642, timeout=60)
+
+raw_body = request.get("body")
+image_paths = request.get("imagePaths") or []
+if isinstance(raw_body, dict) and isinstance(raw_body.get("message"), str) and image_paths:
+    parts = [{"type": "text", "text": raw_body["message"]}]
+    for raw_path in image_paths[:4]:
+        if not isinstance(raw_path, str) or "\x00" in raw_path or ".." in raw_path:
+            continue
+        p = Path(raw_path)
+        if not _is_allowed_path(p):
+            continue
+        try:
+            if p.stat().st_size > MAX_INLINE_IMAGE_BYTES:
+                continue
+            raw_bytes = p.read_bytes()
+        except OSError:
+            continue
+        mime = _detect_image_mime(raw_bytes)
+        if not mime:
+            continue
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+    if len(parts) > 1:
+        raw_body = dict(raw_body)
+        raw_body["message"] = parts
+
+body = json.dumps(raw_body).encode() if raw_body is not None else None
+connection = http.client.HTTPConnection("127.0.0.1", 8642, timeout=180)
 try:
     connection.request(request["method"], request["path"], body, {
         "Authorization": "Bearer " + token,
@@ -41,6 +97,90 @@ try:
         out.flush()
 finally:
     connection.close()
+`;
+
+// Atomically stage a user-uploaded file inside /sandbox/workspace (defaulting to
+// /sandbox/workspace/uploads) so Hermes tools, multimodal vision, and /api/fs/download
+// can all access it uniformly without relying on Hermes webapp surface gates.
+const uploadFileScript = String.raw`
+import base64
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from pathlib import Path
+
+WORKSPACE_ROOT = Path("/sandbox/workspace")
+MAX_BYTES = 10 * 1024 * 1024
+
+request = json.load(sys.stdin.buffer)
+out = sys.stdout.buffer
+
+def _emit(status, payload):
+    out.write(json.dumps([status, "application/json", None]).encode() + b"\n")
+    out.write(json.dumps(payload).encode("utf-8"))
+    out.flush()
+
+try:
+    raw_dir = str(request.get("targetDir") or "/sandbox/workspace/uploads").strip()
+    if "\x00" in raw_dir or ".." in raw_dir:
+        _emit(400, {"error": "Invalid target directory."})
+        sys.exit(0)
+    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+    ws_resolved = WORKSPACE_ROOT.resolve()
+    target_dir = Path(raw_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dir_resolved = target_dir.resolve()
+    try:
+        dir_resolved.relative_to(ws_resolved)
+    except ValueError:
+        _emit(403, {"error": "Upload directory must be inside /sandbox/workspace."})
+        sys.exit(0)
+
+    raw_bytes = base64.b64decode(request["dataBase64"])
+    if len(raw_bytes) == 0:
+        _emit(400, {"error": "File is empty."})
+        sys.exit(0)
+    if len(raw_bytes) > MAX_BYTES:
+        _emit(413, {"error": "File exceeds the 10 MB upload limit."})
+        sys.exit(0)
+
+    raw_name = Path(str(request.get("filename") or "attachment")).name
+    raw_name = re.sub(r"[\x00-\x1f/\\]+", "_", raw_name).strip(" .")
+    if not raw_name:
+        raw_name = "attachment"
+    stem = Path(raw_name).stem[:80] or "attachment"
+    suffix = Path(raw_name).suffix[:20]
+    safe_stem = re.sub(r"[^\w.\-\u4e00-\u9fff]+", "_", stem).strip("._-") or "file"
+    safe_suffix = re.sub(r"[^A-Za-z0-9.]+", "", suffix)
+    unique_name = f"{time.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}_{safe_stem}{safe_suffix}"
+
+    dest = dir_resolved / unique_name
+    tmp = dir_resolved / f".tmp_{secrets.token_hex(6)}"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(raw_bytes)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+    _emit(201, {
+        "ok": True,
+        "path": str(dest),
+        "name": raw_name,
+        "storedName": unique_name,
+        "size": len(raw_bytes),
+        "mimeType": str(request.get("contentType") or "application/octet-stream"),
+    })
+except Exception as exc:
+    _emit(500, {"error": str(exc)[:240]})
 `;
 
 // Run against the native Hermes Dashboard loopback server (port 18790) using
@@ -202,12 +342,26 @@ async function execSandboxHttp(
 }
 
 export function personalHermesRuntime(sandboxName: string, target: RunnerRuntimeTarget | undefined, signal: AbortSignal) {
-  return async (path: string, { body, profileName }: { body?: object; profileName?: string | undefined } = {}): Promise<Response> =>
+  return async (
+    path: string,
+    {
+      method,
+      body,
+      profileName,
+      imagePaths,
+    }: {
+      method?: "GET" | "POST" | "DELETE" | "PATCH" | "PUT";
+      body?: object;
+      profileName?: string | undefined;
+      imagePaths?: string[] | undefined;
+    } = {},
+  ): Promise<Response> =>
     execSandboxHttp(sandboxName, target, signal, requestScript, {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       path,
       body,
       profileName,
+      ...(imagePaths?.length ? { imagePaths } : {}),
     });
 }
 
@@ -242,6 +396,13 @@ export function personalHermesDashboardRuntime(
         },
         { allowAnyContentType: Boolean(options.allowAnyContentType) },
       ),
+    uploadFile: (input: {
+      filename: string;
+      contentType: string;
+      dataBase64: string;
+      targetDir?: string | undefined;
+    }) =>
+      execSandboxHttp(sandboxName, target, signal, uploadFileScript, input),
     batch: async (items: Array<{ key: string; path: string }>): Promise<Record<string, { ok: boolean; status: number; data: unknown }>> => {
       const response = await execSandboxHttp(sandboxName, target, signal, dashboardScript, { batch: items });
       return (await response.json()) as Record<string, { ok: boolean; status: number; data: unknown }>;

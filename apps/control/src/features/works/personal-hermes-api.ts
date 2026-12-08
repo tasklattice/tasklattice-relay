@@ -125,6 +125,15 @@ export interface PersonalHermesMemorySnapshot {
   query: string | null;
 }
 
+export interface PersonalHermesModelRoutingOption {
+  id: string;
+  name: string;
+  description: string;
+  mode: string;
+  isDefault: boolean;
+  publicModelAlias: string;
+}
+
 export interface PersonalHermesOverview {
   instance: {
     id: string;
@@ -134,10 +143,12 @@ export interface PersonalHermesOverview {
     memory: PersonalHermesMemory;
     personaName: string | null;
     personaRole: string | null;
+    modelRoutingId: string | null;
     modelRoutingName: string | null;
     modelName: string | null;
     contextLength: number | null;
   };
+  modelRoutings: PersonalHermesModelRoutingOption[];
   budget: {
     hardBudgetUsd: number | null;
     budgetDuration: string | null;
@@ -193,6 +204,18 @@ export interface HermesCronRun {
   error?: string | null;
 }
 
+export interface HermesKanbanBoardSummary {
+  slug: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+  archived?: boolean;
+  is_current?: boolean;
+  counts?: Record<string, number>;
+  total?: number;
+}
+
 export interface HermesKanbanTask {
   id: string;
   title: string;
@@ -200,11 +223,19 @@ export interface HermesKanbanTask {
   status?: string;
   priority?: number;
   assignee?: string | null;
+  created_by?: string | null;
   created_at?: string | number | null;
   updated_at?: string | number | null;
+  latest_summary?: string | null;
+  result?: string | null;
+  comment_count?: number;
+  link_counts?: { parents?: number; children?: number };
+  progress?: { done?: number; total?: number };
 }
 
 export interface HermesKanbanBoardResponse {
+  boards: HermesKanbanBoardSummary[];
+  activeBoard: string;
   board: {
     columns: Array<{
       name: string;
@@ -214,6 +245,33 @@ export interface HermesKanbanBoardResponse {
   stats: {
     by_status?: Record<string, number>;
   };
+}
+
+export interface HermesKanbanTaskDetailResponse {
+  task: HermesKanbanTask;
+  comments?: Array<{
+    id: string | number;
+    author?: string;
+    body?: string;
+    created_at?: string | number | null;
+  }>;
+  events?: Array<{
+    id: string | number;
+    kind?: string;
+    created_at?: string | number | null;
+    payload?: Record<string, unknown>;
+  }>;
+  links?: {
+    parents?: Array<{ id?: string; task_id?: string; title?: string; status?: string }>;
+    children?: Array<{ id?: string; task_id?: string; title?: string; status?: string }>;
+  };
+  attachments?: Array<{
+    id: string | number;
+    filename?: string;
+    name?: string;
+    mime_type?: string;
+    size?: number;
+  }>;
 }
 
 export interface HermesFileEntry {
@@ -321,10 +379,15 @@ export async function deleteHermesConversation(projectId: string, conversationId
   );
 }
 
-export async function uploadHermesFile(projectId: string, file: File): Promise<HermesUploadedAttachment> {
+export async function uploadHermesFile(
+  projectId: string,
+  file: File,
+  dir?: string,
+): Promise<HermesUploadedAttachment> {
   const form = new FormData();
   form.append("file", file);
-  return requestPersonalHermes<HermesUploadedAttachment>(projectId, "/files/upload", {
+  const query = dir ? `?dir=${encodeURIComponent(dir)}` : "";
+  return requestPersonalHermes<HermesUploadedAttachment>(projectId, `/files/upload${query}`, {
     method: "POST",
     body: form,
   });
@@ -332,6 +395,10 @@ export async function uploadHermesFile(projectId: string, file: File): Promise<H
 
 export function hermesFileDownloadUrl(projectId: string, path: string): string {
   return `/api/v1/projects/${encodeURIComponent(projectId)}/personal-hermes/files/download?path=${encodeURIComponent(path)}`;
+}
+
+export function hermesFileInlineUrl(projectId: string, path: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/personal-hermes/files/download?path=${encodeURIComponent(path)}&inline=1`;
 }
 
 export async function streamHermesTurn(
@@ -342,6 +409,7 @@ export async function streamHermesTurn(
   onEvent: (event: TurnEvent) => void,
   mentions?: HermesMentionAttachment[],
   attachments?: Array<{ name: string; path: string; mimeType?: string }>,
+  modelRoutingId?: string,
 ) {
   const response = await fetchPersonalHermes(projectId, `${hermesConversationsPath}/${encodeURIComponent(conversationId)}/turn`, {
     method: "POST",
@@ -350,6 +418,7 @@ export async function streamHermesTurn(
       message,
       ...(mentions?.length ? { mentions } : {}),
       ...(attachments?.length ? { attachments } : {}),
+      ...(modelRoutingId ? { modelRoutingId } : {}),
     }),
     signal,
   });

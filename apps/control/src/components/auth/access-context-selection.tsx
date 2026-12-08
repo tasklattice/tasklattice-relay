@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
+  ArrowUpRight,
   Building2,
   Check,
   ChevronDown,
+  CircleHelp,
   CircleUserRound,
   FolderKanban,
   LoaderCircle,
@@ -152,6 +154,17 @@ function AccessAccountMenu({
           <Link to="/account">
             <CircleUserRound className="size-4" />
             {t("account.account")}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link
+            to="/document"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <CircleHelp className="size-4" />
+            <span>{t("help.label")}</span>
+            <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground" aria-hidden="true" />
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

@@ -9,9 +9,13 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  GitBranch,
   History,
   KanbanSquare,
+  LayoutGrid,
+  List,
   LoaderCircle,
+  MessageSquare,
   MessageSquarePlus,
   Pause,
   Play,
@@ -22,6 +26,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserRound,
   Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   hermesFileDownloadUrl,
+  hermesFileInlineUrl,
   requestPersonalHermes,
   uploadHermesFile,
   type HermesCronJob,
@@ -46,6 +52,7 @@ import {
   type HermesFileEntry,
   type HermesKanbanBoardResponse,
   type HermesKanbanTask,
+  type HermesKanbanTaskDetailResponse,
   type PersonalHermesOverview,
   type PersonalHermesToolsCatalog,
 } from "./personal-hermes-api";
@@ -373,31 +380,81 @@ export function HermesSchedulesView({ projectId }: { projectId: string }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  2. Tasks View (Hermes Kanban)                                             */
+/*  2. Kanban View (Multi-board Hermes Kanban)                                */
 /* -------------------------------------------------------------------------- */
 
-const TASK_STATUS_FLOW = ["todo", "ready", "running", "review", "done"] as const;
+const KANBAN_STATUSES = [
+  { id: "triage", label: "Triage", dot: "bg-slate-400" },
+  { id: "todo", label: "To Do", dot: "bg-zinc-400" },
+  { id: "scheduled", label: "Scheduled", dot: "bg-indigo-400" },
+  { id: "ready", label: "Ready", dot: "bg-sky-500" },
+  { id: "running", label: "Running", dot: "bg-blue-500" },
+  { id: "blocked", label: "Blocked", dot: "bg-amber-500" },
+  { id: "review", label: "Review", dot: "bg-violet-500" },
+  { id: "done", label: "Done", dot: "bg-emerald-500" },
+] as const;
 
-export function HermesTasksView({ projectId }: { projectId: string }) {
+const CORE_BOARD_COLUMNS = new Set(["todo", "ready", "running", "blocked", "review", "done"]);
+
+function statusDotClass(status: string): string {
+  return KANBAN_STATUSES.find((s) => s.id === status)?.dot ?? "bg-muted-foreground";
+}
+
+function statusDisplayLabel(status: string): string {
+  return KANBAN_STATUSES.find((s) => s.id === status)?.label ?? status;
+}
+
+export function HermesTasksView({
+  projectId,
+  onDiscussInChat,
+}: {
+  projectId: string;
+  onDiscussInChat?: (prompt: string) => void;
+}) {
   const client = useQueryClient();
+  const [selectedBoardSlug, setSelectedBoardSlug] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [createOpen, setCreateOpen] = useState(false);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [filter, setFilter] = useState<"active" | "done" | "all">("active");
+  const [filter, setFilter] = useState<"active" | "done" | "all">("all");
 
   const tasksQuery = useQuery({
-    queryKey: ["personal-hermes-tasks", projectId],
-    queryFn: ({ signal }) => requestPersonalHermes<HermesKanbanBoardResponse>(projectId, "/tasks", { signal }),
+    queryKey: ["personal-hermes-tasks", projectId, selectedBoardSlug ?? "__auto__"],
+    queryFn: ({ signal }) => {
+      const qs = selectedBoardSlug ? `?board=${encodeURIComponent(selectedBoardSlug)}` : "";
+      return requestPersonalHermes<HermesKanbanBoardResponse>(projectId, `/tasks${qs}`, { signal });
+    },
+  });
+
+  const boards = tasksQuery.data?.boards ?? [];
+  const activeBoard = selectedBoardSlug ?? tasksQuery.data?.activeBoard ?? "default";
+  const activeBoardMeta = boards.find((b) => b.slug === activeBoard) ?? null;
+  const boardQueryParam = activeBoard && activeBoard !== "default"
+    ? `?board=${encodeURIComponent(activeBoard)}`
+    : "";
+
+  const detailQuery = useQuery({
+    queryKey: ["personal-hermes-task-detail", projectId, activeBoard, detailTaskId],
+    queryFn: ({ signal }) =>
+      requestPersonalHermes<HermesKanbanTaskDetailResponse>(
+        projectId,
+        `/tasks/${encodeURIComponent(detailTaskId!)}${boardQueryParam}`,
+        { signal },
+      ),
+    enabled: Boolean(detailTaskId),
   });
 
   const refreshAll = () => {
     void client.invalidateQueries({ queryKey: ["personal-hermes-tasks", projectId] });
+    void client.invalidateQueries({ queryKey: ["personal-hermes-task-detail", projectId] });
     void client.invalidateQueries({ queryKey: ["personal-hermes-overview", projectId] });
   };
 
   const createMutation = useMutation({
     mutationFn: () =>
-      requestPersonalHermes(projectId, "/tasks", {
+      requestPersonalHermes(projectId, `/tasks${boardQueryParam}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ title: title.trim(), ...(body.trim() ? { body: body.trim() } : {}) }),
@@ -412,7 +469,7 @@ export function HermesTasksView({ projectId }: { projectId: string }) {
 
   const updateMutation = useMutation({
     mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
-      requestPersonalHermes(projectId, `/tasks/${encodeURIComponent(taskId)}`, {
+      requestPersonalHermes(projectId, `/tasks/${encodeURIComponent(taskId)}${boardQueryParam}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status }),
@@ -422,12 +479,23 @@ export function HermesTasksView({ projectId }: { projectId: string }) {
 
   const deleteMutation = useMutation({
     mutationFn: (taskId: string) =>
-      requestPersonalHermes(projectId, `/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" }),
-    onSuccess: refreshAll,
+      requestPersonalHermes(projectId, `/tasks/${encodeURIComponent(taskId)}${boardQueryParam}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setDetailTaskId(null);
+      refreshAll();
+    },
   });
 
-  const allTasks: Array<HermesKanbanTask & { column: string }> = (tasksQuery.data?.board.columns ?? [])
-    .flatMap((col) => (col.tasks ?? []).map((task) => ({ ...task, column: task.status || col.name })));
+  const rawColumns = tasksQuery.data?.board.columns ?? [];
+  const tasksByStatus = new Map<string, Array<HermesKanbanTask & { column: string }>>();
+  for (const col of rawColumns) {
+    const items = (col.tasks ?? []).map((task) => ({ ...task, column: task.status || col.name }));
+    tasksByStatus.set(col.name, items);
+  }
+
+  const allTasks = rawColumns.flatMap((col) =>
+    (col.tasks ?? []).map((task) => ({ ...task, column: task.status || col.name })),
+  );
 
   const visibleTasks = allTasks.filter((task) => {
     if (filter === "done") return task.column === "done";
@@ -435,14 +503,237 @@ export function HermesTasksView({ projectId }: { projectId: string }) {
     return true;
   });
 
+  // Show all non-empty columns plus core workflow columns in Board mode.
+  const boardColumns = KANBAN_STATUSES.filter((st) => {
+    const count = tasksByStatus.get(st.id)?.length ?? 0;
+    return count > 0 || CORE_BOARD_COLUMNS.has(st.id);
+  });
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto px-6 py-6">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <KanbanSquare className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Tasks</h2>
-          <div className="ml-2 inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
-            {(["active", "done", "all"] as const).map((tab) => (
+        <div className="flex min-w-0 items-center gap-2.5">
+          <KanbanSquare className="size-4 shrink-0 text-primary" />
+          <h2 className="truncate text-base font-semibold text-foreground">
+            {activeBoardMeta?.icon ? `${activeBoardMeta.icon} ` : ""}
+            {activeBoardMeta?.name || "Kanban"}
+          </h2>
+          <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {allTasks.length}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("board")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors",
+                viewMode === "board"
+                  ? "bg-background font-medium text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <LayoutGrid className="size-3.5" />
+              Board
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors",
+                viewMode === "list"
+                  ? "bg-background font-medium text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <List className="size-3.5" />
+              List
+            </button>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            disabled={tasksQuery.isFetching}
+            aria-label="Refresh Kanban"
+            onClick={() => void tasksQuery.refetch()}
+          >
+            <RefreshCw className={cn("size-3.5", tasksQuery.isFetching && "animate-spin")} />
+          </Button>
+          <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
+            <Plus className="size-3.5" />
+            New card
+          </Button>
+        </div>
+      </div>
+
+      {/* Multi-board selector strip */}
+      {boards.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+          {boards.map((b) => {
+            const active = b.slug === activeBoard;
+            return (
+              <button
+                key={b.slug}
+                type="button"
+                onClick={() => {
+                  setSelectedBoardSlug(b.slug);
+                  setDetailTaskId(null);
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors",
+                  active
+                    ? "border-primary/40 bg-primary/8 font-medium text-foreground"
+                    : "border-border/70 bg-card/60 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground",
+                )}
+              >
+                {b.icon ? (
+                  <span aria-hidden="true">{b.icon}</span>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: b.color || "var(--primary)" }}
+                  />
+                )}
+                <span className="max-w-[16rem] truncate">{b.name || b.slug}</span>
+                <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
+                  {b.total ?? 0}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {activeBoardMeta?.description && (
+        <p className="mt-2.5 text-xs text-muted-foreground">{activeBoardMeta.description}</p>
+      )}
+
+      {tasksQuery.isPending ? (
+        <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+          <LoaderCircle className="mr-2 size-4 animate-spin" />
+          Loading Kanban…
+        </div>
+      ) : allTasks.length === 0 ? (
+        <div className="mt-5 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-14 text-center">
+          <KanbanSquare className="size-8 text-muted-foreground/50" />
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-foreground">No cards on this board</p>
+            <p className="text-xs text-muted-foreground">
+              Create cards here or ask Personal Hermes in chat to plan a multi-agent workflow board.
+            </p>
+          </div>
+          <Button type="button" size="sm" variant="outline" className="mt-1 h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
+            <Plus className="size-3.5" />
+            Create card
+          </Button>
+        </div>
+      ) : viewMode === "board" ? (
+        <div className="mt-4 flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
+          {boardColumns.map((col) => {
+            const items = tasksByStatus.get(col.id) ?? [];
+            return (
+              <section
+                key={col.id}
+                aria-label={col.label}
+                className="flex w-72 shrink-0 flex-col rounded-xl border border-border/80 bg-muted/25"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <span className={cn("size-2 rounded-full", col.dot)} aria-hidden="true" />
+                    <span>{col.label}</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {items.length}
+                  </span>
+                </div>
+                <div className="flex-1 space-y-2 overflow-y-auto p-2">
+                  {items.length === 0 ? (
+                    <div className="py-6 text-center text-[11px] text-muted-foreground/60">
+                      Empty
+                    </div>
+                  ) : (
+                    items.map((task) => {
+                      const parents = task.link_counts?.parents ?? 0;
+                      const children = task.link_counts?.children ?? 0;
+                      const comments = task.comment_count ?? 0;
+                      return (
+                        <article
+                          key={task.id}
+                          onClick={() => setDetailTaskId(task.id)}
+                          className="group cursor-pointer rounded-lg border border-border bg-card p-3 shadow-2xs transition-colors hover:border-primary/40"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] text-muted-foreground">{task.id}</span>
+                            {typeof task.priority === "number" && task.priority > 0 && (
+                              <Badge variant="outline" className="h-4 px-1.5 font-mono text-[10px]">
+                                P{task.priority}
+                              </Badge>
+                            )}
+                          </div>
+                          <h3 className="mt-1.5 text-xs font-semibold leading-snug text-foreground">
+                            {task.title}
+                          </h3>
+                          {task.body && (
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                              {task.body}
+                            </p>
+                          )}
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/50 pt-2">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                              {task.assignee && (
+                                <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-foreground/80">
+                                  <UserRound className="size-2.5" />
+                                  {task.assignee}
+                                </span>
+                              )}
+                              {(parents > 0 || children > 0) && (
+                                <span className="inline-flex items-center gap-0.5 font-mono" title="Dependencies (upstream / downstream)">
+                                  <GitBranch className="size-2.5" />
+                                  {parents > 0 ? `↑${parents}` : ""}
+                                  {parents > 0 && children > 0 ? "/" : ""}
+                                  {children > 0 ? `↓${children}` : ""}
+                                </span>
+                              )}
+                              {comments > 0 && (
+                                <span className="inline-flex items-center gap-0.5 font-mono">
+                                  <MessageSquare className="size-2.5" />
+                                  {comments}
+                                </span>
+                              )}
+                            </div>
+                            <select
+                              aria-label={`Status for ${task.title}`}
+                              value={task.column}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                updateMutation.mutate({ taskId: task.id, status: e.target.value });
+                              }}
+                              className="h-6 rounded border border-input bg-background px-1.5 font-mono text-[10px] text-foreground"
+                            >
+                              {KANBAN_STATUSES.map((st) => (
+                                <option key={st.id} value={st.id}>{st.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          <div className="inline-flex w-fit rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+            {(["all", "active", "done"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -458,91 +749,174 @@ export function HermesTasksView({ projectId }: { projectId: string }) {
               </button>
             ))}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8"
-            disabled={tasksQuery.isFetching}
-            aria-label="Refresh tasks"
-            onClick={() => void tasksQuery.refetch()}
-          >
-            <RefreshCw className={cn("size-3.5", tasksQuery.isFetching && "animate-spin")} />
-          </Button>
-          <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-3.5" />
-            New task
-          </Button>
-        </div>
-      </div>
-
-      {tasksQuery.isPending ? (
-        <div className="flex items-center justify-center py-16 text-xs text-muted-foreground">
-          <LoaderCircle className="mr-2 size-4 animate-spin" />
-          Loading tasks…
-        </div>
-      ) : visibleTasks.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-14 text-center">
-          <KanbanSquare className="size-8 text-muted-foreground/50" />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-foreground">No tasks in this view</p>
-            <p className="text-xs text-muted-foreground">
-              Queue background work for Hermes or track multi-step tasks here.
-            </p>
-          </div>
-          <Button type="button" size="sm" variant="outline" className="mt-1 h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-3.5" />
-            Create task
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {visibleTasks.map((task) => (
-            <div key={task.id} className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-3.5">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline" className="h-5 font-mono text-[10px] uppercase">
-                    {task.column}
-                  </Badge>
-                  <span className="text-sm font-medium text-foreground">{task.title}</span>
+          <div className="space-y-2">
+            {visibleTasks.map((task) => (
+              <div
+                key={task.id}
+                onClick={() => setDetailTaskId(task.id)}
+                className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn("size-2 rounded-full", statusDotClass(task.column))} />
+                    <Badge variant="outline" className="h-5 font-mono text-[10px] uppercase">
+                      {statusDisplayLabel(task.column)}
+                    </Badge>
+                    <span className="font-mono text-[11px] text-muted-foreground">{task.id}</span>
+                    <span className="text-sm font-medium text-foreground">{task.title}</span>
+                    {task.assignee && (
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {task.assignee}
+                      </span>
+                    )}
+                  </div>
+                  {task.body && (
+                    <p className="line-clamp-2 text-xs text-muted-foreground">{task.body}</p>
+                  )}
                 </div>
-                {task.body && (
-                  <p className="line-clamp-2 text-xs text-muted-foreground">{task.body}</p>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <select
+                    aria-label={`Status for ${task.title}`}
+                    value={task.column}
+                    onChange={(e) => updateMutation.mutate({ taskId: task.id, status: e.target.value })}
+                    className="h-7 rounded-md border border-input bg-background px-2 font-mono text-[11px] text-foreground"
+                  >
+                    {KANBAN_STATUSES.map((st) => (
+                      <option key={st.id} value={st.id}>{st.label}</option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 text-muted-foreground hover:text-destructive"
+                    aria-label="Delete card"
+                    onClick={() => deleteMutation.mutate(task.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <select
-                  aria-label={`Status for ${task.title}`}
-                  value={task.column}
-                  onChange={(e) => updateMutation.mutate({ taskId: task.id, status: e.target.value })}
-                  className="h-7 rounded-md border border-input bg-background px-2 font-mono text-[11px] text-foreground"
-                >
-                  {TASK_STATUS_FLOW.map((st) => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 text-muted-foreground hover:text-destructive"
-                  aria-label="Delete task"
-                  onClick={() => deleteMutation.mutate(task.id)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Card Detail Dialog */}
+      <Dialog open={Boolean(detailTaskId)} onOpenChange={(open) => !open && setDetailTaskId(null)}>
+        <DialogContent className="max-w-xl">
+          {detailQuery.isPending || !detailQuery.data?.task ? (
+            <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
+              <LoaderCircle className="mr-2 size-4 animate-spin" />
+              Loading card details…
+            </div>
+          ) : (() => {
+            const task = detailQuery.data.task;
+            const comments = detailQuery.data.comments ?? [];
+            const currentStatus = task.status || "todo";
+            return (
+              <>
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs text-muted-foreground">{task.id}</span>
+                    <Badge variant="outline" className="h-5 font-mono text-[10px] uppercase">
+                      {statusDisplayLabel(currentStatus)}
+                    </Badge>
+                    {task.assignee && (
+                      <Badge variant="secondary" className="h-5 font-mono text-[10px]">
+                        {task.assignee}
+                      </Badge>
+                    )}
+                    {typeof task.priority === "number" && task.priority > 0 && (
+                      <Badge variant="outline" className="h-5 font-mono text-[10px]">
+                        P{task.priority}
+                      </Badge>
+                    )}
+                  </div>
+                  <DialogTitle className="mt-1 text-base">{task.title}</DialogTitle>
+                </DialogHeader>
+
+                <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
+                  {task.body && (
+                    <div className="whitespace-pre-wrap rounded-lg border border-border bg-muted/25 p-3 text-xs leading-relaxed text-foreground">
+                      {task.body}
+                    </div>
+                  )}
+
+                  {comments.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold text-foreground">
+                        Comments ({comments.length})
+                      </h4>
+                      <div className="space-y-2">
+                        {comments.map((c) => (
+                          <div key={String(c.id)} className="rounded-lg border border-border bg-card p-2.5 text-xs">
+                            <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                              <span className="font-mono font-medium text-foreground/80">{c.author || "hermes"}</span>
+                            </div>
+                            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{c.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter className="flex-wrap items-center justify-between gap-2 sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Card status"
+                      value={currentStatus}
+                      onChange={(e) => updateMutation.mutate({ taskId: task.id, status: e.target.value })}
+                      className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground"
+                    >
+                      {KANBAN_STATUSES.map((st) => (
+                        <option key={st.id} value={st.id}>{st.label}</option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-xs text-destructive hover:text-destructive"
+                      onClick={() => deleteMutation.mutate(task.id)}
+                    >
+                      <Trash2 className="size-3.5" />
+                      Delete
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {onDiscussInChat && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 gap-1.5 text-xs"
+                        onClick={() => {
+                          setDetailTaskId(null);
+                          onDiscussInChat(
+                            `Let's work on Kanban card ${task.id} ("${task.title}") on board "${activeBoard}".`,
+                          );
+                        }}
+                      >
+                        <MessageSquarePlus className="size-3.5" />
+                        Discuss in Chat
+                      </Button>
+                    )}
+                    <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => setDetailTaskId(null)}>
+                      Close
+                    </Button>
+                  </div>
+                </DialogFooter>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New task</DialogTitle>
+            <DialogTitle>New card · {activeBoardMeta?.name || activeBoard}</DialogTitle>
           </DialogHeader>
           <form
             className="space-y-3.5"
@@ -569,7 +943,7 @@ export function HermesTasksView({ projectId }: { projectId: string }) {
                 rows={4}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="Optional instructions or acceptance criteria…"
+                placeholder="Optional instructions, scope, or acceptance criteria…"
               />
             </div>
             {createMutation.error instanceof Error && (
@@ -623,6 +997,10 @@ export function HermesFilesView({
       ),
   });
 
+  const isSelectedImage = Boolean(selectedFile && /\.(png|jpe?g|gif|webp)$/i.test(selectedFile.name));
+  const isSelectedPdf = Boolean(selectedFile && /\.pdf$/i.test(selectedFile.name));
+  const isBinaryPreview = isSelectedImage || isSelectedPdf;
+
   const previewQuery = useQuery({
     queryKey: ["personal-hermes-file-read", projectId, selectedFile?.path],
     queryFn: ({ signal }) =>
@@ -631,11 +1009,16 @@ export function HermesFilesView({
         `/files/read?path=${encodeURIComponent(selectedFile!.path)}`,
         { signal },
       ),
-    enabled: Boolean(selectedFile && !selectedFile.is_directory && !selectedFile.is_dir),
+    enabled: Boolean(selectedFile && !selectedFile.is_directory && !selectedFile.is_dir && !isBinaryPreview),
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => uploadHermesFile(projectId, file),
+    mutationFn: async (files: readonly File[]) => {
+      const targetDir = currentPath.startsWith("/sandbox/workspace") ? currentPath : "/sandbox/workspace/uploads";
+      for (const file of files) {
+        await uploadHermesFile(projectId, file, targetDir);
+      }
+    },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["personal-hermes-files", projectId] });
     },
@@ -685,10 +1068,11 @@ export function HermesFilesView({
           <input
             ref={uploadInputRef}
             type="file"
+            multiple
             className="hidden"
             onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) uploadMutation.mutate(file);
+              const files = Array.from(e.target.files ?? []);
+              if (files.length > 0) uploadMutation.mutate(files);
               e.target.value = "";
             }}
           />
@@ -735,6 +1119,15 @@ export function HermesFilesView({
         )}
         <span className="truncate">{currentPath}</span>
       </div>
+
+      {uploadMutation.isError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          {uploadMutation.error instanceof Error ? uploadMutation.error.message : "Failed to upload file."}
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="overflow-y-auto rounded-xl border border-border bg-card">
@@ -821,7 +1214,21 @@ export function HermesFilesView({
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-auto p-3.5">
-                {previewQuery.isPending ? (
+                {isSelectedImage ? (
+                  <div className="flex h-full items-center justify-center">
+                    <img
+                      src={hermesFileInlineUrl(projectId, selectedFile.path)}
+                      alt={selectedFile.name}
+                      className="max-h-full max-w-full rounded-lg border border-border object-contain"
+                    />
+                  </div>
+                ) : isSelectedPdf ? (
+                  <iframe
+                    src={hermesFileInlineUrl(projectId, selectedFile.path)}
+                    title={selectedFile.name}
+                    className="h-full min-h-[26rem] w-full rounded-lg border border-border bg-background"
+                  />
+                ) : previewQuery.isPending ? (
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <LoaderCircle className="size-3.5 animate-spin" />
                     Reading file…

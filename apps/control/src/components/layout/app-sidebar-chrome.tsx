@@ -1,17 +1,9 @@
-import { Link } from "@tanstack/react-router";
-import { CircleHelp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccountMenu } from "@/components/account/account-menu";
 import { useAccessContext } from "@/components/auth/access-context-provider";
 import type { AuthUser } from "@/components/auth/auth-provider";
 import { BrandLogo } from "@/components/brand/brand-logo";
-import {
-  SidebarFooter,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar";
+import { SidebarFooter, useSidebar } from "@/components/ui/sidebar";
 
 export function AppSidebarBrandLink({
   compact,
@@ -40,51 +32,22 @@ export function AppSidebarBrandLink({
 export function AppSidebarUtilityFooter({
   collapsed,
   logout,
-  pathname,
   projectId,
   user,
 }: {
   collapsed: boolean;
   logout: () => void | Promise<void>;
-  pathname: string;
   projectId: string;
   user: AuthUser | null;
 }) {
-  const { t } = useTranslation("sidebar");
-  const { setOpenMobile } = useSidebar();
-  const helpActive = pathname.replace(/\/$/, "") === "/document";
-
   return (
-    <SidebarFooter className="gap-1.5 border-t border-sidebar-border px-2.5 py-2.5">
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton
-            asChild
-            isActive={helpActive}
-            tooltip={t("help.label")}
-          >
-            <Link
-              to="/document"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setOpenMobile(false)}
-              aria-current={helpActive ? "page" : undefined}
-              aria-label={t("help.label")}
-            >
-              <CircleHelp />
-              <span>{t("help.label")}</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <div className="border-t border-sidebar-border pt-2">
-        <AccountMenu
-          collapsed={collapsed}
-          onLogout={logout}
-          projectId={projectId}
-          user={user}
-        />
-      </div>
+    <SidebarFooter className="border-t border-sidebar-border px-2.5 py-2">
+      <AccountMenu
+        collapsed={collapsed}
+        onLogout={logout}
+        projectId={projectId}
+        user={user}
+      />
     </SidebarFooter>
   );
 }

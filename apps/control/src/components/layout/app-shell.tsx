@@ -366,7 +366,6 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
         <AppSidebarUtilityFooter
           collapsed={!isMobile && state === "collapsed"}
           logout={logout}
-          pathname={pathname}
           projectId={projectId}
           user={user}
         />

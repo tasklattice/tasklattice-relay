@@ -8,11 +8,9 @@ import {
   Download,
   FolderOpen,
   KanbanSquare,
-  MessageSquare,
   MoreHorizontal,
   PanelRight,
   Pencil,
-  Puzzle,
   Search,
   Sparkles,
   SquarePen,
@@ -37,7 +35,6 @@ import {
 } from "@/components/ui/popover";
 import {
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -96,16 +93,14 @@ export function HermesWorkspaceSidebar({
   if (!slot) return null;
 
   const navItems: Array<{
-    id: PersonalHermesPortalView;
+    id: Exclude<PersonalHermesPortalView, "chat" | "capabilities">;
     label: string;
-    icon: typeof MessageSquare;
+    icon: typeof Clock;
     badge?: number | undefined;
   }> = [
-    { id: "chat", label: "Chat", icon: MessageSquare },
     { id: "schedules", label: "Schedules", icon: Clock, badge: overview?.counts.activeSchedules },
-    { id: "tasks", label: "Tasks", icon: KanbanSquare, badge: overview?.counts.activeTasks },
+    { id: "tasks", label: "Kanban", icon: KanbanSquare, badge: overview?.counts.activeTasks },
     { id: "files", label: "Files", icon: FolderOpen },
-    { id: "capabilities", label: "Capabilities", icon: Puzzle },
   ];
 
   const budget = overview?.budget;
@@ -119,14 +114,13 @@ export function HermesWorkspaceSidebar({
 
   return createPortal(
     <div className="flex h-full min-h-0 flex-col">
-      <nav className="flex-1 overflow-y-auto py-2.5" aria-label={t("sidebar:navigation.title")}>
-        <SidebarGroup className="gap-1.5 py-0">
-          <SidebarMenu className="gap-1">
+      <nav className="flex-1 overflow-y-auto py-2" aria-label={t("sidebar:navigation.title")}>
+        <SidebarGroup className="py-0">
+          <SidebarMenu className="gap-0.5">
             <SidebarMenuItem>
               <SidebarMenuButton
                 type="button"
-                size="default"
-                className="border border-border/80 bg-card font-medium text-foreground shadow-2xs hover:bg-accent"
+                className="font-medium text-sidebar-foreground"
                 tooltip={t("hermes.newConversation")}
                 aria-label={t("hermes.newConversation")}
                 disabled={busy}
@@ -136,26 +130,54 @@ export function HermesWorkspaceSidebar({
                   onNewChat();
                 }}
               >
-                <SquarePen aria-hidden="true" className="text-primary" />
+                <SquarePen aria-hidden="true" className="size-4 text-primary" />
                 <span>{t("hermes.newConversation")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-          </SidebarMenu>
 
-          {onSearchChange && (
-            <div className="relative px-0.5 pt-0.5 group-data-[collapsible=icon]:hidden">
+            {onViewChange && navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeView === item.id;
+              return (
+                <SidebarMenuItem key={item.id}>
+                  <SidebarMenuButton
+                    type="button"
+                    isActive={active}
+                    tooltip={item.label}
+                    onClick={() => {
+                      setOpenMobile(false);
+                      onViewChange(active ? "chat" : item.id);
+                    }}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {typeof item.badge === "number" && item.badge > 0 ? (
+                      <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroup>
+
+        {onSearchChange && (
+          <div className="mt-2.5 border-t border-sidebar-border/60 px-2.5 pt-2.5 pb-1 group-data-[collapsible=icon]:hidden">
+            <div className="relative">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/75"
               />
               <input
                 ref={searchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(event) => onSearchChange(event.target.value)}
-                placeholder="Search chats…"
+                placeholder="Search chats"
                 aria-label="Search chats"
-                className="h-8 w-full rounded-md border border-transparent bg-muted/50 pr-7 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-border focus:bg-background focus:outline-none"
+                className="h-8 w-full rounded-lg border border-transparent bg-muted/45 pr-7 pl-8 text-xs text-foreground placeholder:text-muted-foreground/75 transition-colors hover:bg-muted/70 focus:border-border focus:bg-background focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -168,66 +190,31 @@ export function HermesWorkspaceSidebar({
                 </button>
               )}
             </div>
-          )}
-        </SidebarGroup>
-
-        {onViewChange && (
-          <SidebarGroup className="py-2">
-            <SidebarGroupLabel className="h-6 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-              Workspace
-            </SidebarGroupLabel>
-            <SidebarMenu className="gap-0.5">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeView === item.id;
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton
-                      type="button"
-                      isActive={active}
-                      tooltip={item.label}
-                      onClick={() => {
-                        setOpenMobile(false);
-                        onViewChange(item.id);
-                      }}
-                    >
-                      <Icon className="size-4" aria-hidden="true" />
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {typeof item.badge === "number" && item.badge > 0 ? (
-                        <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
-                          {item.badge}
-                        </span>
-                      ) : null}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
+          </div>
         )}
 
         {children}
       </nav>
 
-      {/* Bottom Budget & Usage Capsule (ChatGPT Plan/Usage feel) */}
+      {/* Bottom Budget & Usage Strip */}
       {onOpenBudget && (
-        <div className="shrink-0 border-t border-sidebar-border p-2 group-data-[collapsible=icon]:p-1.5">
+        <div className="shrink-0 px-2.5 pb-2 pt-1 group-data-[collapsible=icon]:px-1.5">
           <button
             type="button"
             onClick={() => {
               setOpenMobile(false);
               onOpenBudget();
             }}
-            className="w-full rounded-lg border border-border/70 bg-card/80 px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-accent/60 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-1.5"
+            className="w-full rounded-lg bg-muted/45 px-2.5 py-2 text-left transition-colors hover:bg-muted/75 focus-visible:outline-2 focus-visible:outline-sidebar-ring group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-1.5"
             title="Budget & Usage"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sidebar-foreground/85">
                 <CreditCard className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                <span className="group-data-[collapsible=icon]:hidden">Budget & Usage</span>
+                <span className="group-data-[collapsible=icon]:hidden">Usage</span>
               </span>
               {budget && (
-                <span className="font-mono text-[11px] font-medium tabular-nums text-foreground group-data-[collapsible=icon]:hidden">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                   {budget.hardBudgetUsd !== null
                     ? `${formatUsd(budget.projectSpendUsd)} / ${formatUsd(budget.hardBudgetUsd)}`
                     : formatUsd(budget.instanceSpendUsd)}
@@ -236,18 +223,18 @@ export function HermesWorkspaceSidebar({
             </div>
             <div className="mt-1.5 group-data-[collapsible=icon]:hidden">
               {budget?.hardBudgetUsd !== null && pct !== null ? (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-1 w-full overflow-hidden rounded-full bg-sidebar-border">
                   <div
                     className={cn("h-full rounded-full transition-[width]", budgetTone)}
                     style={{ width: `${Math.max(2, Math.min(100, pct))}%` }}
                   />
                 </div>
               ) : null}
-              <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+              <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
                 <span>
                   {budget
                     ? `${formatCompactNumber(budget.instanceTotalTokens)} tokens`
-                    : "Loading usage…"}
+                    : "Loading…"}
                 </span>
                 <span>
                   {budget?.budgetDuration

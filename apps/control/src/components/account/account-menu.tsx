@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeftRight, Bell, ChevronDown, CircleUserRound, LogOut } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowUpRight,
+  Bell,
+  ChevronDown,
+  CircleHelp,
+  CircleUserRound,
+  LogOut,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
@@ -132,6 +140,17 @@ export function AccountMenu({
                 {unreadCount > 99 ? "99+" : unreadCount}
               </span>
             ) : null}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link
+            to="/document"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <CircleHelp className="size-4" />
+            <span>{t("help.label")}</span>
+            <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground" aria-hidden="true" />
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

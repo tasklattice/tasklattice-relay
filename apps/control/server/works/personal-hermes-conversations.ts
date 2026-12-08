@@ -5,6 +5,8 @@ import { requireAuth } from "../auth/auth";
 import { ProblemError } from "../http/problem-error";
 import { errorResponse, jsonResponse } from "../http/responses";
 import { ProjectService } from "../projects/project-service";
+import { ProjectStore } from "../projects/project-store";
+import { LiteLLMClient } from "../providers/litellm-client";
 import { PersonalHermesService } from "./personal-hermes-service";
 import { personalHermesProfileName } from "./personal-hermes-identity";
 import { hermesChatUnavailable, personalHermesRuntime } from "./personal-hermes-runtime";
@@ -24,6 +26,7 @@ const turnSchema = z.object({
   message: z.string().trim().min(1).max(16_000),
   mentions: z.array(turnAttachmentSchema).max(8).optional(),
   attachments: z.array(fileAttachmentSchema).max(8).optional(),
+  modelRoutingId: z.string().trim().min(1).max(120).optional(),
 }).strict();
 const pageSize = 40;
 const noStore = { "cache-control": "no-store" };
@@ -98,15 +101,28 @@ export async function handlePersonalHermesConversations(request: Request, operat
         })),
       }).parse(payload);
       return jsonResponse({
-        messages: data.flatMap(({ id: messageId, role, content }) =>
-          (role === "user" || role === "assistant") && typeof content === "string" && content.trim()
-            ? [{ id: String(messageId), role, content }]
-            : []),
+        messages: data.flatMap(({ id: messageId, role, content }) => {
+          if (role !== "user" && role !== "assistant") return [];
+          const text = extractMessageText(content);
+          return text ? [{ id: String(messageId), role, content: text }] : [];
+        }),
       }, { headers: noStore });
     }
     const input = turnSchema.parse(await request.json().catch(() => null));
     const effectiveMessage = formatTurnMessage(input.message, input.mentions, input.attachments);
-    const response = await runtime(`${sessionPath}/chat/stream`, { body: { message: effectiveMessage } });
+    const imagePaths = (input.attachments ?? [])
+      .filter((file) => isVisionImageAttachment(file))
+      .map((file) => file.path);
+    const selectedModelAlias = input.modelRoutingId
+      ? await resolveAndAuthorizeTurnRouting(projectId, instance, input.modelRoutingId)
+      : undefined;
+    const response = await runtime(`${sessionPath}/chat/stream`, {
+      body: {
+        message: effectiveMessage,
+        ...(selectedModelAlias ? { model: selectedModelAlias } : {}),
+      },
+      imagePaths,
+    });
     await requireSuccessfulResponse(response);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
       await response.body?.cancel();
@@ -118,6 +134,73 @@ export async function handlePersonalHermesConversations(request: Request, operat
   } catch (error) {
     return error instanceof Response ? error : errorResponse(error);
   }
+}
+
+async function resolveAndAuthorizeTurnRouting(
+  projectId: string,
+  instance: { modelRoutingId?: string | null; liteLLMTokenId?: string | null },
+  modelRoutingId: string,
+): Promise<string> {
+  const store = new ProjectStore(projectId);
+  const allRoutings = await store.listModelRoutings();
+  const readyRoutings = allRoutings.filter((r) => r.status === "READY");
+  const selected = readyRoutings.find((r) => r.id === modelRoutingId);
+  if (!selected) {
+    throw new ProblemError(400, "model_routing_unavailable", "Selected Model Routing is not available in this Project.");
+  }
+  // If user stays on the instance's default routing, its LiteLLM key is already authorized.
+  if (selected.id === instance.modelRoutingId || !instance.liteLLMTokenId) {
+    return selected.publicModelAlias;
+  }
+
+  // Authorize all READY project routings on this personal Hermes virtual key so
+  // switching back and forth in the same conversation never revokes another route.
+  const models = new Set<string>();
+  const aliases: Record<string, string> = {};
+  const fallbacks: Array<Record<string, string[]>> = [];
+  let maxRetries: number | undefined;
+
+  for (const routing of readyRoutings) {
+    if (routing.routingPolicy.mode !== "SINGLE") {
+      models.add(routing.publicModelAlias);
+      continue;
+    }
+    const primary = await store.getModelDeployment(routing.routingPolicy.modelDeploymentId).catch(() => null);
+    if (!primary) continue;
+    models.add(primary.litellmModelName);
+    aliases[routing.publicModelAlias] = primary.litellmModelName;
+    if (typeof routing.routingPolicy.retries === "number") {
+      maxRetries = Math.max(maxRetries ?? 0, routing.routingPolicy.retries);
+    }
+    if (routing.routingPolicy.fallbackModelDeploymentIds.length > 0) {
+      const fbModels: string[] = [];
+      for (const fbId of routing.routingPolicy.fallbackModelDeploymentIds) {
+        const fb = await store.getModelDeployment(fbId).catch(() => null);
+        if (fb) fbModels.push(fb.litellmModelName);
+      }
+      if (fbModels.length > 0) {
+        fallbacks.push({ [primary.litellmModelName]: fbModels });
+      }
+    }
+  }
+
+  if (models.size > 0) {
+    const litellm = new LiteLLMClient();
+    await litellm.updateInstanceModelRoutings(instance.liteLLMTokenId, {
+      models: [...models],
+      aliases,
+      ...(maxRetries !== undefined || fallbacks.length > 0
+        ? {
+            routerSettings: {
+              ...(maxRetries !== undefined ? { num_retries: maxRetries } : {}),
+              ...(fallbacks.length > 0 ? { fallbacks } : {}),
+            },
+          }
+        : {}),
+    });
+  }
+
+  return selected.publicModelAlias;
 }
 
 function conversationNotFound() {
@@ -159,6 +242,33 @@ export function hermesTurnStream(body: ReadableStream<Uint8Array>) {
   }));
 }
 
+function isVisionImageAttachment(file: { name: string; path: string; mimeType?: string | undefined }): boolean {
+  const mime = (file.mimeType ?? "").toLowerCase().trim();
+  if (mime === "image/png" || mime === "image/jpeg" || mime === "image/jpg" || mime === "image/gif" || mime === "image/webp") {
+    return true;
+  }
+  return /\.(png|jpe?g|gif|webp)$/i.test(file.path) || /\.(png|jpe?g|gif|webp)$/i.test(file.name);
+}
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    const parts: string[] = [];
+    for (const item of content) {
+      if (typeof item === "string" && item.trim()) {
+        parts.push(item.trim());
+      } else if (item && typeof item === "object") {
+        const record = item as Record<string, unknown>;
+        if (typeof record.text === "string" && record.text.trim()) {
+          parts.push(record.text.trim());
+        }
+      }
+    }
+    return parts.join("\n").trim();
+  }
+  return "";
+}
+
 function formatTurnMessage(
   message: string,
   mentions?: Array<{ kind: "skill" | "tool"; id: string; label: string }>,
@@ -177,7 +287,7 @@ function formatTurnMessage(
   }
   if (attachments?.length) {
     directives.push(
-      `Attached file(s): ${attachments.map((file) => `${file.name} (${file.path})`).join(", ")}. Inspect them if needed.`,
+      `Attached file(s): ${attachments.map((file) => `${file.name} (${file.path})`).join(", ")}. Inspect them with read_file or tools as needed; if you create output files for the user, save them under /sandbox/workspace/ and include their /sandbox/workspace/... path in your reply.`,
     );
   }
   if (!directives.length) return message;
