@@ -111,13 +111,7 @@ export function projectRouteAdmissionPolicy(
     if (tail.length === 1 && ["GET", "POST"].includes(method)) {
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
     }
-    if (tail.length === 2 && tail[1] === "directory" && method === "GET") {
-      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
-    }
-    if (tail.length === 2 && tail[1] === "memory" && method === "GET") {
-      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
-    }
-    if (tail.length === 2 && tail[1] === "tools" && method === "GET") {
+    if (tail.length === 2 && ["directory", "memory", "tools", "overview"].includes(tail[1]!) && method === "GET") {
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
     }
     if (tail.length === 2 && tail[1] === "settings" && ["GET", "PUT"].includes(method)) {
@@ -125,7 +119,30 @@ export function projectRouteAdmissionPolicy(
     }
     if (tail[1] === "conversations" && (
       (tail.length === 2 && ["GET", "POST"].includes(method))
-      || (tail.length === 4 && ((tail[3] === "messages" && method === "GET") || (tail[3] === "turn" && method === "POST")))
+      || (tail.length === 3 && ["PATCH", "DELETE"].includes(method))
+      || (tail.length === 4 && (
+        (["messages", "timeline"].includes(tail[3]!) && method === "GET")
+        || (tail[3] === "turn" && method === "POST")
+      ))
+    )) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail[1] === "schedules" && (
+      (tail.length === 2 && ["GET", "POST"].includes(method))
+      || (tail.length === 3 && method === "DELETE")
+      || (tail.length === 4 && ((tail[3] === "action" && method === "POST") || (tail[3] === "runs" && method === "GET")))
+    )) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail[1] === "tasks" && (
+      (tail.length === 2 && ["GET", "POST"].includes(method))
+      || (tail.length === 3 && ["PATCH", "DELETE"].includes(method))
+    )) {
+      return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
+    }
+    if (tail[1] === "files" && (
+      (tail.length === 2 && method === "GET")
+      || (tail.length === 3 && ((["read", "download"].includes(tail[2]!) && method === "GET") || (tail[2] === "upload" && method === "POST")))
     )) {
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
     }
@@ -748,6 +765,9 @@ export function projectRouteAdmissionPolicy(
   if (tail[0] === "audit-logs") {
     if (tail.length === 2 && tail[1] === "export" && method === "GET") {
       return policy("PROJECT", [requirement("CAP_AUDIT_EXPORT", "AuditLog")]);
+    }
+    if (tail.length === 2 && tail[1] === "sandbox" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_AUDIT_DETAIL_VIEW", "AuditLog")]);
     }
     if (tail.length === 1 && method === "GET") {
       return policy(

@@ -209,6 +209,80 @@ export class InstanceService {
       : this.runner.getSandboxAudit(agent.sandboxName);
   }
 
+  async getProjectSandboxAudit(instanceId?: string): Promise<{
+    data: Array<SandboxAuditEvent & {
+      instanceId: string;
+      instanceName: string;
+      sandboxName: string;
+      agentPlatform: Agent["agentPlatform"];
+    }>;
+    sandboxes: Array<{
+      id: string;
+      name: string;
+      sandboxName: string;
+      status: Agent["status"];
+      agentPlatform: Agent["agentPlatform"];
+      eventCount: number;
+      error?: string;
+    }>;
+  }> {
+    const allAgents = await this.store.list();
+    const candidates = instanceId
+      ? allAgents.filter((agent) => agent.id === instanceId)
+      : allAgents;
+    const target = await this.runnerRuntimeTarget().catch(() => undefined);
+
+    const results = await Promise.all(
+      candidates.map(async (agent) => {
+        if (agent.status === "DESTROYING") {
+          return { agent, events: [] as SandboxAuditEvent[], error: undefined as string | undefined };
+        }
+        try {
+          const events = target
+            ? await this.runner.getSandboxAudit(agent.sandboxName, target)
+            : await this.runner.getSandboxAudit(agent.sandboxName);
+          return { agent, events, error: undefined as string | undefined };
+        } catch (error) {
+          return {
+            agent,
+            events: [] as SandboxAuditEvent[],
+            error: error instanceof Error ? error.message : "Unable to read sandbox audit events.",
+          };
+        }
+      }),
+    );
+
+    const data = results
+      .flatMap(({ agent, events }) =>
+        events.map((event) => ({
+          ...event,
+          id: `${agent.id}:${event.id}`,
+          instanceId: agent.id,
+          instanceName: agent.name,
+          sandboxName: agent.sandboxName,
+          agentPlatform: agent.agentPlatform,
+        })),
+      )
+      .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp));
+
+    const sandboxes = allAgents
+      .filter((agent) => agent.status !== "DESTROYING")
+      .map((agent) => {
+        const match = results.find((item) => item.agent.id === agent.id);
+        return {
+          id: agent.id,
+          name: agent.name,
+          sandboxName: agent.sandboxName,
+          status: agent.status,
+          agentPlatform: agent.agentPlatform,
+          eventCount: match?.events.length ?? 0,
+          ...(match?.error ? { error: match.error } : {}),
+        };
+      });
+
+    return { data, sandboxes };
+  }
+
   async runnerRuntimeTarget(): Promise<RunnerRuntimeTarget | undefined> {
     const runtime = await loadPlatformRuntimeConfiguration(
       this.store.database(),

@@ -82,6 +82,8 @@ export function AiPromptComposer({
   slashCommands = [],
   textareaRef,
   toolbarLeft,
+  toolbarRight,
+  topSlot,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -99,6 +101,8 @@ export function AiPromptComposer({
   slashCommands?: readonly AiSlashCommand[];
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   toolbarLeft?: ReactNode;
+  toolbarRight?: ReactNode;
+  topSlot?: ReactNode;
 }) {
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = textareaRef ?? internalRef;
@@ -289,7 +293,7 @@ export function AiPromptComposer({
       )}
 
       <div className="hermes-composer-card">
-        {selectedMentions.length > 0 && (
+        {(selectedMentions.length > 0 || topSlot) && (
           <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
             {selectedMentions.map((item) => {
               const Icon = mentionIcon(item);
@@ -311,6 +315,7 @@ export function AiPromptComposer({
                 </span>
               );
             })}
+            {topSlot}
           </div>
         )}
 
@@ -403,31 +408,34 @@ export function AiPromptComposer({
             </span>
           </div>
 
-          {streaming ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 rounded-lg px-2.5 text-xs"
-              aria-label={stopLabel}
-              title={stopLabel}
-              onClick={onStop}
-            >
-              <Square className="size-3 fill-current" />
-              <span>{stopLabel}</span>
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              size="icon"
-              className="size-8 rounded-lg"
-              disabled={disabled || !value.trim()}
-              aria-label={sendLabel}
-              title={sendLabel}
-            >
-              <ArrowUp className="size-4" />
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {toolbarRight}
+            {streaming ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 rounded-full px-3 text-xs"
+                aria-label={stopLabel}
+                title={stopLabel}
+                onClick={onStop}
+              >
+                <Square className="size-3 fill-current" />
+                <span>{stopLabel}</span>
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                className="size-8 rounded-full"
+                disabled={disabled || !value.trim()}
+                aria-label={sendLabel}
+                title={sendLabel}
+              >
+                <ArrowUp className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

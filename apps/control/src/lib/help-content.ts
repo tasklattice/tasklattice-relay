@@ -120,6 +120,155 @@ const topicBodies: Record<
   },
 };
 
+export interface HelpSection {
+  id: string;
+  title: string;
+  depth: 2 | 3;
+}
+
+export interface ParsedHelpTopic extends HelpTopic {
+  title: string;
+  summary: string;
+  contentBody: string;
+  sections: HelpSection[];
+}
+
+export interface HelpSearchResult {
+  topicId: HelpTopicId;
+  category: HelpTopic["category"];
+  topicTitle: string;
+  sectionId?: string;
+  title: string;
+  snippet: string;
+}
+
+export function slugifyHelpHeading(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[`*_~[\]()]/g, "")
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return cleaned || "section";
+}
+
+export function parseHelpTopic(topic: HelpTopic): ParsedHelpTopic {
+  const lines = topic.body.replace(/\r\n/g, "\n").split("\n");
+  let title: string = topic.id;
+  let summary = "";
+  let contentStart = 0;
+
+  let i = 0;
+  while (i < lines.length && !lines[i]!.trim()) i += 1;
+  if (i < lines.length && lines[i]!.startsWith("# ")) {
+    title = lines[i]!.slice(2).trim();
+    i += 1;
+    while (i < lines.length && !lines[i]!.trim()) i += 1;
+    const summaryLines: string[] = [];
+    while (
+      i < lines.length
+      && lines[i]!.trim()
+      && !lines[i]!.startsWith("#")
+      && !lines[i]!.startsWith(">")
+      && !lines[i]!.startsWith("-")
+      && !lines[i]!.startsWith("*")
+      && !/^\d+\.\s/.test(lines[i]!)
+      && !lines[i]!.startsWith("```")
+    ) {
+      summaryLines.push(lines[i]!.trim());
+      i += 1;
+    }
+    summary = summaryLines.join(" ");
+    contentStart = i;
+  }
+
+  const contentLines = lines.slice(contentStart);
+  const sections: HelpSection[] = [];
+  const usedIds = new Map<string, number>();
+  let inCodeFence = false;
+
+  for (const line of contentLines) {
+    if (line.trim().startsWith("```")) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+    const match = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
+    if (!match) continue;
+    const depth = match[1]!.length as 2 | 3;
+    const headingTitle = match[2]!.replace(/\s+#+$/, "").trim();
+    const baseId = slugifyHelpHeading(headingTitle);
+    const seen = usedIds.get(baseId) ?? 0;
+    usedIds.set(baseId, seen + 1);
+    const id = seen === 0 ? baseId : `${baseId}-${seen + 1}`;
+    sections.push({ id, title: headingTitle, depth });
+  }
+
+  return {
+    ...topic,
+    title,
+    summary,
+    contentBody: contentLines.join("\n").trim(),
+    sections,
+  };
+}
+
+export function searchHelpTopics(
+  topics: readonly ParsedHelpTopic[],
+  rawQuery: string,
+): HelpSearchResult[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return [];
+  const results: HelpSearchResult[] = [];
+  for (const topic of topics) {
+    if (
+      topic.title.toLowerCase().includes(query)
+      || topic.summary.toLowerCase().includes(query)
+    ) {
+      results.push({
+        topicId: topic.id,
+        category: topic.category,
+        topicTitle: topic.title,
+        title: topic.title,
+        snippet: topic.summary.slice(0, 140),
+      });
+    }
+    for (const section of topic.sections) {
+      if (section.title.toLowerCase().includes(query)) {
+        results.push({
+          topicId: topic.id,
+          category: topic.category,
+          topicTitle: topic.title,
+          sectionId: section.id,
+          title: section.title,
+          snippet: topic.title,
+        });
+      }
+    }
+    if (
+      !results.some((r) => r.topicId === topic.id)
+      && topic.contentBody.toLowerCase().includes(query)
+    ) {
+      const idx = topic.contentBody.toLowerCase().indexOf(query);
+      const start = Math.max(0, idx - 40);
+      const snippet = topic.contentBody
+        .slice(start, start + 140)
+        .replace(/[#*`>\n]+/g, " ")
+        .trim();
+      results.push({
+        topicId: topic.id,
+        category: topic.category,
+        topicTitle: topic.title,
+        title: topic.title,
+        snippet,
+      });
+    }
+  }
+  return results.slice(0, 20);
+}
+
 export function getHelpTopics(
   language: SupportedLanguage,
 ): Record<HelpTopicId, HelpTopic> {

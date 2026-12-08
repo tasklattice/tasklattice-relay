@@ -346,6 +346,26 @@ export const api = {
     request<PlatformAuditLogListResponse>(
       `/api/v1/audit-logs${auditLogSearch(params)}`,
     ),
+  listSandboxAuditLogs: (instanceId?: string) =>
+    request<{
+      data: Array<SandboxAuditEvent & {
+        instanceId: string;
+        instanceName: string;
+        sandboxName: string;
+        agentPlatform: Agent["agentPlatform"];
+      }>;
+      sandboxes: Array<{
+        id: string;
+        name: string;
+        sandboxName: string;
+        status: Agent["status"];
+        agentPlatform: Agent["agentPlatform"];
+        eventCount: number;
+        error?: string;
+      }>;
+    }>(
+      `/api/v1/audit-logs/sandbox${instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : ""}`,
+    ),
   exportAuditLogs: (
     params: Omit<PlatformAuditLogQuery, "cursor" | "limit"> = {},
   ) =>

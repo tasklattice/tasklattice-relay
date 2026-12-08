@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { FitAddon, init, Terminal } from "ghostty-web";
-import { RefreshCw, Radio, ShieldCheck } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  PodLogViewer,
+  type PodLogConnectionState,
+} from "@/components/shared/pod-log-viewer";
 import { api } from "@/lib/api";
 import {
   acquireTerminalSession,
@@ -12,76 +12,82 @@ import {
   type TerminalSessionEvent,
 } from "@/lib/terminal-session";
 
-let ghosttyInitialization: Promise<void> | undefined;
+const MAX_LOG_LINES = 10_000;
 
-function initializeGhostty(): Promise<void> {
-  ghosttyInitialization ??= init().catch((error: unknown) => {
-    ghosttyInitialization = undefined;
-    throw error;
-  });
-  return ghosttyInitialization;
+function appendLogChunk(
+  current: readonly string[],
+  pendingRef: { current: string },
+  chunk: string,
+): string[] {
+  const normalized = (pendingRef.current + chunk)
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
+  const parts = normalized.split("\n");
+  pendingRef.current = parts.pop() ?? "";
+  if (!parts.length) return current as string[];
+  const next = [...current, ...parts];
+  return next.length > MAX_LOG_LINES
+    ? next.slice(next.length - MAX_LOG_LINES)
+    : next;
 }
 
-type ConnectionState = "connecting" | "connected" | "closed" | "error";
-
 export function AgentLiveLogs({
+  containers,
+  defaultContainer = "agent",
+  extraActions,
+  initContainers,
   instanceId,
   podName,
 }: {
+  containers?: readonly string[];
+  defaultContainer?: string;
+  extraActions?: ReactNode;
+  initContainers?: readonly string[];
   instanceId: string;
   podName: string;
 }) {
-  const host = useRef<HTMLDivElement>(null);
+  const mainContainers = containers?.length ? containers : [defaultContainer];
+  const initContainerList = initContainers ?? [];
+  const totalContainers = mainContainers.length + initContainerList.length;
+  const [container, setContainer] = useState(defaultContainer);
+  const [previous, setPrevious] = useState(false);
+  const [tailLines, setTailLines] = useState(500);
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<ConnectionState>("connecting");
+  const [state, setState] = useState<PodLogConnectionState>("connecting");
   const [message, setMessage] = useState("Opening Kubernetes Pod log stream…");
+  const [lines, setLines] = useState<string[]>([]);
+  const pendingChunkRef = useRef("");
 
   useEffect(() => {
-    const element = host.current;
-    if (!element) return;
-    const sessionKey = `agent-logs/${instanceId}`;
+    const valid = mainContainers.includes(container) || initContainerList.includes(container);
+    if (!valid) {
+      setContainer(mainContainers[0] ?? initContainerList[0] ?? defaultContainer);
+    }
+  }, [containers, initContainers, container, defaultContainer]);
+
+  useEffect(() => {
+    const sessionKey = `agent-logs/${instanceId}/${container}/${previous ? "prev" : "cur"}/${tailLines}`;
     if (attempt > 0) resetTerminalSession(sessionKey);
+    pendingChunkRef.current = "";
+    setLines([]);
     setState("connecting");
     setMessage("Opening Kubernetes Pod log stream…");
     let disposed = false;
-    let terminal: Terminal | undefined;
     let session: TerminalSession | undefined;
     let listener: ((event: TerminalSessionEvent) => void) | undefined;
 
+    const pushChunk = (data: string) => {
+      setLines((prev) => appendLogChunk(prev, pendingChunkRef, data));
+    };
+
     const start = async () => {
       try {
-        await initializeGhostty();
-        if (disposed) return;
-        const opened = new Terminal({
-          convertEol: true,
-          cursorBlink: false,
-          fontSize: 12,
-          fontFamily:
-            '"SFMono-Regular", "Cascadia Code", "Roboto Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace',
-          scrollback: 10_000,
-          theme: {
-            background: "#0b0f0e",
-            foreground: "#d8e0db",
-            cursor: "#0b0f0e",
-            selectionBackground: "#36531499",
-          },
-        });
-        terminal = opened;
-        const fit = new FitAddon();
-        opened.loadAddon(fit);
-        opened.open(element);
-        element.setAttribute(
-          "aria-label",
-          `Read-only live stdout and stderr logs for Pod ${podName}`,
-        );
-        fit.fit();
-        fit.observeResize();
-
         session = await acquireTerminalSession(sessionKey, async () => {
           const created = await api.createInstanceLogSession(instanceId, {
-            tailLines: 300,
+            ...(totalContainers > 1 ? { container } : {}),
+            tailLines,
             timestamps: true,
-            previous: false,
+            previous,
           });
           const protocol = location.protocol === "https:" ? "wss:" : "ws:";
           return `${protocol}//${location.host}${created.websocketUrl}`;
@@ -94,12 +100,21 @@ export function AgentLiveLogs({
           if (disposed) return;
           if (event.type === "open") {
             setState("connected");
-            setMessage("Following stdout and stderr");
+            setMessage(
+              previous
+                ? `Previous container (${container})`
+                : `Streaming ${container}`,
+            );
           } else if (event.type === "message") {
-            opened.write(event.data);
+            pushChunk(event.data);
           } else if (event.type === "close") {
+            if (pendingChunkRef.current) {
+              const tail = pendingChunkRef.current;
+              pendingChunkRef.current = "";
+              setLines((prev) => [...prev, tail]);
+            }
             setState("closed");
-            setMessage(event.event.reason || "Log stream ended");
+            setMessage(event.event.reason || "Stream ended");
           } else if (event.type === "error") {
             setState("error");
             setMessage("Unable to connect to the live log stream");
@@ -107,12 +122,16 @@ export function AgentLiveLogs({
         };
         session.listeners.add(listener);
         if (session.buffer.length) {
-          opened.write(session.buffer.join(""));
+          pushChunk(session.buffer.join(""));
           session.buffer.length = 0;
         }
         if (session.connected) {
           setState("connected");
-          setMessage("Following stdout and stderr");
+          setMessage(
+            previous
+              ? `Previous container (${container})`
+              : `Streaming ${container}`,
+          );
         }
       } catch (error) {
         if (disposed) return;
@@ -127,50 +146,34 @@ export function AgentLiveLogs({
       disposed = true;
       if (session && listener) session.listeners.delete(listener);
       releaseTerminalSession(sessionKey);
-      terminal?.dispose();
     };
-  }, [attempt, instanceId, podName]);
+  }, [attempt, container, totalContainers, instanceId, podName, previous, tailLines]);
 
-  const active = state === "connecting" || state === "connected";
   return (
-    <div className="overflow-hidden rounded-lg border bg-[#0b0f0e]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111715] px-4 py-3 text-white">
-        <div className="flex min-w-0 items-center gap-2">
-          <Badge
-            variant="outline"
-            className="border-white/15 bg-white/5 text-white"
-          >
-            <Radio className={active ? "text-emerald-400" : "text-amber-400"} />
-            {state === "connected" ? "Live" : state}
-          </Badge>
-          <span className="truncate font-mono text-xs text-white/65">
-            {podName} / agent
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-1.5 text-[11px] text-white/55 sm:flex">
-            <ShieldCheck className="size-3.5" /> Read-only · secrets redacted
-          </span>
-          {state === "closed" || state === "error" ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white"
-              onClick={() => setAttempt((value) => value + 1)}
-            >
-              <RefreshCw /> Reconnect
-            </Button>
-          ) : null}
-        </div>
-      </div>
-      <div ref={host} className="h-[34rem] overflow-hidden p-3" />
-      <p
-        role="status"
-        className="border-t border-white/10 px-4 py-2 text-[11px] text-white/55"
-      >
-        {message}
-      </p>
-    </div>
+    <PodLogViewer
+      container={container}
+      containers={mainContainers}
+      extraActions={extraActions}
+      initContainers={initContainerList}
+      lines={lines}
+      onContainerChange={(next) => {
+        setContainer(next);
+        setAttempt((value) => value + 1);
+      }}
+      onPreviousChange={(next) => {
+        setPrevious(next);
+        setAttempt((value) => value + 1);
+      }}
+      onTailLinesChange={(next) => {
+        setTailLines(next);
+        setAttempt((value) => value + 1);
+      }}
+      onReconnect={() => setAttempt((value) => value + 1)}
+      podName={podName}
+      previous={previous}
+      state={state}
+      statusMessage={message}
+      tailLines={tailLines}
+    />
   );
 }

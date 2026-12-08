@@ -2387,6 +2387,7 @@ export const updateInstanceAccessPoliciesSchema = z.object({
 }).strict();
 
 export const createInstanceLogSessionSchema = z.object({
+  container: z.string().trim().min(1).max(63).optional(),
   tailLines: z.number().int().min(1).max(2_000).default(200),
   timestamps: z.boolean().default(true),
   previous: z.boolean().default(false),

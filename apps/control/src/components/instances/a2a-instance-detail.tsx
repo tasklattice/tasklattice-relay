@@ -463,6 +463,7 @@ function A2aLogs({
       (detail.runtimeView.podName || detail.runtimeView.workloadName) ? (
         <AgentLiveLogs
           instanceId={detail.id}
+          defaultContainer={detail.kind === "PROJECT_AGENT" ? "expert-agent" : "agent"}
           podName={
             detail.runtimeView.podName ?? detail.runtimeView.workloadName!
           }

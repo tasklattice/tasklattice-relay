@@ -139,4 +139,56 @@ describe("KubernetesManagedAgentLogStream", () => {
     );
     handle.close();
   });
+
+  it("opens OpenShell Sandbox main and init container logs after verifying boundary label", async () => {
+    const controller = new AbortController();
+    const core = {
+      readNamespacedPod: vi.fn(async () => ({
+        metadata: {
+          name: "tp-pcpaznt4ypgom--ti-abc123",
+          labels: { "openshell.ai/boundary-role": "workload" },
+        },
+        spec: {
+          containers: [{ name: "agent" }],
+          initContainers: [{ name: "openshell-sandbox-bootstrap" }, { name: "workspace-init" }],
+        },
+      })),
+    };
+    const logs = { log: vi.fn(async () => controller) };
+    const client = new KubernetesManagedAgentLogStream(core as never, logs as never);
+
+    const handle = await client.openSandbox(
+      { namespace: "tp-pcpaznt4ypgom", sandboxName: "ti-abc123" },
+      { tailLines: 200, timestamps: true, previous: false },
+      { onData: vi.fn(), onError: vi.fn(), onEnd: vi.fn() },
+    );
+    expect(logs.log).toHaveBeenLastCalledWith(
+      "tp-pcpaznt4ypgom",
+      "tp-pcpaznt4ypgom--ti-abc123",
+      "agent",
+      expect.anything(),
+      { follow: true, previous: false, tailLines: 200, timestamps: true },
+    );
+    handle.close();
+
+    const initHandle = await client.openSandbox(
+      { namespace: "tp-pcpaznt4ypgom", sandboxName: "ti-abc123" },
+      { container: "workspace-init", tailLines: 200, timestamps: true, previous: false },
+      { onData: vi.fn(), onError: vi.fn(), onEnd: vi.fn() },
+    );
+    expect(logs.log).toHaveBeenLastCalledWith(
+      "tp-pcpaznt4ypgom",
+      "tp-pcpaznt4ypgom--ti-abc123",
+      "workspace-init",
+      expect.anything(),
+      { follow: false, previous: false, tailLines: 200, timestamps: true },
+    );
+    initHandle.close();
+
+    await expect(client.openSandbox(
+      { namespace: "tp-pcpaznt4ypgom", sandboxName: "ti-abc123" },
+      { container: "missing-container", tailLines: 50, timestamps: true, previous: false },
+      { onData: vi.fn(), onError: vi.fn(), onEnd: vi.fn() },
+    )).rejects.toThrow("missing-container");
+  });
 });

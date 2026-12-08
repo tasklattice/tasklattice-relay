@@ -72,7 +72,6 @@ type ProjectRoute =
   | "/$projectId"
   | "/$projectId/agent-garden"
   | "/$projectId/cost"
-  | "/$projectId/help"
   | "/$projectId/traces"
   | "/$projectId/instances"
   | "/$projectId/requests/new"
@@ -216,8 +215,7 @@ export function routeUsesFullBleedLayout(pathname: string): boolean {
   const normalizedPathname = pathname.replace(/\/$/, "");
   return normalizedPathname === "/platform/settings"
     || /^\/departments\/[^/]+$/.test(normalizedPathname)
-    || /^\/[^/]+\/setting$/.test(normalizedPathname)
-    || /^\/[^/]+\/help$/.test(normalizedPathname);
+    || /^\/[^/]+\/setting$/.test(normalizedPathname);
 }
 
 export function routeUsesWorkspaceLayout(pathname: string): boolean {
@@ -325,7 +323,7 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
           </div>
         </SidebarHeader>
         <SidebarContent>
-          {worksSidebarRef ? <div ref={worksSidebarRef} /> : (
+          {worksSidebarRef ? <div ref={worksSidebarRef} className="flex h-full min-h-0 flex-col" /> : (
             <nav
               aria-label={t("navigation.title")}
               className="flex flex-col gap-3.5 py-3 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"

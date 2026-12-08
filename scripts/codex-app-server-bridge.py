@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,6 +15,22 @@ import sys
 import threading
 import time
 import uuid
+
+_LOG_LOCK = threading.Lock()
+
+
+def _log(level: str, component: str, message: str) -> None:
+    ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    with _LOG_LOCK:
+        sys.stdout.write(f'{ts} {level} [{component}] {message}\n')
+        sys.stdout.flush()
+
+
+def _preview(text: str, limit: int = 120) -> str:
+    single = ' '.join(text.split())
+    if len(single) <= limit:
+        return single
+    return single[:limit] + '…'
 
 
 def codex_binary() -> str:
@@ -43,12 +60,14 @@ class CodexAppServerClient:
         self._closed = False
         self._proc: subprocess.Popen[str] | None = None
         self._reader: threading.Thread | None = None
+        self._stderr_reader: threading.Thread | None = None
         self._start_process()
 
     def _start_process(self) -> None:
         env = os.environ.copy()
         env['CODEX_HOME'] = self.codex_home
         binary = codex_binary()
+        _log('INFO', 'codex-bridge', f'starting codex app-server workspace={self.workspace}')
         self._proc = subprocess.Popen(
             [binary, 'app-server', '--listen', 'stdio://'],
             stdin=subprocess.PIPE,
@@ -61,7 +80,16 @@ class CodexAppServerClient:
         )
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
+        self._stderr_reader = threading.Thread(target=self._read_stderr_loop, daemon=True)
+        self._stderr_reader.start()
         self._initialize()
+
+    def _read_stderr_loop(self) -> None:
+        assert self._proc is not None and self._proc.stderr is not None
+        for raw_line in self._proc.stderr:
+            line = raw_line.rstrip('\r\n')
+            if line:
+                _log('INFO', 'codex-app-server', line)
 
     def _initialize(self) -> None:
         result = self.request(
@@ -72,6 +100,7 @@ class CodexAppServerClient:
         self.notify('initialized', {})
         self._user_agent = result.get('userAgent', 'codex-app-server')
         self._ready = True
+        _log('INFO', 'codex-bridge', f'codex app-server ready user_agent={self._user_agent}')
 
     def is_alive(self) -> bool:
         return (
@@ -199,6 +228,7 @@ class CodexAppServerClient:
                 'cwd': self.workspace,
                 'updatedAt': time.time(),
             }
+            _log('INFO', 'codex', f'thread resumed thread_id={resolved_id}')
             return resolved_id
 
         res = self.request(
@@ -220,6 +250,7 @@ class CodexAppServerClient:
             'createdAt': time.time(),
             'updatedAt': time.time(),
         }
+        _log('INFO', 'codex', f'thread started thread_id={created_id}')
         return created_id
 
     def list_threads(self) -> list[dict]:
@@ -247,6 +278,7 @@ class CodexAppServerClient:
             if on_event:
                 on_event('thread.ready', {'threadId': resolved_thread})
 
+            started_at = time.monotonic()
             try:
                 started = self.request(
                     'turn/start',
@@ -260,6 +292,11 @@ class CodexAppServerClient:
                 )
                 turn = started.get('turn') or {}
                 turn_id = turn.get('id') or started.get('turnId')
+                _log(
+                    'INFO',
+                    'codex',
+                    f'turn started thread_id={resolved_thread} turn_id={turn_id} prompt="{_preview(prompt)}"',
+                )
                 if on_event:
                     on_event('turn.started', {'threadId': resolved_thread, 'turnId': turn_id})
 
@@ -300,8 +337,27 @@ class CodexAppServerClient:
                                 )
                     elif method == 'item/completed':
                         item = params.get('item') or {}
-                        if item.get('type') == 'agentMessage' and isinstance(item.get('text'), str):
+                        item_type = item.get('type', 'unknown')
+                        if item_type == 'agentMessage' and isinstance(item.get('text'), str):
                             completed_messages.append(item['text'])
+                        elif item_type == 'commandExecution':
+                            cmd = item.get('command') or item.get('cmd') or ''
+                            exit_code = item.get('exitCode')
+                            _log(
+                                'INFO',
+                                'codex',
+                                f'tool commandExecution turn_id={turn_id} exit={exit_code} cmd="{_preview(str(cmd))}"',
+                            )
+                        elif item_type == 'mcpToolCall':
+                            tool_name = item.get('tool') or item.get('name') or 'unknown'
+                            server_name = item.get('server') or ''
+                            _log(
+                                'INFO',
+                                'codex',
+                                f'tool mcpToolCall turn_id={turn_id} server={server_name} tool={tool_name}',
+                            )
+                        elif item_type not in ('userMessage', 'reasoning'):
+                            _log('INFO', 'codex', f'item completed turn_id={turn_id} type={item_type}')
                     elif method == 'turn/completed':
                         turn_info = params.get('turn') or {}
                         turn_id = turn_info.get('id') or turn_id
@@ -313,11 +369,19 @@ class CodexAppServerClient:
                     elif method == 'error':
                         err = params.get('error') or params
                         error_message = err.get('message') if isinstance(err, dict) else str(err)
+                        _log('ERROR', 'codex', f'turn error turn_id={turn_id} message={error_message}')
             finally:
                 self._unsubscribe(resolved_thread, events)
 
+            duration_ms = int((time.monotonic() - started_at) * 1000)
             text = ''.join(deltas).strip() or '\n\n'.join(completed_messages).strip()
             self._threads[resolved_thread]['updatedAt'] = time.time()
+            _log(
+                'ERROR' if status != 'completed' else 'INFO',
+                'codex',
+                f'turn finished thread_id={resolved_thread} turn_id={turn_id} status={status} duration_ms={duration_ms} response_chars={len(text)}'
+                + (f' error="{_preview(error_message)}"' if error_message else ''),
+            )
             result = {
                 'threadId': resolved_thread,
                 'turnId': turn_id,
@@ -377,7 +441,14 @@ def make_handler(client: CodexAppServerClient, args: argparse.Namespace):
         protocol_version = 'HTTP/1.1'
 
         def log_message(self, format: str, *log_args) -> None:
-            pass
+            path = self.path.split('?', 1)[0]
+            if path == '/health':
+                return
+            try:
+                formatted = format % log_args if log_args else format
+            except Exception:
+                formatted = format
+            _log('INFO', 'http', f'{self.address_string()} {formatted}')
 
         def _send_json(self, status_code: int, payload: dict) -> None:
             body = json.dumps(payload).encode('utf-8')
@@ -481,9 +552,15 @@ def make_handler(client: CodexAppServerClient, args: argparse.Namespace):
                 return
 
             task_id = str(uuid.uuid4())
+            _log('INFO', 'a2a', f'request method={method} task_id={task_id} thread_id={thread_id or "new"}')
             try:
                 turn_result = client.run_turn(prompt, thread_id=thread_id)
                 failed = turn_result['status'] != 'completed'
+                _log(
+                    'ERROR' if failed else 'INFO',
+                    'a2a',
+                    f'response method={method} task_id={task_id} state={"FAILED" if failed else "COMPLETED"} thread_id={turn_result["threadId"]}',
+                )
                 task = client.save_task(
                     task_id,
                     {
@@ -515,6 +592,7 @@ def make_handler(client: CodexAppServerClient, args: argparse.Namespace):
                 )
                 self._send_json(200, {'jsonrpc': '2.0', 'id': rpc_id, 'result': {'task': task}})
             except Exception as error:
+                _log('ERROR', 'a2a', f'request failed method={method} task_id={task_id} error={error}')
                 self._send_json(
                     200,
                     {
@@ -595,9 +673,15 @@ def main() -> None:
     if args.parent_pid:
         threading.Thread(target=watch_parent, args=(args.parent_pid, server), daemon=True).start()
 
+    _log(
+        'INFO',
+        'codex-bridge',
+        f'listening port={args.listen_port} mode={args.mode} instance={args.instance_name} ({args.instance_id})',
+    )
     try:
         server.serve_forever()
     finally:
+        _log('INFO', 'codex-bridge', 'shutting down')
         server.server_close()
         client.close()
 

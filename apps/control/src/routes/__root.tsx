@@ -47,7 +47,7 @@ function RootApplication() {
   const { i18n: instance } = Route.useRouteContext();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const isPublic = pathname === "/" || pathname === "/login";
-  const isAccessSelection = pathname === "/access";
+  const isStandalone = pathname === "/access" || pathname === "/document" || pathname.startsWith("/document/");
   return (
     <PlatformI18nProvider instance={instance}>
       <AuthProvider>
@@ -57,7 +57,7 @@ function RootApplication() {
           <AuthGuard>
             <AccessContextProvider>
               <ProjectProvider>
-                {isAccessSelection ? (
+                {isStandalone ? (
                   <Outlet />
                 ) : (
                   <AccessContextGuard>

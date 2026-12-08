@@ -15,9 +15,15 @@ const turnAttachmentSchema = z.object({
   id: z.string().trim().min(1).max(120),
   label: z.string().trim().min(1).max(120),
 }).strict();
+const fileAttachmentSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  path: z.string().trim().min(1).max(500),
+  mimeType: z.string().trim().max(120).optional(),
+}).strict();
 const turnSchema = z.object({
   message: z.string().trim().min(1).max(16_000),
   mentions: z.array(turnAttachmentSchema).max(8).optional(),
+  attachments: z.array(fileAttachmentSchema).max(8).optional(),
 }).strict();
 const pageSize = 40;
 const noStore = { "cache-control": "no-store" };
@@ -48,12 +54,29 @@ export async function handlePersonalHermesConversations(request: Request, operat
           id: z.string(),
           title: z.string().nullish(),
           preview: z.string().nullish(),
+          started_at: z.union([z.number(), z.string()]).nullish(),
+          last_active: z.union([z.number(), z.string()]).nullish(),
+          updated_at: z.union([z.number(), z.string()]).nullish(),
         })),
         has_more: z.boolean(),
       }).parse(payload);
       return jsonResponse({
         conversations: data.filter(({ id }) => conversationIdSchema.safeParse(id).success)
-          .map(({ id, title, preview }) => ({ id, title: (title?.trim() || preview?.trim() || "").slice(0, 160) })),
+          .map(({ id, title, preview, started_at, last_active, updated_at }) => {
+            const rawTs = last_active ?? updated_at ?? started_at ?? null;
+            let iso: string | null = null;
+            if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+              iso = new Date(rawTs > 1e12 ? rawTs : rawTs * 1000).toISOString();
+            } else if (typeof rawTs === "string" && rawTs.trim()) {
+              const parsed = Date.parse(rawTs);
+              iso = Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+            }
+            return {
+              id,
+              title: (title?.trim() || preview?.trim() || "").slice(0, 160),
+              updatedAt: iso,
+            };
+          }),
         nextOffset: has_more ? offset + pageSize : null,
       }, { headers: noStore });
     }
@@ -82,7 +105,7 @@ export async function handlePersonalHermesConversations(request: Request, operat
       }, { headers: noStore });
     }
     const input = turnSchema.parse(await request.json().catch(() => null));
-    const effectiveMessage = formatTurnMessage(input.message, input.mentions);
+    const effectiveMessage = formatTurnMessage(input.message, input.mentions, input.attachments);
     const response = await runtime(`${sessionPath}/chat/stream`, { body: { message: effectiveMessage } });
     await requireSuccessfulResponse(response);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
@@ -139,17 +162,25 @@ export function hermesTurnStream(body: ReadableStream<Uint8Array>) {
 function formatTurnMessage(
   message: string,
   mentions?: Array<{ kind: "skill" | "tool"; id: string; label: string }>,
+  attachments?: Array<{ name: string; path: string; mimeType?: string | undefined }>,
 ): string {
-  if (!mentions?.length) return message;
-  const skillMentions = mentions.filter((m) => m.kind === "skill");
-  const toolMentions = mentions.filter((m) => m.kind === "tool");
   const directives: string[] = [];
-  if (skillMentions.length) {
-    directives.push(`Use skill(s): ${skillMentions.map((m) => `${m.label} (${m.id})`).join(", ")}.`);
+  if (mentions?.length) {
+    const skillMentions = mentions.filter((m) => m.kind === "skill");
+    const toolMentions = mentions.filter((m) => m.kind === "tool");
+    if (skillMentions.length) {
+      directives.push(`Use skill(s): ${skillMentions.map((m) => `${m.label} (${m.id})`).join(", ")}.`);
+    }
+    if (toolMentions.length) {
+      directives.push(`Prefer tool(s): ${toolMentions.map((m) => m.label).join(", ")}.`);
+    }
   }
-  if (toolMentions.length) {
-    directives.push(`Prefer tool(s): ${toolMentions.map((m) => m.label).join(", ")}.`);
+  if (attachments?.length) {
+    directives.push(
+      `Attached file(s): ${attachments.map((file) => `${file.name} (${file.path})`).join(", ")}. Inspect them if needed.`,
+    );
   }
+  if (!directives.length) return message;
   return `[${directives.join(" ")}]\n\n${message}`.slice(0, 16_000);
 }
 

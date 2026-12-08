@@ -25,7 +25,7 @@ describe("routeMatchesAccessContext", () => {
 
     expect(routeMatchesAccessContext("/platform/settings", platform)).toBe(true);
     expect(routeMatchesAccessContext("/account", platform)).toBe(true);
-    expect(routeMatchesAccessContext("/individual/help", platform)).toBe(true);
+    expect(routeMatchesAccessContext("/document", platform)).toBe(true);
     expect(routeMatchesAccessContext("/departments/dep1", platform)).toBe(false);
     expect(routeMatchesAccessContext("/individual/instances", platform)).toBe(false);
   });

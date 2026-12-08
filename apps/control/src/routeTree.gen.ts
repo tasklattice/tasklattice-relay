@@ -12,10 +12,10 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessRouteImport } from './routes/access'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as DocumentRouteImport } from './routes/document'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ProjectIdIndexRouteImport } from './routes/$projectId/index'
 import { Route as ProjectIdCostRouteImport } from './routes/$projectId/cost'
-import { Route as ProjectIdHelpRouteImport } from './routes/$projectId/help'
 import { Route as ProjectIdMcpServersRouteImport } from './routes/$projectId/mcp-servers'
 import { Route as ProjectIdNotificationsRouteImport } from './routes/$projectId/notifications'
 import { Route as ProjectIdPersonasRouteImport } from './routes/$projectId/personas'
@@ -61,6 +61,11 @@ const AccountRoute = AccountRouteImport.update({
   path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocumentRoute = DocumentRouteImport.update({
+  id: '/document',
+  path: '/document',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -74,11 +79,6 @@ const ProjectIdIndexRoute = ProjectIdIndexRouteImport.update({
 const ProjectIdCostRoute = ProjectIdCostRouteImport.update({
   id: '/$projectId/cost',
   path: '/$projectId/cost',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProjectIdHelpRoute = ProjectIdHelpRouteImport.update({
-  id: '/$projectId/help',
-  path: '/$projectId/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectIdMcpServersRoute = ProjectIdMcpServersRouteImport.update({
@@ -242,9 +242,9 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/account': typeof AccountRoute
+  '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
-  '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -280,9 +280,9 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/account': typeof AccountRoute
+  '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
-  '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -319,9 +319,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/account': typeof AccountRoute
+  '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
-  '/$projectId/help': typeof ProjectIdHelpRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -359,9 +359,9 @@ export interface FileRouteTypes {
     | '/'
     | '/access'
     | '/account'
+    | '/document'
     | '/login'
     | '/$projectId/cost'
-    | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -397,9 +397,9 @@ export interface FileRouteTypes {
     | '/'
     | '/access'
     | '/account'
+    | '/document'
     | '/login'
     | '/$projectId/cost'
-    | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -435,9 +435,9 @@ export interface FileRouteTypes {
     | '/'
     | '/access'
     | '/account'
+    | '/document'
     | '/login'
     | '/$projectId/cost'
-    | '/$projectId/help'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -474,9 +474,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessRoute: typeof AccessRoute
   AccountRoute: typeof AccountRoute
+  DocumentRoute: typeof DocumentRoute
   LoginRoute: typeof LoginRoute
   ProjectIdCostRoute: typeof ProjectIdCostRoute
-  ProjectIdHelpRoute: typeof ProjectIdHelpRoute
   ProjectIdMcpServersRoute: typeof ProjectIdMcpServersRoute
   ProjectIdNotificationsRoute: typeof ProjectIdNotificationsRoute
   ProjectIdPersonasRoute: typeof ProjectIdPersonasRoute
@@ -532,6 +532,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/document': {
+      id: '/document'
+      path: '/document'
+      fullPath: '/document'
+      preLoaderRoute: typeof DocumentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -551,13 +558,6 @@ declare module '@tanstack/react-router' {
       path: '/$projectId/cost'
       fullPath: '/$projectId/cost'
       preLoaderRoute: typeof ProjectIdCostRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/$projectId/help': {
-      id: '/$projectId/help'
-      path: '/$projectId/help'
-      fullPath: '/$projectId/help'
-      preLoaderRoute: typeof ProjectIdHelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$projectId/mcp-servers': {
@@ -770,9 +770,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessRoute: AccessRoute,
   AccountRoute: AccountRoute,
+  DocumentRoute: DocumentRoute,
   LoginRoute: LoginRoute,
   ProjectIdCostRoute: ProjectIdCostRoute,
-  ProjectIdHelpRoute: ProjectIdHelpRoute,
   ProjectIdMcpServersRoute: ProjectIdMcpServersRoute,
   ProjectIdNotificationsRoute: ProjectIdNotificationsRoute,
   ProjectIdPersonasRoute: ProjectIdPersonasRoute,
@@ -810,3 +810,12 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

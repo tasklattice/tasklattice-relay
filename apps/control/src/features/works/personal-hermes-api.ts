@@ -2,6 +2,13 @@ import type { InstanceStatus, ProvisioningStage } from "@tali/contracts";
 
 export type PersonalHermesMemory = "native" | "durable";
 
+export type PersonalHermesPortalView =
+  | "chat"
+  | "schedules"
+  | "tasks"
+  | "files"
+  | "capabilities";
+
 export type PersonalHermesStatus =
   | { state: "available" | "not_configured" | "routing_unavailable" }
   | {
@@ -118,6 +125,115 @@ export interface PersonalHermesMemorySnapshot {
   query: string | null;
 }
 
+export interface PersonalHermesOverview {
+  instance: {
+    id: string;
+    name: string;
+    sandboxName: string;
+    status: string;
+    memory: PersonalHermesMemory;
+    personaName: string | null;
+    personaRole: string | null;
+    modelRoutingName: string | null;
+    modelName: string | null;
+    contextLength: number | null;
+  };
+  budget: {
+    hardBudgetUsd: number | null;
+    budgetDuration: string | null;
+    budgetPeriodStartedAt: string | null;
+    budgetResetsAt: string | null;
+    projectSpendUsd: number;
+    projectTotalTokens: number;
+    instanceSpendUsd: number;
+    instanceTotalTokens: number;
+    instanceCalls: number;
+    tpmLimit: number | null;
+    percentUsed: number | null;
+  };
+  analytics: {
+    periodDays: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalCacheReadTokens: number;
+    totalApiCalls: number;
+    totalSessions: number;
+    totalMessages: number;
+    daily: Array<Record<string, unknown>>;
+    models: Array<Record<string, unknown>>;
+  };
+  counts: {
+    activeSchedules: number;
+    totalSchedules: number;
+    activeTasks: number;
+  };
+}
+
+export interface HermesCronJob {
+  id: string;
+  name?: string;
+  schedule?: string;
+  schedule_display?: string;
+  prompt?: string;
+  paused?: boolean;
+  state?: string;
+  next_run_at?: string | null;
+  last_run_at?: string | null;
+  last_status?: string | null;
+  timezone?: string | null;
+}
+
+export interface HermesCronRun {
+  id?: string;
+  started_at?: string | number | null;
+  finished_at?: string | number | null;
+  status?: string;
+  summary?: string;
+  output?: string;
+  error?: string | null;
+}
+
+export interface HermesKanbanTask {
+  id: string;
+  title: string;
+  body?: string | null;
+  status?: string;
+  priority?: number;
+  assignee?: string | null;
+  created_at?: string | number | null;
+  updated_at?: string | number | null;
+}
+
+export interface HermesKanbanBoardResponse {
+  board: {
+    columns: Array<{
+      name: string;
+      tasks: HermesKanbanTask[];
+    }>;
+  };
+  stats: {
+    by_status?: Record<string, number>;
+  };
+}
+
+export interface HermesFileEntry {
+  name: string;
+  path: string;
+  is_directory?: boolean;
+  is_dir?: boolean;
+  kind?: string;
+  size?: number | null;
+  mtime?: number | null;
+  mime_type?: string | null;
+}
+
+export interface HermesUploadedAttachment {
+  name: string;
+  size: number;
+  mimeType: string;
+  path: string;
+}
+
 export class PersonalHermesRequestError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -143,6 +259,7 @@ export async function requestPersonalHermes<T>(projectId: string, path = "", ini
 export interface HermesConversation {
   id: string;
   title: string;
+  updatedAt?: string | null;
 }
 
 export interface HermesMessage {
@@ -184,6 +301,39 @@ export type TurnEvent =
 export const hermesConversationsPath = "/conversations";
 export const hermesMessagesPath = (id: string) => `${hermesConversationsPath}/${encodeURIComponent(id)}/messages`;
 
+export async function renameHermesConversation(projectId: string, conversationId: string, title: string) {
+  return requestPersonalHermes<{ id: string; title: string }>(
+    projectId,
+    `${hermesConversationsPath}/${encodeURIComponent(conversationId)}`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title }),
+    },
+  );
+}
+
+export async function deleteHermesConversation(projectId: string, conversationId: string) {
+  return requestPersonalHermes<{ id: string; deleted: boolean }>(
+    projectId,
+    `${hermesConversationsPath}/${encodeURIComponent(conversationId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function uploadHermesFile(projectId: string, file: File): Promise<HermesUploadedAttachment> {
+  const form = new FormData();
+  form.append("file", file);
+  return requestPersonalHermes<HermesUploadedAttachment>(projectId, "/files/upload", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function hermesFileDownloadUrl(projectId: string, path: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/personal-hermes/files/download?path=${encodeURIComponent(path)}`;
+}
+
 export async function streamHermesTurn(
   projectId: string,
   conversationId: string,
@@ -191,11 +341,16 @@ export async function streamHermesTurn(
   signal: AbortSignal,
   onEvent: (event: TurnEvent) => void,
   mentions?: HermesMentionAttachment[],
+  attachments?: Array<{ name: string; path: string; mimeType?: string }>,
 ) {
   const response = await fetchPersonalHermes(projectId, `${hermesConversationsPath}/${encodeURIComponent(conversationId)}/turn`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, ...(mentions?.length ? { mentions } : {}) }),
+    body: JSON.stringify({
+      message,
+      ...(mentions?.length ? { mentions } : {}),
+      ...(attachments?.length ? { attachments } : {}),
+    }),
     signal,
   });
   if (!response.body) throw new Error("Missing Hermes response stream.");

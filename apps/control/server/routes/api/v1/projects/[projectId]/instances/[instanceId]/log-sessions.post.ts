@@ -18,13 +18,14 @@ export default defineHandler(async (event) => {
     const service = await getAgentInstanceDetailService(event.req);
     const detail = await service.get(instanceId);
     if (!detail) return problemResponse(404, "Instance not found.");
-    if (
-      (detail.kind !== "A2A" && detail.kind !== "PROJECT_AGENT")
-      || !detail.capabilities.liveLogs
-    ) {
+    if (!detail.capabilities.liveLogs) {
       return problemResponse(409, "Live Pod logs are not available for this Agent runtime.");
     }
-    if (
+    if (detail.kind === "SUPERVISOR") {
+      if (!detail.runtimeView.namespace || !detail.runtimeView.workloadName) {
+        return problemResponse(409, "Sandbox Pod details are not available yet.");
+      }
+    } else if (
       detail.status !== "READY"
       || (!detail.instance.podName && !detail.runtimeView.workloadName)
     ) {

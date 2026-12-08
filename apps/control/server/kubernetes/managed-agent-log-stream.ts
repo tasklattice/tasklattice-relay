@@ -68,6 +68,27 @@ function assertOwnedProjectAgentPod(
   }
 }
 
+function assertOwnedSandboxPod(
+  pod: V1Pod,
+  expectedPodName: string,
+  containerName: string,
+): { isInitContainer: boolean } {
+  if (
+    pod.metadata?.name !== expectedPodName
+    || pod.metadata?.labels?.["openshell.ai/boundary-role"] !== "workload"
+  ) {
+    throw new Error(
+      "Refusing to read Pod logs because the OpenShell Sandbox ownership metadata does not match.",
+    );
+  }
+  const hasMain = pod.spec?.containers.some((c) => c.name === containerName) ?? false;
+  const hasInit = pod.spec?.initContainers?.some((c) => c.name === containerName) ?? false;
+  if (!hasMain && !hasInit) {
+    throw new Error(`Container "${containerName}" was not found in Pod ${expectedPodName}.`);
+  }
+  return { isInitContainer: !hasMain && hasInit };
+}
+
 /**
  * Redacts complete log lines before forwarding them. The partial line buffer is
  * bounded so a malicious container cannot make the Control process retain an
@@ -179,12 +200,38 @@ export class KubernetesManagedAgentLogStream {
     );
   }
 
+  async openSandbox(
+    target: {
+      namespace: string;
+      sandboxName: string;
+    },
+    options: CreateInstanceLogSessionInput,
+    callbacks: ManagedAgentLogStreamCallbacks,
+  ): Promise<ManagedAgentLogHandle> {
+    const podName = `${target.namespace}--${target.sandboxName}`;
+    const containerName = options.container?.trim() || "agent";
+    const pod = await this.core.readNamespacedPod({
+      name: podName,
+      namespace: target.namespace,
+    });
+    const { isInitContainer } = assertOwnedSandboxPod(pod, podName, containerName);
+    return this.openPod(
+      target.namespace,
+      podName,
+      containerName,
+      options,
+      callbacks,
+      !isInitContainer,
+    );
+  }
+
   private async openPod(
     namespace: string,
     podName: string,
     containerName: string,
     options: CreateInstanceLogSessionInput,
     callbacks: ManagedAgentLogStreamCallbacks,
+    follow = true,
   ): Promise<ManagedAgentLogHandle> {
     const stream = new RedactingLogWritable(callbacks);
     let ended = false;
@@ -198,7 +245,7 @@ export class KubernetesManagedAgentLogStream {
     stream.once("error", (error) => callbacks.onError(error));
 
     const abort = await this.logs.log(namespace, podName, containerName, stream, {
-      follow: true,
+      follow,
       previous: options.previous,
       tailLines: options.tailLines,
       timestamps: options.timestamps,

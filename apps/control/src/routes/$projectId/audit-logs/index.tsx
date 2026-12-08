@@ -9,6 +9,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
 import type {
   PlatformAuditLogEvent,
   PlatformAuditLogFacets,
@@ -28,6 +29,10 @@ import {
 import { AuditLogDetailPanel } from "@/features/audit-logs/audit-log-detail-panel";
 import { AuditLogOutcomeMark } from "@/features/audit-logs/audit-log-outcome-mark";
 import { AuditLogTable } from "@/features/audit-logs/audit-log-table";
+import {
+  SandboxAuditView,
+  serializeSandboxAuditCsv,
+} from "@/features/audit-logs/sandbox-audit-view";
 import {
   auditActionLabel,
   auditFiltersToQuery,
@@ -62,6 +67,10 @@ import { downloadBlob } from "@/lib/csv";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
 export const Route = createFileRoute("/$projectId/audit-logs/")({
+  validateSearch: z.object({
+    view: z.enum(["control-plane", "sandbox"]).optional(),
+    instanceId: z.string().optional(),
+  }),
   component: AuditLogsPage,
 });
 
@@ -292,6 +301,9 @@ function AuditLogsPage() {
   const { currentProject } = useProject();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const activeView = search.view === "sandbox" ? "sandbox" : "control-plane";
   const [filters, setFilters] = useState(defaultAuditLogFilters);
   const [debouncedQuery, setDebouncedQuery] = useState(filters.query);
   const [direction, setDirection] = useState<PlatformAuditSortDirection>("desc");
@@ -300,7 +312,19 @@ function AuditLogsPage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [selectedEvent, setSelectedEvent] = useState<PlatformAuditLogEvent>();
   const [exporting, setExporting] = useState(false);
+  const [sandboxLive, setSandboxLive] = useState(true);
   const cursor = cursorHistory[pageIndex] || undefined;
+
+  const selectedSandboxId = search.instanceId || "all";
+  const sandboxAudit = useQuery({
+    queryKey: scope.key("sandbox-audit-logs", selectedSandboxId),
+    queryFn: () =>
+      api.listSandboxAuditLogs(selectedSandboxId === "all" ? undefined : selectedSandboxId),
+    enabled: permissions.canViewAuditLogs && activeView === "sandbox",
+    staleTime: 5_000,
+    refetchInterval: activeView === "sandbox" && sandboxLive ? 5_000 : false,
+    refetchIntervalInBackground: false,
+  });
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(filters.query), 300);
@@ -334,7 +358,7 @@ function AuditLogsPage() {
   const logs = useQuery({
     queryKey: scope.key("audit-logs", request),
     queryFn: () => api.listAuditLogs(request),
-    enabled: permissions.canViewAuditLogs,
+    enabled: permissions.canViewAuditLogs && activeView === "control-plane",
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
@@ -381,6 +405,16 @@ function AuditLogsPage() {
       setExporting(false);
     }
   };
+  const exportSandboxLogs = () => {
+    const items = sandboxAudit.data?.data ?? [];
+    if (!items.length) return;
+    const csv = serializeSandboxAuditCsv(items);
+    const date = new Date().toISOString().slice(0, 10);
+    downloadBlob(
+      `sandbox-audit-logs-${date}.csv`,
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+  };
   const resetFilters = () => {
     setFilters(defaultAuditLogFilters);
     setDebouncedQuery("");
@@ -401,10 +435,10 @@ function AuditLogsPage() {
   if (!permissions.canViewAuditLogs) return <RestrictedAuditLogs />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Audit Logs"
-        actions={
+        actions={activeView === "control-plane" ? (
           <Button
             type="button"
             variant="outline"
@@ -414,9 +448,81 @@ function AuditLogsPage() {
             {exporting ? <Spinner /> : <Download />}
             {exporting ? "Preparing CSV" : "Export CSV"}
           </Button>
-        }
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!(sandboxAudit.data?.data.length)}
+            onClick={exportSandboxLogs}
+          >
+            <Download />
+            Export CSV
+          </Button>
+        )}
       />
 
+      <div role="tablist" aria-label="Audit log views" className="flex items-center gap-1 border-b">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "control-plane"}
+          className={
+            activeView === "control-plane"
+              ? "border-b-2 border-primary px-3.5 py-2.5 text-sm font-medium text-foreground"
+              : "border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          }
+          onClick={() => void navigate({ search: {}, replace: true })}
+        >
+          Control Plane
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "sandbox"}
+          className={
+            activeView === "sandbox"
+              ? "border-b-2 border-primary px-3.5 py-2.5 text-sm font-medium text-foreground"
+              : "border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          }
+          onClick={() =>
+            void navigate({
+              search: {
+                view: "sandbox",
+                ...(search.instanceId ? { instanceId: search.instanceId } : {}),
+              },
+              replace: true,
+            })
+          }
+        >
+          Sandbox Runtime
+        </button>
+      </div>
+
+      {activeView === "sandbox" ? (
+        <div role="tabpanel" aria-label="Sandbox Runtime Audit">
+          <SandboxAuditView
+            events={sandboxAudit.data?.data ?? []}
+            error={sandboxAudit.error instanceof Error ? sandboxAudit.error : null}
+            isFetching={sandboxAudit.isFetching}
+            isPending={sandboxAudit.isPending}
+            live={sandboxLive}
+            onLiveChange={setSandboxLive}
+            onRefresh={() => void sandboxAudit.refetch()}
+            onSelectInstance={(instanceId) =>
+              void navigate({
+                search: {
+                  view: "sandbox",
+                  ...(instanceId !== "all" ? { instanceId } : {}),
+                },
+                replace: true,
+              })
+            }
+            projectId={currentProject.id}
+            sandboxes={sandboxAudit.data?.sandboxes ?? []}
+            selectedInstanceId={selectedSandboxId}
+          />
+        </div>
+      ) : (
       <Card variant="data">
         <CardHeader className="border-b py-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -578,6 +684,7 @@ function AuditLogsPage() {
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

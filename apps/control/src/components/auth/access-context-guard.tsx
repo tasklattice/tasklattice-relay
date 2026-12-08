@@ -12,8 +12,8 @@ export function routeMatchesAccessContext(
   context: AccessContextOption,
 ): boolean {
   const normalized = pathname.replace(/\/$/, "") || "/";
-  if (normalized === "/account" || normalized === "/access") return true;
-  if (/^\/[^/]+\/(?:help|notifications)$/.test(normalized)) return true;
+  if (normalized === "/account" || normalized === "/access" || normalized === "/document" || normalized.startsWith("/document/")) return true;
+  if (/^\/[^/]+\/notifications$/.test(normalized)) return true;
   if (context.level === "platform") {
     return normalized === "/platform/settings";
   }

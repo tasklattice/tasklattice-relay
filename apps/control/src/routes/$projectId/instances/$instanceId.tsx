@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type {
   InstanceLifecycleOperation,
   SupervisorAgentInstanceDetail,
 } from "@tali/contracts";
+import { ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentCreationExperience } from "@/components/agents/agent-creation-experience";
@@ -13,10 +14,12 @@ import {
   useAgentTerminalWorkspace,
 } from "@/components/agents/agent-terminal-panel";
 import { A2aInstanceDetail } from "@/components/instances/a2a-instance-detail";
+import { AgentLiveLogs } from "@/components/instances/agent-live-logs";
 import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
 import { InstanceCapabilitiesTab } from "@/components/instances/instance-capabilities-tab";
 import { InstanceConfigurationTab } from "@/components/instances/instance-configuration-tab";
 import { InstanceHeader } from "@/components/instances/instance-detail-header";
+import { InstanceUnavailablePanel } from "@/components/instances/instance-detail-layout";
 import {
   instanceDetailTabs,
   getInstanceAccessState,
@@ -30,9 +33,9 @@ import {
   InstanceDetailSkeleton,
   InstanceNotFoundState,
 } from "@/components/instances/instance-detail-states";
-import { InstanceAuditorLogTab } from "@/components/instances/instance-auditor-log-tab";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
+import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -490,10 +493,39 @@ function SupervisorInstanceDetail({
         />
       ) : null}
       {renderedTab === "logs" ? (
-        <InstanceAuditorLogTab
-          agent={visibleAgent}
-          includeSandboxAudit={permissions.canViewSensitiveAgentAudit}
-        />
+        <div role="tabpanel" aria-label="Logs" className="space-y-4 pt-5">
+          {detail.capabilities.liveLogs && (detail.runtimeView.podName || detail.runtimeView.workloadName) ? (
+            <AgentLiveLogs
+              instanceId={visibleAgent.id}
+              podName={detail.runtimeView.podName ?? detail.runtimeView.workloadName!}
+              containers={["agent"]}
+              initContainers={["openshell-sandbox-bootstrap", "workspace-init"]}
+              extraActions={permissions.canViewAuditLogs ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Link
+                    to="/$projectId/audit-logs"
+                    params={{ projectId }}
+                    search={{ view: "sandbox", instanceId: visibleAgent.id }}
+                  >
+                    <ShieldCheck className="size-3.5" />
+                    Audit
+                  </Link>
+                </Button>
+              ) : undefined}
+            />
+          ) : (
+            <InstanceUnavailablePanel
+              icon={SquareTerminal}
+              title="Pod logs unavailable"
+              reason="The Kubernetes Pod for this Sandbox is not available yet."
+            />
+          )}
+        </div>
       ) : null}
       {renderedTab === "terminal" && terminalWorkspace.tabs.length > 0 ? (
         <div role="tabpanel" aria-label="Terminal" className="pt-4">

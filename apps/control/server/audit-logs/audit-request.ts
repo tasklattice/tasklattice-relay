@@ -524,7 +524,7 @@ function descriptor(method: string, path: string): AuditDescriptor | undefined {
 function sensitiveReadDescriptor(url: URL): AuditDescriptor | undefined {
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
   const match = pathname.match(
-    /^\/api\/v1\/projects\/([^/]+)\/(?:instances\/([^/]+)\/(audit|interaction|logs)|audit-logs)$/,
+    /^\/api\/v1\/projects\/([^/]+)\/(?:instances\/([^/]+)\/(audit|interaction|logs)|audit-logs(?:\/sandbox)?)$/,
   );
   if (!match) return undefined;
   const projectId = decodeURIComponent(match[1]!);

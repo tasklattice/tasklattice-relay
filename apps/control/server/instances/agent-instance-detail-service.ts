@@ -41,6 +41,11 @@ export class AgentInstanceDetailService {
         ...(canDelegate ? (["CLIENT"] as const) : []),
         ...(acceptsDelegation ? (["SERVER"] as const) : []),
       ];
+      const runtimeTarget = await this.supervisors.runnerRuntimeTarget().catch(() => undefined);
+      const runtimeNamespace = runtimeTarget?.namespace;
+      const sandboxPodName = runtimeNamespace
+        ? `${runtimeNamespace}--${supervisor.sandboxName}`
+        : undefined;
       const detail: SupervisorAgentInstanceDetail = {
         resourceType: "AGENT_INSTANCE",
         kind: "SUPERVISOR",
@@ -59,6 +64,8 @@ export class AgentInstanceDetailService {
         runtimeView: {
           type: "OPENSHELL",
           managed: true,
+          ...(runtimeNamespace ? { namespace: runtimeNamespace } : {}),
+          ...(sandboxPodName ? { podName: sandboxPodName } : {}),
           workloadName: supervisor.sandboxName,
         },
         protocols: directions.length > 0
@@ -100,7 +107,7 @@ export class AgentInstanceDetailService {
           canDelegate,
           acceptsDelegation,
           terminal: true,
-          liveLogs: false,
+          liveLogs: Boolean(runtimeNamespace),
         },
         observability: {
           logSources: ["LIFECYCLE", "AUDIT"],

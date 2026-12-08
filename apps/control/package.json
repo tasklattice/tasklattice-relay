@@ -52,6 +52,7 @@
     "@tanstack/react-router-ssr-query": "^1.167.1",
     "@tanstack/react-start": "^1.168.28",
     "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "^3.14.32",
     "@vectorize-io/hindsight-client": "1.1.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",

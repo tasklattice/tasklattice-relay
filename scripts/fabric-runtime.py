@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import hashlib
 import http.client
 import io
@@ -17,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
@@ -47,6 +49,74 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _BRIDGE_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+_STDOUT_LOCK = threading.Lock()
+_INITIAL_TAIL_MAX_BYTES = 16 * 1024
+
+
+def _log(level: str, component: str, message: str) -> None:
+    ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    with _STDOUT_LOCK:
+        sys.stdout.write(f'{ts} {level} [{component}] {message}\n')
+        sys.stdout.flush()
+
+
+def _emit_forwarded_line(label: str, line: str) -> None:
+    cleaned = line.rstrip('\r\n')
+    if not cleaned:
+        return
+    with _STDOUT_LOCK:
+        sys.stdout.write(f'[{label}] {cleaned}\n')
+        sys.stdout.flush()
+
+
+def _start_log_forwarder(targets: list[tuple[str, Path]], stop_event: threading.Event) -> threading.Thread:
+    """Tail harness log files to container stdout so `kubectl logs` shows business logs."""
+
+    def _run() -> None:
+        handles: dict[Path, tuple[int, int, io.TextIOWrapper]] = {}
+        try:
+            while not stop_event.is_set():
+                for label, path in targets:
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    current = handles.get(path)
+                    if current is None or current[0] != st.st_ino or st.st_size < current[1]:
+                        if current is not None:
+                            try:
+                                current[2].close()
+                            except OSError:
+                                pass
+                        try:
+                            fh = path.open('r', encoding='utf-8', errors='replace')
+                            if current is None and st.st_size > _INITIAL_TAIL_MAX_BYTES:
+                                fh.seek(st.st_size - _INITIAL_TAIL_MAX_BYTES)
+                                fh.readline()  # align to next full line
+                            handles[path] = (st.st_ino, fh.tell(), fh)
+                        except OSError:
+                            continue
+                    inode, _offset, fh = handles[path]
+                    try:
+                        while True:
+                            line = fh.readline()
+                            if not line:
+                                break
+                            _emit_forwarded_line(label, line)
+                        handles[path] = (inode, fh.tell(), fh)
+                    except OSError:
+                        pass
+                stop_event.wait(0.5)
+        finally:
+            for _inode, _offset, fh in handles.values():
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+
+    thread = threading.Thread(target=_run, name='tali-log-forwarder', daemon=True)
+    thread.start()
+    return thread
 
 
 def private_directory(path):
@@ -1073,13 +1143,24 @@ def serve(options):
         })
     children = []
     stopping = False
+    log_stop = threading.Event()
     def stop(_signal, _frame):
         nonlocal stopping
         stopping = True
+        log_stop.set()
         for child in reversed(children):
             if child.poll() is None: child.terminate()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    serving_mode = options.get('servingMode', 'interactive')
+    _log(
+        'INFO',
+        'tali-fabric',
+        f"starting platform={options['platform']} mode={serving_mode} "
+        f"instance={options.get('instanceName') or options.get('instanceId') or 'unknown'} "
+        f"skills={len(skill_paths)} mcp_servers={len(bound_mcp_servers)} "
+        f"durable_memory={bool(options.get('durableMemoryEnabled'))}",
+    )
     try:
         socket_path = Path(os.environ['FABRIC_HOST_SOCKET'])
         # Clear any stale Unix socket left on the persistent /sandbox volume
@@ -1092,14 +1173,25 @@ def serve(options):
                 raise RuntimeError('Fabric host did not start')
             time.sleep(0.1)
         result = ctl(['start', '--agent', 'main', '--config', '-'], config)
-        serving_mode = options.get('servingMode', 'interactive')
         port = int(options['dashboardPort'])
+        runtime_id = result['runtime_id']
+        _log('INFO', 'tali-fabric', f"adapter started platform={options['platform']} runtime_id={runtime_id}")
         write_private(HANDLE, {
             'platform': options['platform'],
-            'runtime_id': result['runtime_id'],
+            'runtime_id': runtime_id,
             'serving_mode': serving_mode,
             'service_port': port,
         })
+        forwarded_logs: list[tuple[str, Path]] = [
+            ('adapter', ARTIFACTS / '.fabric/hosts' / runtime_id / 'host.stderr.log'),
+        ]
+        if options['platform'] == 'hermes':
+            hermes_logs = ARTIFACTS / '.fabric/state/nvidia.fabric.hermes/main/logs'
+            forwarded_logs.extend([
+                ('hermes/agent', hermes_logs / 'agent.log'),
+                ('hermes/dashboard', hermes_logs / 'fabric-interface-dashboard.log'),
+            ])
+        _start_log_forwarder(forwarded_logs, log_stop)
         if options['platform'] == 'hermes':
             secret = Path('/tmp/tali-hermes-webui-secret')
             fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -1110,6 +1202,7 @@ def serve(options):
                     '--parent-pid', str(os.getpid())]
             if options['dashboardOrigin'].startswith('https:'): args.append('--secure-cookie')
             children.append(subprocess.Popen(args))
+            _log('INFO', 'tali-fabric', f'hermes webui proxy started port={port} upstream={upstream}')
         elif options['platform'] == 'codex' and serving_mode in ('service', 'hybrid'):
             codex_home = ARTIFACTS / '.fabric/codex/tui-home'
             bridge_args = [
@@ -1143,12 +1236,14 @@ def serve(options):
                 time.sleep(0.25)
             if not bridge_ready:
                 raise RuntimeError('Codex App-Server bridge did not become ready')
-        print('Fabric runtime ready', flush=True)
+        _log('INFO', 'tali-fabric', 'Fabric runtime ready')
         while not stopping:
             if any(child.poll() is not None for child in children):
                 raise RuntimeError('A managed runtime process exited')
             time.sleep(1)
     finally:
+        log_stop.set()
+        _log('INFO', 'tali-fabric', 'stopping runtime')
         HANDLE.unlink(missing_ok=True)
         stop(None, None)
         for child in reversed(children):

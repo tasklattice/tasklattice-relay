@@ -41,12 +41,15 @@ export default defineWebSocketHandler({
     const detail = await getAgentInstanceDetailServiceForProject(projectId).get(
       session.instanceId,
     );
-    if (
-      !detail
-      || (detail.kind !== "A2A" && detail.kind !== "PROJECT_AGENT")
-      || detail.status !== "READY"
-      || (!detail.instance.podName && !detail.runtimeView.workloadName)
-    ) {
+    const hasPod = detail?.kind === "SUPERVISOR"
+      ? Boolean(detail.runtimeView.namespace && detail.runtimeView.workloadName)
+      : Boolean(
+          detail
+          && (detail.kind === "A2A" || detail.kind === "PROJECT_AGENT")
+          && detail.status === "READY"
+          && (detail.instance.podName || detail.runtimeView.workloadName),
+        );
+    if (!detail || !hasPod) {
       throw new Response("The managed Agent runtime is not available.", { status: 409 });
     }
     return { context: { session } };
@@ -66,14 +69,16 @@ export default defineWebSocketHandler({
       const detail = await getAgentInstanceDetailServiceForProject(
         session.projectId,
       ).get(session.instanceId);
-      if (
-        !detail
-        || (detail.kind !== "A2A" && detail.kind !== "PROJECT_AGENT")
-      ) {
+      if (!detail) {
         throw new Error("Agent Instance is no longer available.");
       }
+      const containerLabel = detail.kind === "SUPERVISOR"
+        ? (session.options.container?.trim() || "agent")
+        : detail.kind === "PROJECT_AGENT"
+          ? "expert-agent"
+          : "agent";
       peer.send(
-        `[control] Following ${detail.runtimeView.namespace}/${detail.runtimeView.podName ?? detail.runtimeView.workloadName} (read-only)\r\n`,
+        `[control] Following ${detail.runtimeView.namespace}/${detail.runtimeView.podName ?? detail.runtimeView.workloadName} (${containerLabel}, read-only)\r\n`,
       );
       const logs = new KubernetesManagedAgentLogStream();
       const callbacks = {
@@ -89,23 +94,32 @@ export default defineWebSocketHandler({
           closeConnection(peer.id);
         },
       };
-      connection.handle = detail.kind === "PROJECT_AGENT"
-        ? await logs.openProjectAgent(
-            session.projectId,
+      connection.handle = detail.kind === "SUPERVISOR"
+        ? await logs.openSandbox(
             {
-              agentId: detail.id,
               namespace: detail.runtimeView.namespace!,
-              workloadName: detail.runtimeView.workloadName!,
+              sandboxName: detail.runtimeView.workloadName!,
             },
             session.options,
             callbacks,
           )
-        : await logs.open(
-            session.projectId,
-            detail.instance,
-            session.options,
-            callbacks,
-          );
+        : detail.kind === "PROJECT_AGENT"
+          ? await logs.openProjectAgent(
+              session.projectId,
+              {
+                agentId: detail.id,
+                namespace: detail.runtimeView.namespace!,
+                workloadName: detail.runtimeView.workloadName!,
+              },
+              session.options,
+              callbacks,
+            )
+          : await logs.open(
+              session.projectId,
+              detail.instance,
+              session.options,
+              callbacks,
+            );
     } catch (error) {
       peer.send(
         `\r\n[control] ${error instanceof Error ? error.message : "Unable to open the Kubernetes log stream."}\r\n`,

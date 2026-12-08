@@ -52,7 +52,7 @@ export function AppSidebarUtilityFooter({
 }) {
   const { t } = useTranslation("sidebar");
   const { setOpenMobile } = useSidebar();
-  const helpActive = pathname.replace(/\/$/, "") === `/${encodeURIComponent(projectId)}/help`;
+  const helpActive = pathname.replace(/\/$/, "") === "/document";
 
   return (
     <SidebarFooter className="gap-1.5 border-t border-sidebar-border px-2.5 py-2.5">
@@ -64,8 +64,9 @@ export function AppSidebarUtilityFooter({
             tooltip={t("help.label")}
           >
             <Link
-              to="/$projectId/help"
-              params={{ projectId }}
+              to="/document"
+              target="_blank"
+              rel="noopener noreferrer"
               onClick={() => setOpenMobile(false)}
               aria-current={helpActive ? "page" : undefined}
               aria-label={t("help.label")}
