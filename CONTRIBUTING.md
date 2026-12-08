@@ -29,7 +29,7 @@ changes the tag to the permanent `dev` value:
 ghcr.io/tasklattice/tali-control:dev
 ghcr.io/tasklattice/tali-openshell-runner:dev
 ghcr.io/tasklattice/tali-expert-agent-runtime:dev
-ghcr.io/tasklattice/demo-test:dev
+ghcr.io/tasklattice/tali-builtin-agent:dev
 ghcr.io/tasklattice/tali-nemoclaw-sandbox:dev
 ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev
 ghcr.io/tasklattice/tali-nemoclaw-deepagents-sandbox:dev
@@ -114,7 +114,7 @@ docker image inspect ghcr.io/tasklattice/tali-nemoclaw-sandbox:dev
 docker image inspect ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev
 docker image inspect ghcr.io/tasklattice/tali-nemoclaw-deepagents-sandbox:dev
 docker image inspect ghcr.io/tasklattice/tali-nemoclaw-pi-sandbox:dev
-docker image inspect ghcr.io/tasklattice/demo-test:dev
+docker image inspect ghcr.io/tasklattice/tali-builtin-agent:dev
 ```
 
 Individual build commands are available for shorter loops:
@@ -124,7 +124,7 @@ npm run images:build:dev:control
 npm run images:build:dev:runner
 npm run images:build:dev:expert-agent-runtime
 npm run images:build:dev:litellm
-npm run images:build:dev:demo-test
+npm run images:build:dev:builtin-agent
 npm run images:build:dev:sandbox:openclaw
 npm run images:build:dev:sandbox:hermes
 npm run images:build:dev:sandbox:deepagents

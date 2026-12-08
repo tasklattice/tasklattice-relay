@@ -193,7 +193,7 @@ images=(
   "$image_registry/tali-control:$image_tag"
   "$image_registry/tali-expert-agent-runtime:$image_tag"
   "$(node scripts/prepare-litellm-local.mjs --print)"
-  "$image_registry/demo-test:$image_tag"
+  "$image_registry/tali-builtin-agent:$image_tag"
   "$image_registry/tali-agent-hermes:$image_tag"
   "$image_registry/tali-agent-codex:$image_tag"
   "$image_registry/tali-agent-claude:$image_tag"

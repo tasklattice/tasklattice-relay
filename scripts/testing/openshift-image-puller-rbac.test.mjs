@@ -353,7 +353,7 @@ test("OCP import plan follows rendered tags/digests without exporting configurat
   assert(plan.images.some(i => i.roles.includes("openclaw")));
   assert(plan.images.some(i => i.roles.includes("codex")));
   assert(plan.images.some(i => i.roles.includes("claude")));
-  assert(plan.images.some(i => i.roles.includes("demo") && i.stream === "demo-test"));
+  assert(plan.images.some(i => i.roles.includes("demo") && i.stream === "tali-builtin-agent"));
   assert.deepEqual(plan.images.find(i => i.roles.includes("gateway")).roles, ["gateway", "certgen"]);
   assert.equal(plan.images.find(i => i.roles.includes("hermes")).tag, "v7");
   assert.equal(plan.images.find(i => i.roles.includes("sandbox")).tag, "relay-sha256-" + "b".repeat(64));

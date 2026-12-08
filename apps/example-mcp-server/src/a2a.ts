@@ -255,7 +255,7 @@ export async function runDemoA2aMessage(
       timestamp: new Date().toISOString(),
       level,
       event,
-      component: "demo-test-a2a",
+      component: "tali-builtin-agent-a2a",
       agentId: agent.id,
       runId,
       messageId: input.params.message.messageId,
@@ -325,7 +325,7 @@ export function startA2aServer(agentId: string): void {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb", type: ["application/json", "application/a2a+json"] }));
   app.get("/healthz", (_request, response) => {
-    response.status(200).json({ agentId: agent.id, service: "demo-test-a2a", status: "ok" });
+    response.status(200).json({ agentId: agent.id, service: "tali-builtin-agent-a2a", status: "ok" });
   });
   const serveCard = (request: Request, response: Response) => {
     const baseUrl = configuredBaseUrl || `${request.protocol}://${request.get("host")}`;
@@ -340,7 +340,7 @@ export function startA2aServer(agentId: string): void {
         timestamp: new Date().toISOString(),
         level: "warn",
         event: "agent.demo.request.rejected",
-        component: "demo-test-a2a",
+        component: "tali-builtin-agent-a2a",
         agentId: agent.id,
         errorType: "INVALID_A2A_REQUEST",
       }));
@@ -377,7 +377,7 @@ export function startA2aServer(agentId: string): void {
       timestamp: new Date().toISOString(),
       level: "info",
       event: "agent.demo.server.listening",
-      component: "demo-test-a2a",
+      component: "tali-builtin-agent-a2a",
       agentId: agent.id,
       agentName: agent.name,
       host,
@@ -393,7 +393,7 @@ function installShutdownHandlers(httpServer: ReturnType<express.Express["listen"
       timestamp: new Date().toISOString(),
       level: "info",
       event: "agent.demo.server.stopping",
-      component: "demo-test-a2a",
+      component: "tali-builtin-agent-a2a",
       signal,
     }));
     httpServer.close((error) => {
@@ -402,7 +402,7 @@ function installShutdownHandlers(httpServer: ReturnType<express.Express["listen"
           timestamp: new Date().toISOString(),
           level: "error",
           event: "agent.demo.server.stop_failed",
-          component: "demo-test-a2a",
+          component: "tali-builtin-agent-a2a",
           errorType: error.name,
         }));
         process.exitCode = 1;

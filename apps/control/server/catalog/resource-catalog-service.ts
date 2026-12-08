@@ -1,10 +1,12 @@
 import { developmentResourceCatalog } from "./development-resource-catalog";
 import {
+  K8S_DNS_LABEL_PATTERN,
   activeSkillCompatibilityTargets,
   agentSkillsDiscoveryIndexSchema,
   agentSkillsDiscoverySchemaUrl,
   hindsightCodingSkillId,
   importSkillsFromRegistrySchema,
+  normalizeK8sResourceName,
   uploadSkillBundleSchema,
 } from "@tali/contracts";
 import { createHash, randomUUID } from "node:crypto";
@@ -182,8 +184,58 @@ export class ResourceCatalogService {
     return mutated ? this.store.listSkillDefinitions() : stored;
   }
 
+  private static isStructuredSystemPrompt(prompt: string): boolean {
+    const trimmed = prompt.trim();
+    if (!trimmed) return false;
+    return /^##\s*(role|context|persona|background|背景|角色)/im.test(trimmed)
+      && /^##\s*(responsibilit|workflow|steps|task|流程|职责)/im.test(trimmed)
+      && /^##\s*(guardrail|constraint|rule|policy|约束|规范)/im.test(trimmed)
+      && /^##\s*(output|response|format|return|输出|返回)/im.test(trimmed);
+  }
+
+  private async ensureNormalizedPersonas(): Promise<AgentProfile[]> {
+    const stored = await this.store.listAgentSpecializations();
+    const builtInById = new Map(
+      developmentResourceCatalog.specializations.map((item) => [item.id, item]),
+    );
+    let mutated = false;
+
+    for (const profile of stored) {
+      const validName = profile.name.length >= 2 && K8S_DNS_LABEL_PATTERN.test(profile.name);
+      const normalizedName = validName
+        ? profile.name
+        : (normalizeK8sResourceName(profile.name) || normalizeK8sResourceName(profile.id) || "persona");
+      const filteredSkills = profile.defaultSkillIds.filter(
+        (id) => !ResourceCatalogService.retiredBuiltInSkillIds.has(id),
+      );
+      const builtIn = builtInById.get(profile.id);
+      const upgradedPrompt = builtIn && !ResourceCatalogService.isStructuredSystemPrompt(profile.systemPrompt)
+        ? builtIn.systemPrompt
+        : profile.systemPrompt;
+      if (
+        normalizedName !== profile.name
+        || filteredSkills.length !== profile.defaultSkillIds.length
+        || upgradedPrompt !== profile.systemPrompt
+      ) {
+        await this.store.saveAgentSpecialization({
+          ...profile,
+          name: normalizedName,
+          systemPrompt: upgradedPrompt,
+          defaultSkillIds: filteredSkills,
+          updatedAt: new Date().toISOString(),
+        });
+        mutated = true;
+      }
+    }
+
+    return mutated ? this.store.listAgentSpecializations() : stored;
+  }
+
   async catalog(): Promise<ResourceCatalog> {
-    const skills = await this.ensureBuiltInVendorSkills();
+    const [skills, specializations] = await Promise.all([
+      this.ensureBuiltInVendorSkills(),
+      this.ensureNormalizedPersonas(),
+    ]);
     return {
       skills: [
         developmentResourceCatalog.skills.find((skill) => skill.id === hindsightCodingSkillId)!,
@@ -192,12 +244,12 @@ export class ResourceCatalogService {
       mcpServers: await this.store.listMcpServerDefinitions(),
       mcpRegistryServers: builtInMcpRegistryServers,
       vectorDatabases: await this.store.listKnowledgeSourceDefinitions(),
-      specializations: await this.store.listAgentSpecializations(),
+      specializations,
     };
   }
 
   async listProfiles(): Promise<AgentProfile[]> {
-    return this.store.listAgentSpecializations();
+    return this.ensureNormalizedPersonas();
   }
 
   async createProfile(input: CreateAgentProfileInput): Promise<AgentProfile> {

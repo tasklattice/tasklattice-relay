@@ -19,7 +19,7 @@ RC1 builds all seven first-party images for amd64 and arm64:
 
 - tali-control (Control, Worker, runtime bridge, embedded OpenShell runner)
 - tali-expert-agent-runtime
-- demo-test
+- tali-builtin-agent
 - tali-agent-hermes
 - tali-agent-codex
 - tali-agent-claude
@@ -83,8 +83,8 @@ The planner compares Git paths (including deletions and both sides of renames):
 |---|---|
 | Control, charts, docs or skill artifacts | Control |
 | Runner | Control + Runner |
-| Expert Runtime | Control + Expert Runtime + demo-test |
-| Example MCP/A2A | Control + demo-test |
+| Expert Runtime | Control + Expert Runtime + tali-builtin-agent |
+| Built-in Agent / MCP | Control + tali-builtin-agent |
 | Contracts, lockfiles, Dockerfiles, workflows, scripts, unknown paths | All seven |
 
 Control is always rebuilt because its embedded Chart has the new RC version.

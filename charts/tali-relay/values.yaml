@@ -56,8 +56,8 @@ images:
     tag: "1.106.4-guard.1"
     pullPolicy: IfNotPresent
   exampleMcp:
-    # Also used by built-in Demo Agents, regardless of exampleMcp.enabled.
-    repository: demo-test
+    # Used by built-in A2A Agents (and optional example MCP server).
+    repository: tali-builtin-agent
     tag: ""
     pullPolicy: IfNotPresent
   hermesSandbox:

@@ -68,7 +68,7 @@ jobs:
             echo "This RC is already released. Create a new RC tag instead." >&2
             exit 1
           fi
-          for repository in tali-control tali-expert-agent-runtime demo-test tali-agent-hermes tali-agent-codex tali-agent-claude tali-agent-openclaw charts/tali-relay; do
+          for repository in tali-control tali-expert-agent-runtime tali-builtin-agent tali-agent-hermes tali-agent-codex tali-agent-claude tali-agent-openclaw charts/tali-relay; do
             reference="$REGISTRY/$repository:$VERSION"
             if docker buildx imagetools inspect "$reference" >/dev/null 2>&1; then
               echo "Refusing to overwrite published artifact: $reference" >&2

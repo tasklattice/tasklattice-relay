@@ -17,7 +17,7 @@ describe("demo Agent runtime", () => {
     getControlConfig().demo_agents.image = image;
     const old = databaseAgentCatalog.find(a => a.id === "a2a-git-activity-digest")!;
     const stored = { ...old, configuration: { ...old.configuration,
-      imageReference: "ghcr.io/tasklattice/demo-test:dev", imageDigest: "old-digest" } };
+      imageReference: "ghcr.io/tasklattice/tali-builtin-agent:dev", imageDigest: "old-digest" } };
     expect(configuredDemoAgent(stored).configuration.imageReference).toBe(image);
     expect(configuredDemoAgent(stored).configuration.imageDigest).toBeUndefined();
     expect(stored.configuration.imageDigest).toBe("old-digest");

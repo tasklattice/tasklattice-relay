@@ -959,4 +959,33 @@ describe("ResourceCatalogService", () => {
     expect(catalog.skills.find((s) => s.id === "incident-triage")?.version).toBe("3.0.0");
     expect(catalog.skills.some((s) => s.id === "onboarding-guidance")).toBe(false);
   });
+
+  it("normalizes legacy non-RFC-1123 Persona names and strips retired skill IDs", async () => {
+    const store = createTestStore();
+    await store.saveAgentSpecialization({
+      id: "general-purpose",
+      name: "General Purpose",
+      roleLabel: "General Assistant",
+      icon: "sparkles",
+      description: "A flexible Agent that starts without preselected capabilities.",
+      systemPrompt: "You are a focused internal assistant.",
+      defaultSkillIds: ["employee-policy-search", "onboarding-guidance"],
+      defaultMcpServerIds: [],
+      defaultKnowledgeSourceIds: [],
+    });
+
+    const service = new ResourceCatalogService(store);
+    const profiles = await service.listProfiles();
+    const gp = profiles.find((p) => p.id === "general-purpose");
+    expect(gp?.name).toBe("general-purpose");
+    expect(gp?.defaultSkillIds).toEqual(["employee-policy-search"]);
+    expect(gp?.systemPrompt).toMatch(/^##\s*Role & Context/m);
+    expect(gp?.systemPrompt).toMatch(/^##\s*Responsibilities & Workflow/m);
+    expect(gp?.systemPrompt).toMatch(/^##\s*Guardrails/m);
+    expect(gp?.systemPrompt).toMatch(/^##\s*Output Format/m);
+
+    const persisted = (await store.listAgentSpecializations()).find((p) => p.id === "general-purpose");
+    expect(persisted?.name).toBe("general-purpose");
+    expect(persisted?.systemPrompt).toBe(gp?.systemPrompt);
+  });
 });

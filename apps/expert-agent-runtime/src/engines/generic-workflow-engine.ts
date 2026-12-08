@@ -1,7 +1,7 @@
 import type { ExpertAgentVersionSnapshot } from "@tali/contracts";
 import { z } from "zod";
 import { LangGraphPlaybookRuntime } from "../langgraph-playbook-runtime.js";
-import type { Playbook, PlaybookNode, PlaybookOperator } from "../playbook-contract.js";
+import type { Playbook, PlaybookNode, PlaybookOperator, PlaybookOperatorResult } from "../playbook-contract.js";
 import type {
   ExpertAgentCitation,
   ExpertAgentEngine,
@@ -94,7 +94,10 @@ export class GenericWorkflowEngine implements ExpertAgentEngine {
     }
     const playbook = snapshot.execution;
 
-    const handleNode: PlaybookOperator<GenericWorkflowState> = async ({ node, state }) => {
+    const handleNode: PlaybookOperator<GenericWorkflowState> = async ({
+      node,
+      state,
+    }): Promise<PlaybookOperatorResult<GenericWorkflowState>> => {
         const outgoing = playbook.transitions
           .filter((t) => t.from === node.id)
           .map((t) => t.outcome);

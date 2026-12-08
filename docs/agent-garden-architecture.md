@@ -83,7 +83,7 @@ The examples support two separate interactions:
 - **Create Instance** materializes the validated Agent Card in the Project
   Instance Registry. GitHub Daily Triage, Pull Request Risk Scanner, and
   Support Escalation Router launch
-  the shared `demo-test` image with different A2A startup arguments, creating
+  the shared `tali-builtin-agent` image with different A2A startup arguments, creating
   a dedicated Deployment, Service, and Pod for each Project Instance. Other
   blueprint previews continue to reuse the lightweight Control endpoint.
 

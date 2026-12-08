@@ -27,7 +27,7 @@ it.each([false, true])("creates built-in Demos with deployment settings (old cat
   if (existing) {
     const old = databaseAgentCatalog.find(a => a.id === id)!;
     await store.saveAgent({ ...old, configuration: { ...old.configuration,
-      imageReference: "ghcr.io/tasklattice/demo-test:dev", imageDigest: "ghcr.io/tasklattice/demo-test@sha256:" + "a".repeat(64),
+      imageReference: "ghcr.io/tasklattice/tali-builtin-agent:dev", imageDigest: "ghcr.io/tasklattice/tali-builtin-agent@sha256:" + "a".repeat(64),
     } });
   }
   const image = "image-registry.openshift-image-registry.svc:5000/control-images/daily:rc4";
@@ -269,7 +269,7 @@ describe("AgentGardenService", () => {
         podName: "tali-a2a-managed-76d8d9f4d9-h7k2p",
         namespace: input.namespace,
         imageReference: input.image,
-        imageDigest: "ghcr.io/tasklattice/demo-test@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        imageDigest: "ghcr.io/tasklattice/tali-builtin-agent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       })),
       remove: vi.fn(async () => undefined),
     };
@@ -326,11 +326,11 @@ describe("AgentGardenService", () => {
       runtimeNamespace: "tp-abcdefghijklm",
       deploymentName: "tali-a2a-managed",
       podName: "tali-a2a-managed-76d8d9f4d9-h7k2p",
-      imageDigest: expect.stringContaining("demo-test@sha256:"),
+      imageDigest: expect.stringContaining("tali-builtin-agent@sha256:"),
     });
     expect(runtime.onboard).toHaveBeenCalledWith(expect.objectContaining({
       agentId: "a2a-git-activity-digest",
-      image: "ghcr.io/tasklattice/demo-test:dev",
+      image: "ghcr.io/tasklattice/tali-builtin-agent:dev",
       args: ["a2a", "a2a-git-activity-digest"],
     }));
     expect(discovery.discover).toHaveBeenCalledTimes(2);

@@ -5,7 +5,7 @@ import {
   runDemoA2aMessage,
 } from "./a2a.js";
 
-describe("demo-test A2A runtime", () => {
+describe("tali-builtin-agent A2A runtime", () => {
   it("publishes a card for the selected Git Agent and its Pod endpoint", () => {
     expect(createDemoAgentCard(
       "a2a-git-activity-digest",

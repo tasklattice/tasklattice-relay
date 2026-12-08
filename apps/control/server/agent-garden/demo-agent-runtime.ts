@@ -511,7 +511,7 @@ export const hermesMvpA2aAgentIds = [
   "a2a-release-notes-composer",
 ] as const;
 
-/** All built-in A2A agents backed by the independently deployable demo-test container. */
+/** All built-in A2A agents backed by the independently deployable tali-builtin-agent container. */
 export const managedBuiltInA2aAgentIds = demoAgentDefinitions.map((agent) => agent.id);
 
 export function demoTestImageReference(): string {

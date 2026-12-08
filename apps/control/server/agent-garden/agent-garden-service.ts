@@ -160,6 +160,7 @@ function managedInstance(
     skills: AgentGardenEntry["skills"];
   },
   failure?: string,
+  instanceName?: string,
 ): A2aAgentInstance {
   const now = new Date().toISOString();
   const resourceName = managedAgentResourceName(instanceId);
@@ -173,7 +174,7 @@ function managedInstance(
     id: instanceId,
     agentId: agent.id,
     kind: "A2A",
-    name: agent.name,
+    name: instanceName?.trim() || previous?.name || agent.name,
     description: agent.description,
     runtime: "kubernetes",
     status,
@@ -206,6 +207,7 @@ function externalInstance(
   instanceId: string,
   previous?: A2aAgentInstance,
   failure?: string,
+  instanceName?: string,
 ): A2aAgentInstance {
   const now = new Date().toISOString();
   const ready = !failure
@@ -217,7 +219,7 @@ function externalInstance(
     id: instanceId,
     agentId: agent.id,
     kind: "A2A",
-    name: agent.name,
+    name: instanceName?.trim() || previous?.name || agent.name,
     description: agent.description,
     runtime: "external",
     status: failure || !ready ? "FAILED" : "READY",
@@ -391,6 +393,7 @@ export class AgentGardenService {
     gardenAgent: AgentGardenEntry,
     ownerUserId: string,
     requestedVersionId?: string,
+    instanceName?: string,
   ): Promise<ProjectAgentRuntimeInstance> {
     const bundle = gardenAgent.distribution;
     if (!bundle || bundle.type !== "VERSION_BUNDLE") {
@@ -450,7 +453,7 @@ export class AgentGardenService {
       versionNumber: version.versionNumber,
       contentDigest: version.contentDigest,
       kind: "PROJECT_AGENT",
-      name: snapshot.product.name,
+      name: instanceName?.trim() || snapshot.product.name,
       description: snapshot.product.purpose,
       runtime: "kubernetes",
       status: "PROVISIONING",
@@ -650,6 +653,7 @@ export class AgentGardenService {
     id: string,
     ownerUserId?: string,
     versionId?: string,
+    instanceName?: string,
   ): Promise<A2aAgentInstance | ProjectAgentRuntimeInstance> {
     if (!ownerUserId) {
       throw new Error("An owner user is required when creating an A2A Instance.");
@@ -662,7 +666,7 @@ export class AgentGardenService {
       throw new Error("This Agent does not accept delegated tasks.");
     }
     if (agent.source === "PROJECT_DEVELOPED") {
-      return this.instantiateDevelopedAgent(agent, ownerUserId, versionId);
+      return this.instantiateDevelopedAgent(agent, ownerUserId, versionId, instanceName);
     }
     if (!agent.endpoint || !agent.agentCardUrl || !agent.a2a) {
       throw new Error("A validated A2A Agent Card is required before creating an Instance.");
@@ -672,11 +676,11 @@ export class AgentGardenService {
     if (existing && (!managedCatalogAgent ||
       (existing.runtime === "kubernetes" && existing.status === "READY"))) return existing;
     if (managedCatalogAgent) {
-      return this.instantiateManagedAgent(agent, ownerUserId, existing);
+      return this.instantiateManagedAgent(agent, ownerUserId, existing, instanceName);
     }
     if (existing) return existing;
     return this.saveManagedInstance(
-      externalInstance(agent, this.operationId ?? randomUUID()),
+      externalInstance(agent, this.operationId ?? randomUUID(), undefined, undefined, instanceName),
       ownerUserId,
     );
   }
@@ -1032,6 +1036,7 @@ export class AgentGardenService {
     agent: AgentGardenEntry,
     ownerUserId: string,
     previous?: A2aAgentInstance,
+    instanceName?: string,
   ): Promise<A2aAgentInstance> {
     const input = containerInputFromAgent(agent);
     const target = await this.requireRuntimeTarget();
@@ -1042,6 +1047,10 @@ export class AgentGardenService {
       instanceId,
       target.namespace,
       previous,
+      undefined,
+      undefined,
+      undefined,
+      instanceName,
     );
     await this.saveManagedInstance(
       instance,

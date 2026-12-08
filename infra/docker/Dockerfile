@@ -100,7 +100,7 @@ RUN node --check /app/scripts/credential-bootstrap/bootstrap-secrets.mjs
 EXPOSE 8080
 CMD ["node", "apps/control/.output/server/index.mjs"]
 
-FROM node:22-bookworm-slim AS demo-test
+FROM node:22-bookworm-slim AS tali-builtin-agent
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000

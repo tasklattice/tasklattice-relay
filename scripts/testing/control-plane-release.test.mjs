@@ -220,7 +220,7 @@ test("per-image publication writes isolated receipts and assembly requires every
     assert.equal(readFileSync(join(directory, "summary.md"), "utf8"), releaseImageOutputs(manifest).summary);
     const calls = readFileSync(join(directory, "calls.log"), "utf8");
     assert(calls.includes(`${registry}/tali-control:0.2.8-rc.2-amd64 ${registry}/tali-control:0.2.8-rc.2-arm64`));
-    assert(calls.includes(`--tag ${registry}/demo-test:0.2.8-rc.2 ${registry}/demo-test@${digest}`));
+    assert(calls.includes(`--tag ${registry}/tali-builtin-agent:0.2.8-rc.2 ${registry}/tali-builtin-agent@${digest}`));
     assert.notEqual(invoke("publish-image", "unknown").status, 0);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

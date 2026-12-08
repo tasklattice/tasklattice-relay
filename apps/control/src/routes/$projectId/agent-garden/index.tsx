@@ -31,6 +31,7 @@ import {
   type AgentModeFacet,
 } from "@/components/agent-garden/agent-garden-facets";
 import { isLiveAgent } from "@/components/agent-garden/agent-garden-presentation";
+import { InstantiateAgentSheet } from "@/components/agent-garden/instantiate-agent-sheet";
 import { RegisterAgentSheet } from "@/components/agent-garden/register-agent-sheet";
 import { TryDemoAgentSheet } from "@/components/agent-garden/try-demo-agent-sheet";
 import { PageHeader } from "@/components/layout/page-header";
@@ -98,11 +99,13 @@ function AgentGarden() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [detailId, setDetailId] = useState("");
+  const [instantiateId, setInstantiateId] = useState("");
   const [tryId, setTryId] = useState("");
   const [removingId, setRemovingId] = useState("");
   const [notice, setNotice] = useState("");
   const allAgents = garden.data?.agents ?? [];
   const selectedAgent = allAgents.find((agent) => agent.id === detailId);
+  const instantiateAgent = allAgents.find((agent) => agent.id === instantiateId);
   const tryAgent = allAgents.find((agent) => agent.id === tryId);
   const removingAgent = allAgents.find((agent) => agent.id === removingId);
 
@@ -204,19 +207,6 @@ function AgentGarden() {
       ));
     },
   });
-  const instantiate = useMutation({
-    mutationFn: (id: string) => api.instantiateGardenAgent(id),
-    onSuccess: async (instance) => {
-      await queryClient.invalidateQueries({
-        queryKey: scope.key("agent-garden"),
-      });
-      await navigate({
-        to: "/$projectId/instances/$instanceId",
-        params: { projectId, instanceId: instance.id },
-      });
-    },
-  });
-
   const refreshGarden = async (message: string) => {
     setNotice(message);
     await queryClient.invalidateQueries({
@@ -226,17 +216,8 @@ function AgentGarden() {
 
   const createInstance = (agent: AgentGardenEntry) => {
     if (agent.integrationType === "a2a") {
-      const existing = (garden.data?.instances ?? []).find(
-        (instance) => instance.agentId === agent.id,
-      );
-      if (existing) {
-        void navigate({
-          to: "/$projectId/instances/$instanceId",
-          params: { projectId, instanceId: existing.id },
-        });
-        return;
-      }
-      instantiate.mutate(agent.id);
+      setDetailId("");
+      setInstantiateId(agent.id);
       return;
     }
     if (!isAgentPlatformId(agent.integrationType)) return;
@@ -316,12 +297,12 @@ function AgentGarden() {
           {notice}
         </p>
       ) : null}
-      {refresh.error || remove.error || instantiate.error ? (
+      {refresh.error || remove.error ? (
         <p
           role="alert"
           className="border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive"
         >
-          {(refresh.error ?? remove.error ?? instantiate.error)?.message}
+          {(refresh.error ?? remove.error)?.message}
         </p>
       ) : null}
 
@@ -480,6 +461,17 @@ function AgentGarden() {
           setDetailId("");
           setTryId(selectedAgent.id);
         }}
+      />
+
+      <InstantiateAgentSheet
+        open={Boolean(instantiateId)}
+        onOpenChange={(open) => {
+          if (!open) setInstantiateId("");
+        }}
+        agent={instantiateAgent}
+        existingInstances={(garden.data?.instances ?? []).filter(
+          (instance) => instance.agentId === instantiateAgent?.id,
+        )}
       />
 
       <TryDemoAgentSheet

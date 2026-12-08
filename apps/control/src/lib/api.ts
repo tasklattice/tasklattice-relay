@@ -409,10 +409,19 @@ export const api = {
         body: "{}",
       },
     ),
-  instantiateGardenAgent: (id: string, versionId?: string) =>
+  instantiateGardenAgent: (
+    id: string,
+    input?: { versionId?: string; name?: string },
+  ) =>
     request<A2aAgentInstance | ProjectAgentRuntimeInstance>(
       `/api/v1/agent-garden/agents/${encodeURIComponent(id)}/instances`,
-      { method: "POST", body: JSON.stringify({ versionId }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...(input?.versionId ? { versionId: input.versionId } : {}),
+          ...(input?.name ? { name: input.name } : {}),
+        }),
+      },
     ),
   removeGardenInstance: (id: string) =>
     request<ResourceDeletionResult>(

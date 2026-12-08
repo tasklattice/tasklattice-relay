@@ -106,14 +106,14 @@ jobs:
             target: expert-agent-runtime
             architecture: arm64
             runner: ubuntu-24.04-arm
-          - image: demo-test
+          - image: tali-builtin-agent
             dockerfile: infra/docker/Dockerfile
-            target: demo-test
+            target: tali-builtin-agent
             architecture: amd64
             runner: ubuntu-24.04
-          - image: demo-test
+          - image: tali-builtin-agent
             dockerfile: infra/docker/Dockerfile
-            target: demo-test
+            target: tali-builtin-agent
             architecture: arm64
             runner: ubuntu-24.04-arm
     steps:
@@ -186,7 +186,7 @@ jobs:
         image:
           - tali-control
           - tali-expert-agent-runtime
-          - demo-test
+          - tali-builtin-agent
     steps:
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -352,7 +352,7 @@ jobs:
           built_images=(
             "${registry}/tali-control:${version}"
             "${registry}/tali-expert-agent-runtime:${version}"
-            "${registry}/demo-test:${version}"
+            "${registry}/tali-builtin-agent:${version}"
             "${registry}/tali-agent-hermes:${version}"
             "${registry}/tali-agent-codex:${version}"
             "${registry}/tali-agent-claude:${version}"

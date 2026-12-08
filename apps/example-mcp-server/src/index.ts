@@ -205,5 +205,5 @@ if (runtimeMode === "a2a") {
 } else if (runtimeMode === "mcp") {
   startMcpServer();
 } else {
-  throw new Error(`Unknown demo-test runtime mode: ${runtimeMode}`);
+  throw new Error(`Unknown tali-builtin-agent runtime mode: ${runtimeMode}`);
 }

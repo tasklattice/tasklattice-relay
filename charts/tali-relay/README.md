@@ -808,7 +808,7 @@ Secret reference: k8s://<namespace>/tali-relay-example-mcp-auth#auth-value
 Build and deploy the local example together with Keycloak:
 
 ```bash
-npm run images:build:dev:demo-test
+npm run images:build:dev:builtin-agent
 npm run helm:deploy:dev:keycloak:example-mcp
 ```
 
@@ -933,18 +933,18 @@ and consumed by Control Worker when creating tenant Demo workloads.
 ```yaml
 images:
   exampleMcp:
-    repository: demo-test
+    repository: tali-builtin-agent
     tag: "<release-tag>"
     pullPolicy: IfNotPresent
 ```
 
-The default source is `global.imageRegistry/demo-test:<release-tag>`. To use a
+The default source is `global.imageRegistry/tali-builtin-agent:<release-tag>`. To use a
 complete private repository without the global prefix:
 
 ```yaml
 images:
   exampleMcp:
-    repository: registry.internal.example.com/relay/demo-test
+    repository: registry.internal.example.com/relay/tali-builtin-agent
     useGlobalRegistry: false
     tag: "<release-tag>"
     pullPolicy: IfNotPresent

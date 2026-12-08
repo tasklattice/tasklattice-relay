@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -47,8 +47,9 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { useCurrentProjectId } from "@/hooks/use-project";
+import { useCurrentProjectId, useProject } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
+import { requestPersonalHermes, type PersonalHermesDirectory } from "@/features/works/personal-hermes-api";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -73,8 +74,11 @@ const emptyDraft: CreateAgentProfileInput = {
 };
 
 function draftFromProfile(profile: AgentProfile): CreateAgentProfileInput {
+  const normalizedName = profile.name.length >= 2 && K8S_DNS_LABEL_PATTERN.test(profile.name)
+    ? profile.name
+    : (normalizeK8sResourceName(profile.name) || normalizeK8sResourceName(profile.id));
   return {
-    name: profile.name,
+    name: normalizedName,
     roleLabel: profile.roleLabel,
     description: profile.description,
     icon: profile.icon,
@@ -92,6 +96,7 @@ function toggleId(list: readonly string[], id: string): string[] {
 
 function PersonasPage() {
   const projectId = useCurrentProjectId();
+  const { currentProject } = useProject();
   const searchParams = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -109,6 +114,13 @@ function PersonasPage() {
     queryKey: scope.key("memories"),
     queryFn: () => api.listMemories(),
   });
+  const personalDirectoryQuery = useQuery({
+    queryKey: scope.key("personal-hermes-directory"),
+    queryFn: () => requestPersonalHermes<PersonalHermesDirectory>(projectId, "/directory"),
+    enabled: Boolean(projectId) && currentProject?.activeRole !== "user",
+    staleTime: 10_000,
+  });
+  const personalHermesPersonaId = personalDirectoryQuery.data?.personaId ?? null;
 
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<CreateAgentProfileInput>(emptyDraft);
@@ -131,14 +143,26 @@ function PersonasPage() {
     const query = search.trim().toLowerCase();
     if (!query) return allProfiles;
     return allProfiles.filter((profile) =>
-      `${profile.name} ${profile.roleLabel} ${profile.description}`.toLowerCase().includes(query),
+      `${profile.name} ${profile.roleLabel} ${profile.description} ${personalHermesPersonaId === profile.id ? "personal hermes onboarding" : ""}`.toLowerCase().includes(query),
     );
-  }, [allProfiles, search]);
+  }, [allProfiles, personalHermesPersonaId, search]);
 
   const editingProfile = searchParams.persona
     ? allProfiles.find((item) => item.id === searchParams.persona)
     : undefined;
   const sheetOpen = Boolean(searchParams.create || editingProfile);
+  const hydratedPersonaId = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!editingProfile) {
+      hydratedPersonaId.current = undefined;
+      return;
+    }
+    if (hydratedPersonaId.current === editingProfile.id) return;
+    hydratedPersonaId.current = editingProfile.id;
+    setDraft(draftFromProfile(editingProfile));
+    setFormError("");
+  }, [editingProfile]);
 
   const closeSheet = () => {
     setFormError("");
@@ -304,7 +328,7 @@ function PersonasPage() {
                         className="size-8 shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => openEdit(profile)}
@@ -315,6 +339,11 @@ function PersonasPage() {
                           <Badge variant="outline" className="shrink-0 text-[11px] font-normal">
                             {profile.roleLabel}
                           </Badge>
+                          {personalHermesPersonaId === profile.id ? (
+                            <Badge className="shrink-0 border-primary/30 bg-primary/10 text-[11px] font-medium text-primary hover:bg-primary/10">
+                              Personal Hermes
+                            </Badge>
+                          ) : null}
                         </div>
                         <span className="block max-w-xl truncate text-xs text-muted-foreground">
                           {profile.description}
@@ -366,7 +395,16 @@ function PersonasPage() {
         onOpenChange={(open) => {
           if (!open) closeSheet();
         }}
-        title={editingProfile ? editingProfile.name : "Create Persona"}
+        title={editingProfile ? (
+          <span className="inline-flex items-center gap-2">
+            <span>{editingProfile.name}</span>
+            {personalHermesPersonaId === editingProfile.id ? (
+              <Badge className="border-primary/30 bg-primary/10 text-[11px] font-medium text-primary hover:bg-primary/10">
+                Personal Hermes
+              </Badge>
+            ) : null}
+          </span>
+        ) : "Create Persona"}
         width="xl"
         footer={(
           <>

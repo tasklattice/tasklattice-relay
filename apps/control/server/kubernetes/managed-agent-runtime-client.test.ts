@@ -146,7 +146,7 @@ describe("KubernetesManagedAgentRuntimeClient", () => {
         metadata: { name: "demo-pod", labels: deployment!.spec!.template.metadata!.labels },
         spec: deployment!.spec!.template.spec,
         status: { containerStatuses: [{ name: "agent", ready: true,
-          imageID: "docker-pullable://ghcr.io/tasklattice/demo-test@sha256:" + "b".repeat(64) }] },
+          imageID: "docker-pullable://ghcr.io/tasklattice/tali-builtin-agent@sha256:" + "b".repeat(64) }] },
       }] })),
     };
     const client = new KubernetesManagedAgentRuntimeClient(apps as never, core as never, objects as never, 100, 1);

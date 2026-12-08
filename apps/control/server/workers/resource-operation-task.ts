@@ -136,6 +136,7 @@ export async function runResourceOperation(
           input.id,
           operation.actorId,
           input.versionId,
+          input.name,
         );
         break;
       case "remove":
