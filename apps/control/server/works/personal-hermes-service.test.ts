@@ -1,4 +1,11 @@
-import type { CreateInstanceInput, Instance, ModelRoutingStatus } from "@tali/contracts";
+import {
+  DEFAULT_ACCESS_POLICY_ID,
+  hindsightCodingSkillId,
+  type AgentSpecializationDefinition,
+  type CreateInstanceInput,
+  type Instance,
+  type ModelRoutingStatus,
+} from "@tali/contracts";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
@@ -13,17 +20,28 @@ import {
   personalHermesUserKey,
 } from "./personal-hermes-identity";
 
-const template = {
-  id: "hermes-template",
-  name: "hermes-template",
+const persona: AgentSpecializationDefinition = {
+  id: "general-purpose",
+  name: "General Purpose",
+  roleLabel: "Generalist",
+  description: "Helpful personal assistant for day-to-day project work.",
+  icon: "sparkles",
+  systemPrompt: "Help users with their project work concisely and accurately.",
+  defaultSkillIds: ["systematic-debugging", hindsightCodingSkillId],
+  defaultMcpServerIds: ["docs-mcp"],
+  defaultKnowledgeSourceIds: ["kb-handbook"],
+  defaultMemoryId: "00000000-0000-4000-8000-000000000002",
+};
+
+const baseInstance = {
+  id: "hermes-instance",
+  name: "personal-hermes",
   status: "READY",
   agentPlatform: "hermes",
-  modelRoutingId: "template-chat",
-  accessPolicyIds: ["00000000-0000-4000-8000-000000000001"],
-  systemPrompt: "Help users with their work.",
-  mcpServerIds: ["admin-mcp"],
-  knowledgeSourceIds: ["admin-knowledge"],
-} as Instance;
+  modelRoutingId: "project-chat",
+  accessPolicyIds: [],
+  systemPrompt: persona.systemPrompt,
+} as unknown as Instance;
 
 it("names the Profile with the login username and uses a display name for email-only accounts", () => {
   const user = { username: "user1", email: "user1@example.test", displayName: "User One" };
@@ -53,22 +71,37 @@ it("generates readable personal-<username>-hermes DNS labels with collision disa
   ).toBe("Personal Hermes · Guohao (@guohao)");
 });
 
-it("uses the template's Model Routing and memory mode without importing its bank or resource connections", () => {
-  const native = personalHermesConfiguration(template, "personal-hermes");
-  expect(native).toMatchObject({ agentPlatform: "hermes", memory: { mode: "native" }, modelRoutingId: "template-chat" });
-  expect(native.mcpServerIds).toBeUndefined();
-  expect(native.knowledgeSourceIds).toBeUndefined();
+it("builds personal Hermes configuration from a Persona without sharing its default memory bank", () => {
+  const native = personalHermesConfiguration(
+    persona,
+    { modelRoutingId: "project-chat", memory: "native" },
+    "personal-hermes",
+  );
+  expect(native).toMatchObject({
+    agentPlatform: "hermes",
+    specializationId: "general-purpose",
+    modelRoutingId: "project-chat",
+    accessPolicyIds: [DEFAULT_ACCESS_POLICY_ID],
+    systemPrompt: persona.systemPrompt,
+    skillIds: ["systematic-debugging"],
+    mcpServerIds: ["docs-mcp"],
+    knowledgeSourceIds: ["kb-handbook"],
+    memory: { mode: "native" },
+  });
+  expect(native.durableMemoryId).toBeUndefined();
 
   const durable = personalHermesConfiguration(
-    { ...template, durableMemoryId: "00000000-0000-4000-8000-000000000002" },
+    { ...persona, systemPrompt: "" },
+    { modelRoutingId: "project-chat", memory: "durable" },
     "personal-hermes",
   );
   expect(durable.memory).toBeUndefined();
   expect(durable.durableMemoryId).toBeUndefined();
+  expect(durable.systemPrompt).toContain("General Purpose");
 });
 
 const databaseUrl = process.env.WORK_TEST_DATABASE_URL;
-it.skipIf(!databaseUrl)("uses the template's ready routing on creation and reopens existing personal Hermes instances", async () => {
+it.skipIf(!databaseUrl)("provisions personal Hermes directly from a Persona with zero template instances", async () => {
   const url = new URL(databaseUrl!);
   if (!/^(127\.0\.0\.1|localhost)$/.test(url.hostname) || !url.pathname.includes("relay_work")) {
     throw new Error("Use an isolated local relay_work database");
@@ -78,9 +111,9 @@ it.skipIf(!databaseUrl)("uses the template's ready routing on creation and reope
   const projectId = `hermes-test-${suffix}`;
   const owner = `hermes-user-a-${suffix}`;
   const member = `hermes-user-b-${suffix}`;
-  const instances = new Map([[template.id, template]]);
+  const instances = new Map<string, Instance>();
   const setRouting = async (id: string, status: ModelRoutingStatus, isDefault: boolean) => {
-    const payload = { id, status, isDefault };
+    const payload = { id, name: id, status, isDefault };
     await db.modelRoutingRecord.upsert({
       where: { projectId_id: { projectId, id } },
       create: { projectId, id, payload, createdAt: new Date() },
@@ -91,49 +124,46 @@ it.skipIf(!databaseUrl)("uses the template's ready routing on creation and reope
     await db.user.createMany({ data: [owner, member].map((id) => ({ id, displayName: id, email: `${id}@example.test` })) });
     await db.project.create({ data: { id: projectId, name: projectId, departmentId: "dep1", createdBy: owner } });
     await db.projectMember.createMany({ data: [owner, member].map((userId) => ({ projectId, userId, role: "user" })) });
-    await db.agentRecord.create({ data: {
-      projectId, id: template.id, ownerUserId: owner, createdAt: new Date(), payload: { agentPlatform: "hermes" },
-    } });
 
     const create = vi.fn(async (config: CreateInstanceInput, ownerUserId: string, creationIdempotencyKey: string) => {
-      const id = `runtime-${instances.size}`;
-      const instance: Instance = { ...template, id, name: config.name, modelRoutingId: config.modelRoutingId };
+      const id = `runtime-${instances.size + 1}`;
+      const instance: Instance = { ...baseInstance, id, name: config.name, modelRoutingId: config.modelRoutingId };
       await db.agentRecord.create({ data: {
         projectId, id, ownerUserId, creationIdempotencyKey, createdAt: new Date(), payload: { agentPlatform: "hermes" },
       } });
       instances.set(id, instance);
       return instance;
     });
+    const store = new ProjectStore(projectId, db);
     const service = new PersonalHermesService(projectId, db, {
-      store: { get: async (id) => instances.get(id), listModelDeployments: async () => [] },
-      modelRoutings: { resolver: new ModelRoutingResolver(new ProjectStore(projectId, db)) },
+      store: {
+        get: async (id) => instances.get(id),
+        listAgentSpecializations: async () => [persona],
+        listSkillDefinitions: async () => [{ id: "systematic-debugging" } as never],
+        listMcpServerDefinitions: async () => [{ id: "docs-mcp" } as never],
+        listKnowledgeSourceDefinitions: async () => [{ id: "kb-handbook" } as never],
+        listModelDeployments: async () => [],
+        listModelRoutings: () => store.listModelRoutings(),
+      },
+      modelRoutings: { resolver: new ModelRoutingResolver(store) },
       create,
       runnerRuntimeTarget: async () => ({ namespace: projectId }),
     });
     await expect(service.status(owner)).resolves.toEqual({ state: "not_configured" });
-    await service.setTemplate(template.id);
+    await expect(service.saveConfig({ personaId: "missing-persona", memory: "native" })).rejects.toMatchObject({ status: 409, code: "hermes_persona_unavailable" });
+    await service.saveConfig({ personaId: persona.id, modelRoutingId: null, memory: "native" });
+    await expect(service.status(owner)).resolves.toEqual({ state: "routing_unavailable" });
+    await expect(service.start(owner)).rejects.toMatchObject({ status: 409, code: "hermes_routing_unavailable" });
     await setRouting("project-chat", "READY", true);
-    await expect(service.status(owner)).resolves.toEqual({ state: "routing_unavailable" });
-    await expect(service.start(owner)).rejects.toMatchObject({ status: 409, code: "hermes_template_routing_unavailable" });
-    await setRouting(template.modelRoutingId, "DRAFT", false);
-    await expect(service.status(owner)).resolves.toEqual({ state: "routing_unavailable" });
-    await expect(service.start(owner)).rejects.toMatchObject({ status: 409, code: "hermes_template_routing_unavailable" });
-    expect(create).not.toHaveBeenCalled();
-    await setRouting(template.modelRoutingId, "READY", false);
     await expect(service.status(owner)).resolves.toEqual({ state: "available" });
     const [first, replay] = await Promise.all([service.start(owner), service.start(owner)]);
     expect(replay).toEqual(first);
-    await setRouting("project-chat", "READY", false);
-    await setRouting("next-project-chat", "READY", true);
     const second = await service.start(member);
     expect(first).toMatchObject({ state: "ready", instanceId: "runtime-1" });
     expect(second).toMatchObject({ state: "ready", instanceId: "runtime-2" });
-    await expect(service.start(owner)).resolves.toEqual(first);
-    await expect(service.start(member)).resolves.toEqual(second);
     expect(create).toHaveBeenCalledTimes(2);
-    expect(create.mock.calls.map(([config]) => config.modelRoutingId)).toEqual(["template-chat", "template-chat"]);
+    expect(create.mock.calls.map(([config]) => config.specializationId)).toEqual(["general-purpose", "general-purpose"]);
     expect(create.mock.calls[1]?.[2]).toMatch(personalHermesUserKey(member));
-    await expect(service.setTemplate("runtime-1")).rejects.toMatchObject({ status: 409 });
   } finally {
     try {
       await db.agentRecord.deleteMany({ where: { projectId } });

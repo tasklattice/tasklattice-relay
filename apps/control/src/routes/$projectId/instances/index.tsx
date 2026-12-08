@@ -456,7 +456,11 @@ function Instances() {
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [hiddenColumns, setHiddenColumns] = useState<InstanceListColumnId[]>([...defaultHiddenInstanceColumns]);
-  const [deletingInstance, setDeletingInstance] = useState<Agent>();
+  const [deletingInstance, setDeletingInstance] = useState<{
+    id: string;
+    name: string;
+    retainsMemory: boolean;
+  }>();
   const [selectedRuntime, setSelectedRuntime] = useState<RuntimeInventoryItem | null>(null);
   const [retainedMemory, setRetainedMemory] = useState<{ id: string; displayName: string } | null>(null);
 
@@ -475,7 +479,6 @@ function Instances() {
     () => new Map((personalDirectory.data?.assignments ?? []).map((assignment) => [assignment.instanceId, assignment])),
     [personalDirectory.data?.assignments],
   );
-  const templateInstanceId = personalDirectory.data?.templateInstanceId ?? null;
   const managedById = useMemo(() => new Map(
     (garden.data?.instances ?? [])
       .filter((instance): instance is A2aAgentInstance => instance.kind === "A2A")
@@ -494,7 +497,6 @@ function Instances() {
   const visibleInventory = useMemo(() => {
     const filtered = (inventory.data?.data ?? []).filter((item) => {
       const personalAssignment = personalByInstanceId.get(item.sourceId);
-      const isTemplate = templateInstanceId !== null && item.sourceId === templateInstanceId;
       const searchable = [
         item.name,
         item.sourceId,
@@ -504,7 +506,6 @@ function Instances() {
         personalAssignment?.user.displayName,
         personalAssignment?.user.username,
         personalAssignment?.user.email,
-        isTemplate ? "template" : undefined,
         item.classification.form,
         item.classification.role,
         item.classification.executionStrategy,
@@ -543,7 +544,7 @@ function Instances() {
       const rightTime = new Date(sortField === "createdAt" ? right.createdAt : right.updatedAt).getTime();
       return ((Number.isNaN(leftTime) ? 0 : leftTime) - (Number.isNaN(rightTime) ? 0 : rightTime)) * factor;
     });
-  }, [inventory.data?.data, personalByInstanceId, query, sortDirection, sortField, source, status, templateInstanceId]);
+  }, [inventory.data?.data, personalByInstanceId, query, sortDirection, sortField, source, status]);
 
   const visibleColumns = useMemo(() => {
     const hidden = new Set(hiddenColumns);
@@ -583,9 +584,9 @@ function Instances() {
   const remove = useMutation({
     mutationFn: api.deleteInstance,
     onSuccess: async (result) => {
-      setRetainedMemory(result.retainedMemory);
+      setRetainedMemory(result?.retainedMemory ?? null);
       setDeletingInstance(undefined);
-      await Promise.all(["agents", "agent-garden", "runtime-inventory"].map((key) =>
+      await Promise.all(["agents", "agent-garden", "runtime-inventory", "personal-hermes-directory"].map((key) =>
         queryClient.invalidateQueries({ queryKey: scope.key(key) }),
       ));
     },
@@ -808,6 +809,20 @@ function Instances() {
                                   <DropdownMenuItem onSelect={() => setSelectedRuntime(inventoryItem)}>
                                     <Info />Inspect inventory record
                                   </DropdownMenuItem>
+                                  {permissions.canDeleteAgents ? (
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      disabled={inventoryItem.status === "DESTROYING"}
+                                      onSelect={() => setDeletingInstance({
+                                        id: inventoryItem.sourceId,
+                                        name: inventoryItem.name,
+                                        retainsMemory: false,
+                                      })}
+                                    >
+                                      <Trash2 />
+                                      {inventoryItem.status === "DESTROYING" ? "Deletion in progress" : "Delete Agent"}
+                                    </DropdownMenuItem>
+                                  ) : null}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </td>
@@ -883,10 +898,29 @@ function Instances() {
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem asChild>
+                                    <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: instance.id }}>
+                                      <Eye />View details
+                                    </Link>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem asChild>
                                     <Link to="/$projectId/agent-garden/$agentId" params={{ projectId, agentId: instance.agentId }}>
                                       <Eye />View Garden Agent
                                     </Link>
                                   </DropdownMenuItem>
+                                  {permissions.canDeleteAgents ? (
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      disabled={instance.status === "DESTROYING"}
+                                      onSelect={() => setDeletingInstance({
+                                        id: instance.id,
+                                        name: instance.name,
+                                        retainsMemory: false,
+                                      })}
+                                    >
+                                      <Trash2 />
+                                      {instance.status === "DESTROYING" ? "Deletion in progress" : "Delete Agent"}
+                                    </DropdownMenuItem>
+                                  ) : null}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </td>
@@ -899,7 +933,6 @@ function Instances() {
                       if (!agent) return null;
                       const platform = getAgentPlatformPresentation(agent.agentPlatform);
                       const personalAssignment = personalByInstanceId.get(agent.id);
-                      const isTemplate = templateInstanceId !== null && agent.id === templateInstanceId;
                       const personalHandle = personalAssignment
                         ? (personalAssignment.user.username && personalAssignment.user.username !== personalAssignment.user.email
                           ? `@${personalAssignment.user.username}`
@@ -926,11 +959,6 @@ function Instances() {
                                   >
                                     {agent.name}
                                   </Link>
-                                  {isTemplate ? (
-                                    <span className="inline-flex shrink-0 items-center rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                                      Template
-                                    </span>
-                                  ) : null}
                                   {personalHandle ? (
                                     <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                                       Personal · {personalHandle}
@@ -975,7 +1003,11 @@ function Instances() {
                               canDelete={permissions.canDeleteAgents}
                               canUseTerminal={permissions.canUseAgentTerminal}
                               instance={agent}
-                              onDelete={() => setDeletingInstance(agent)}
+                              onDelete={() => setDeletingInstance({
+                                id: agent.id,
+                                name: agent.name,
+                                retainsMemory: Boolean(agent.durableMemoryId),
+                              })}
                             />
                           </td>
                         </tr>
@@ -1022,7 +1054,7 @@ function Instances() {
         <DeleteInstanceSheet
           open
           instanceName={deletingInstance.name}
-          retainsMemory={Boolean(deletingInstance.durableMemoryId)}
+          retainsMemory={deletingInstance.retainsMemory}
           deleting={remove.isPending}
           onOpenChange={(open) => {
             if (!open) setDeletingInstance(undefined);

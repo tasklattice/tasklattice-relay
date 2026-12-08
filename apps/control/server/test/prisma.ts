@@ -3,6 +3,7 @@ import codexHarnessMigration from "../../prisma/migrations/20261130010000_codex_
 import claudeHarnessMigration from "../../prisma/migrations/20261130020000_claude_harness/migration.sql?raw";
 import openclawHarnessMigration from "../../prisma/migrations/20261130030000_openclaw_fabric_harness/migration.sql?raw";
 import personalHermesMigration from "../../prisma/migrations/20261205000000_personal_hermes_template/migration.sql?raw";
+import personalHermesPersonaMigration from "../../prisma/migrations/20261208000000_personal_hermes_persona/migration.sql?raw";
 import codingMemoryMigration from "../../prisma/migrations/20261024220000_coding_agent_memory/migration.sql?raw";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -101,6 +102,7 @@ export function createTestPrisma(): PrismaClient {
   memory.public.none(claudeHarnessMigration);
   memory.public.none(openclawHarnessMigration);
   memory.public.none(personalHermesMigration);
+  memory.public.none(personalHermesPersonaMigration);
   memory.public.none("UPDATE tasklattice.projects SET name = 'admin' WHERE id = 'individual';");
   memory.public.none("DELETE FROM tasklattice.skills WHERE project_id = 'individual';");
   for (const [sortOrder, skill] of developmentResourceCatalog.skills.entries()) {

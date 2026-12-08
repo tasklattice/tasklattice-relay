@@ -931,4 +931,32 @@ describe("ResourceCatalogService", () => {
       expect(persona.systemPrompt).toMatch(/^##\s*Output Format/m);
     }
   });
+
+  it("syncs newly added and upgraded built-in vendor skills into existing Projects", async () => {
+    const store = createTestStore();
+    await store.deleteSkillDefinition("asd-ste100");
+    await store.deleteSkillDefinition("design-taste-frontend");
+    const incident = await store.getSkillDefinition("incident-triage");
+    expect(incident).toBeDefined();
+    await store.saveSkillDefinition({
+      ...incident!,
+      version: "2.2.0",
+      endpoint: "tali+postgresql://skill-artifacts/incident-triage/2.2.0",
+    });
+    await store.saveSkillDefinition({
+      ...incident!,
+      id: "onboarding-guidance",
+      name: "Onboarding Guidance",
+      version: "1.1.0",
+      endpoint: "tali+postgresql://skill-artifacts/onboarding-guidance/1.1.0",
+    });
+
+    const service = new ResourceCatalogService(store);
+    const catalog = await service.catalog();
+
+    expect(catalog.skills.some((s) => s.id === "asd-ste100" && s.version === "0.4.0")).toBe(true);
+    expect(catalog.skills.some((s) => s.id === "design-taste-frontend" && s.version === "2.0.0")).toBe(true);
+    expect(catalog.skills.find((s) => s.id === "incident-triage")?.version).toBe("3.0.0");
+    expect(catalog.skills.some((s) => s.id === "onboarding-guidance")).toBe(false);
+  });
 });

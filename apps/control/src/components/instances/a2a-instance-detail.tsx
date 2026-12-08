@@ -61,12 +61,14 @@ function workProfileLabel(role: AgentInstanceRole) {
 
 function A2aHeader({
   detail,
+  canDelete,
   canManage,
   refreshing,
   onRefresh,
   onDelete,
 }: {
   detail: ServiceAgentInstanceDetail;
+  canDelete: boolean;
   canManage: boolean;
   refreshing: boolean;
   onRefresh: () => void;
@@ -117,7 +119,7 @@ function A2aHeader({
               {refreshing ? "Rediscovering…" : "Rediscover Agent Card"}
             </Button>
           )}
-          {detail.kind === "A2A" ? (
+          {detail.kind === "A2A" || canDelete ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline">
@@ -125,22 +127,31 @@ function A2aHeader({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem asChild>
-                  <Link
-                    to="/$projectId/agent-garden/$agentId"
-                    params={{ projectId, agentId: detail.definition.id }}
+                {detail.kind === "A2A" ? (
+                  <>
+                    <DropdownMenuItem asChild>
+                      <Link
+                        to="/$projectId/agent-garden/$agentId"
+                        params={{ projectId, agentId: detail.definition.id }}
+                      >
+                        <FileJson /> View definition
+                      </Link>
+                    </DropdownMenuItem>
+                    {canDelete ? <DropdownMenuSeparator /> : null}
+                  </>
+                ) : null}
+                {canDelete ? (
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    disabled={detail.status === "DESTROYING"}
+                    onSelect={onDelete}
                   >
-                    <FileJson /> View definition
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  disabled={!canManage}
-                  onSelect={onDelete}
-                >
-                  <Trash2 /> Remove Instance
-                </DropdownMenuItem>
+                    <Trash2 />{" "}
+                    {detail.status === "DESTROYING"
+                      ? "Deletion in progress"
+                      : "Remove Instance"}
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
@@ -469,11 +480,13 @@ function A2aLogs({
 
 export function A2aInstanceDetail({
   activeTab,
+  canDelete,
   canManage,
   canViewLogs,
   detail,
 }: {
   activeTab: InstanceDetailTab;
+  canDelete: boolean;
   canManage: boolean;
   canViewLogs: boolean;
   detail: ServiceAgentInstanceDetail;
@@ -518,16 +531,7 @@ export function A2aInstanceDetail({
     },
   });
   const remove = useMutation({
-    mutationFn: () => {
-      if (detail.kind !== "A2A") {
-        return Promise.reject(
-          new Error("Project Agents are managed in Agent Developer."),
-        );
-      }
-      return detail.definition.source === "BUILT_IN"
-        ? api.removeGardenInstance(detail.id)
-        : api.removeGardenAgent(detail.definition.id);
-    },
+    mutationFn: () => api.deleteInstance(detail.id),
     onSuccess: async () => {
       await Promise.all(
         ["agent-garden", "agents", "runtime-inventory"].map((key) =>
@@ -551,6 +555,7 @@ export function A2aInstanceDetail({
     <div>
       <A2aHeader
         detail={observedDetail}
+        canDelete={canDelete}
         canManage={canManage}
         refreshing={refresh.isPending}
         onRefresh={() => {
@@ -644,7 +649,7 @@ export function A2aInstanceDetail({
           ) : null}
         </div>
       </EntitySheet>
-      {canManage && detail.kind === "A2A" ? (
+      {canDelete ? (
         <DeleteInstanceSheet
           open={deleteOpen}
           onOpenChange={setDeleteOpen}

@@ -4,10 +4,15 @@ import { ProblemError } from "../http/problem-error";
 import { errorResponse, jsonResponse } from "../http/responses";
 import { ProjectService } from "../projects/project-service";
 import { ProjectStore } from "../projects/project-store";
+import { ProjectAgentRuntimeService } from "../runtime-bridge/project-agent-runtime-service";
 import { getMemoryService } from "../services";
 import { PersonalHermesService } from "./personal-hermes-service";
 
-const templateSchema = z.object({ templateInstanceId: z.string().min(1).max(160).nullable() }).strict();
+const settingsSchema = z.object({
+  personaId: z.string().trim().min(1).max(64).nullable(),
+  modelRoutingId: z.string().trim().min(1).max(160).nullable().optional(),
+  memory: z.enum(["durable", "native"]).optional(),
+}).strict();
 
 type PersonalHermesOperation =
   | "status"
@@ -50,8 +55,12 @@ export async function handlePersonalHermes(request: Request, operation: Personal
       case "settings": return jsonResponse(await service.settings(), { headers });
       case "directory": return jsonResponse(await service.directory(), { headers });
       case "set-template": {
-        const { templateInstanceId } = templateSchema.parse(await request.json().catch(() => null));
-        return jsonResponse(await service.setTemplate(templateInstanceId), { headers });
+        const parsed = settingsSchema.parse(await request.json().catch(() => null));
+        return jsonResponse(await service.saveConfig({
+          personaId: parsed.personaId,
+          ...(parsed.modelRoutingId !== undefined ? { modelRoutingId: parsed.modelRoutingId } : {}),
+          ...(parsed.memory !== undefined ? { memory: parsed.memory } : {}),
+        }), { headers });
       }
       case "memory": {
         const personal = await service.findPersonalInstance(userId);
@@ -149,7 +158,16 @@ export async function handlePersonalHermes(request: Request, operation: Personal
           }))
           .sort((left, right) => Number(right.bound) - Number(left.bound) || left.name.localeCompare(right.name));
 
+        const a2aPeers = await new ProjectAgentRuntimeService(projectId)
+          .listPeers(personal.id)
+          .catch(() => []);
         const tools = [
+          ...a2aPeers.map((peer) => ({
+            id: peer.name,
+            name: peer.name,
+            category: "A2A Agent",
+            description: peer.description || `Delegate task via A2A 1.0 to ${peer.name} (${peer.id}).`,
+          })),
           ...(personal.durableMemoryId
             ? [{
               id: "memory",

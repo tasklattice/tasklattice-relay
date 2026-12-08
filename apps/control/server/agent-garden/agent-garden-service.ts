@@ -976,12 +976,12 @@ export class AgentGardenService {
           projectId: this.store.projectId,
           id,
           kind: "PROJECT_AGENT",
-          deletedAt: null,
         },
         select: { payload: true },
       });
       if (!projectAgent) return false;
       const stored = projectAgent.payload as Record<string, unknown>;
+      if (typeof stored.deletionCompletedAt === "string") return false;
       const namespace = typeof stored.runtimeNamespace === "string"
         ? stored.runtimeNamespace
         : null;
@@ -997,7 +997,6 @@ export class AgentGardenService {
           projectId: this.store.projectId,
           id,
           kind: "PROJECT_AGENT",
-          deletedAt: null,
         },
         data: {
           deletedAt: removedAt,
@@ -1005,6 +1004,7 @@ export class AgentGardenService {
           payload: {
             ...stored,
             status: "DESTROYING",
+            deletionCompletedAt: removedAt.toISOString(),
             updatedAt: removedAt.toISOString(),
             logs: [...logs, "Instance runtime removed."].slice(-100),
           } as Prisma.InputJsonValue,

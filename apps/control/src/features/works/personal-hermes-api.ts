@@ -47,14 +47,40 @@ export interface PersonalHermesAssignment {
   };
 }
 
+export interface PersonalHermesConfig {
+  personaId: string;
+  modelRoutingId: string | null;
+  memory: PersonalHermesMemory;
+}
+
+export interface PersonalHermesPersonaOption {
+  id: string;
+  name: string;
+  roleLabel: string;
+  description: string;
+  icon: string;
+  skillCount: number;
+  mcpCount: number;
+  knowledgeCount: number;
+}
+
+export interface PersonalHermesRoutingOption {
+  id: string;
+  name: string;
+  status: string;
+  isDefault: boolean;
+}
+
 export interface PersonalHermesDirectory {
-  templateInstanceId: string | null;
+  personaId: string | null;
   assignments: PersonalHermesAssignment[];
 }
 
 export interface PersonalHermesSettings {
-  templateInstanceId: string | null;
-  templates: Array<{ id: string; name: string; memory: PersonalHermesMemory }>;
+  config: PersonalHermesConfig | null;
+  personas: PersonalHermesPersonaOption[];
+  modelRoutings: PersonalHermesRoutingOption[];
+  durableMemoryAvailable: boolean;
   assignments: PersonalHermesAssignment[];
 }
 

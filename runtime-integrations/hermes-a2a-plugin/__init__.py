@@ -42,9 +42,10 @@ DISCOVER_SCHEMA = {
 CALL_SCHEMA = {
     "name": "a2a_call",
     "description": (
-        "Delegate a bounded task to one callable Project A2A Instance. First create "
-        "a blocked Hermes Kanban task assigned to 'tali-a2a'; this tool atomically "
-        "claims it as running and writes dispatch start/success/failure to the card."
+        "Delegate a bounded task to one callable Project A2A Instance. "
+        "When running with a Hermes Kanban task assigned to 'tali-a2a', pass its "
+        "task_id to atomically claim and audit dispatch; otherwise omit task_id "
+        "for direct delegation."
     ),
     "parameters": {
         "type": "object",
@@ -54,7 +55,7 @@ CALL_SCHEMA = {
             "task_id": {
                 "type": "string",
                 "description": (
-                    "Existing blocked/ready Kanban task assigned to the reserved "
+                    "Optional existing blocked/ready Kanban task assigned to the reserved "
                     "'tali-a2a' assignee, or a running task already owned by this tool."
                 ),
             },
@@ -67,7 +68,7 @@ CALL_SCHEMA = {
                 "description": "Optional Hermes Kanban board name.",
             },
         },
-        "required": ["agent", "message", "task_id"],
+        "required": ["agent", "message"],
         "additionalProperties": False,
     },
 }
@@ -197,44 +198,51 @@ def _handle_discover(args: dict, **kwargs) -> str:  # noqa: ARG001
 
 def _handle_call(args: dict, **kwargs) -> str:  # noqa: ARG001
     peer = _peer(args.get("agent"))
-    task_id = args.get("task_id")
+    raw_task_id = args.get("task_id")
+    task_id = raw_task_id.strip() if isinstance(raw_task_id, str) and raw_task_id.strip() else None
     board = args.get("board")
-    _claim_kanban_task(task_id, peer.timeout_seconds, board)
-    _kanban_comment(
-        task_id,
-        f"A2A dispatch started for Project Agent '{peer.name}'.",
-        board,
-    )
+    if task_id:
+        _claim_kanban_task(task_id, peer.timeout_seconds, board)
+        _kanban_comment(
+            task_id,
+            f"A2A dispatch started for Project Agent '{peer.name}'.",
+            board,
+        )
     try:
         result = send_message(peer, args.get("message"), args.get("context_id"))
     except Exception as exc:
         safe_error = exc if isinstance(exc, A2AClientError) else A2AClientError(
             f"Unexpected A2A client failure ({type(exc).__name__})"
         )
-        try:
-            _kanban_comment(
-                task_id,
-                f"A2A dispatch failed for Project Agent '{peer.name}'. "
-                "See the Supervisor tool result for details.",
-                board,
-            )
-        except Exception:
-            pass
+        if task_id:
+            try:
+                _kanban_comment(
+                    task_id,
+                    f"A2A dispatch failed for Project Agent '{peer.name}'. "
+                    "See the Supervisor tool result for details.",
+                    board,
+                )
+            except Exception:
+                pass
         raise safe_error
-    evidence = []
-    if result.get("remote_task_id"):
-        evidence.append(f"remote_task_id={result['remote_task_id']}")
-    if result.get("context_id"):
-        evidence.append(f"context_id={result['context_id']}")
-    if result.get("remote_status"):
-        evidence.append(f"status={result['remote_status']}")
-    suffix = f" ({', '.join(evidence)})" if evidence else ""
-    _kanban_comment(
-        task_id,
-        f"A2A dispatch returned from Project Agent '{peer.name}'{suffix}.",
-        board,
-    )
-    return _json({"ok": True, "agent": peer.name, "task_id": task_id, **result})
+    if task_id:
+        evidence = []
+        if result.get("remote_task_id"):
+            evidence.append(f"remote_task_id={result['remote_task_id']}")
+        if result.get("context_id"):
+            evidence.append(f"context_id={result['context_id']}")
+        if result.get("remote_status"):
+            evidence.append(f"status={result['remote_status']}")
+        suffix = f" ({', '.join(evidence)})" if evidence else ""
+        _kanban_comment(
+            task_id,
+            f"A2A dispatch returned from Project Agent '{peer.name}'{suffix}.",
+            board,
+        )
+    payload: dict[str, Any] = {"ok": True, "agent": peer.name, **result}
+    if task_id:
+        payload["task_id"] = task_id
+    return _json(payload)
 
 
 def register(ctx) -> None:
@@ -246,7 +254,7 @@ def register(ctx) -> None:
     ):
         ctx.register_tool(
             name=name,
-            toolset="a2a",
+            toolset="tali-a2a",
             schema=schema,
             handler=handler,
             emoji=emoji,

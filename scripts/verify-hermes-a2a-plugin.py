@@ -107,7 +107,7 @@ def main() -> None:
             manager = get_plugin_manager()
             loaded = manager._plugins.get("tali-a2a")  # compatibility assertion
             expected = {"a2a_list", "a2a_discover", "a2a_call"}
-            actual = set(registry.get_tool_names_for_toolset("a2a"))
+            actual = set(registry.get_tool_names_for_toolset("tali-a2a"))
             if loaded is None or not loaded.enabled or loaded.error:
                 raise RuntimeError(f"tali-a2a plugin did not load: {loaded}")
             if actual != expected:

@@ -302,7 +302,7 @@ export class ProjectStore {
         id: record.id,
         payload: jsonInput(record),
       },
-      update: { payload: jsonInput(record) },
+      update: { payload: jsonInput(record), deletedAt: null },
     });
     return record;
   }

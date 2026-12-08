@@ -151,6 +151,7 @@ function AgentDetail() {
     return (
       <A2aInstanceDetail
         activeTab={activeTab}
+        canDelete={permissions.canDeleteAgents}
         canManage={permissions.canManageResources}
         canViewLogs={permissions.canViewAgentLogs}
         detail={detail.data}

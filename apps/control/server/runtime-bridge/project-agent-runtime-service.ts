@@ -4,12 +4,15 @@ import {
   expertAgentVersionSnapshotSchema,
   getAgentPlatformDefinition,
   isAgentPlatformId,
+  isServiceServingMode,
   projectAgentRuntimeInstanceSchema,
   type A2aAgentInstance,
   type AgentGardenEntry,
   type AgentGardenSkill,
   type ExpertAgentVersionSnapshot,
+  type HarnessServingMode,
 } from "@tali/contracts";
+import { runnerRequest } from "../agent-ui/access";
 import { getControlConfig } from "../config/control-config";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
@@ -45,6 +48,16 @@ interface ResolvedExpertAgent {
   versionNumber: number;
   versionId: string;
   snapshot: ExpertAgentVersionSnapshot;
+}
+
+interface ResolvedServiceInstance {
+  id: string;
+  name: string;
+  description: string;
+  agentPlatform: string;
+  servingMode: HarnessServingMode;
+  sandboxName: string;
+  skillIds: string[];
 }
 
 function expertDelegationMetadata(snapshot: ExpertAgentVersionSnapshot) {
@@ -116,12 +129,14 @@ export class ProjectAgentRuntimeService {
     readonly projectId: string,
     private readonly db: PrismaClient = prisma(),
     private readonly secrets: SecretStore = createSecretStore(),
+    private readonly serviceRequest: typeof runnerRequest = runnerRequest,
   ) {}
 
   async listPeers(coordinatorInstanceId: string): Promise<ProjectA2aPeer[]> {
-    const [instances, experts] = await Promise.all([
+    const [instances, experts, serviceInstances] = await Promise.all([
       this.instances(coordinatorInstanceId),
       this.expertAgents(coordinatorInstanceId),
+      this.serviceInstances(coordinatorInstanceId),
     ]);
     return [...instances.map(({ agent, instance }) => {
       return {
@@ -145,6 +160,25 @@ export class ProjectAgentRuntimeService {
         description: capability,
         tags: [expert.snapshot.execution.mode.toLowerCase()],
       })),
+    })), ...serviceInstances.map((svc) => ({
+      id: svc.id,
+      name: svc.name,
+      description: svc.description || `${svc.name} (${svc.agentPlatform} ${svc.servingMode} A2A agent)`,
+      protocolVersion: "1.0" as const,
+      timeoutSeconds: 120,
+      skills: svc.skillIds.length
+        ? svc.skillIds.map((skillId) => ({
+            id: skillId,
+            name: skillId,
+            description: `Bound skill ${skillId}`,
+            tags: [svc.agentPlatform, svc.servingMode],
+          }))
+        : [{
+            id: `${svc.agentPlatform}-service`,
+            name: svc.name,
+            description: svc.description || `Callable ${svc.agentPlatform} service agent`,
+            tags: [svc.agentPlatform, svc.servingMode],
+          }],
     }))];
   }
 
@@ -206,6 +240,39 @@ export class ProjectAgentRuntimeService {
         })),
       };
     }
+    const svc = await this.serviceInstance(coordinatorInstanceId, agentId);
+    if (svc) {
+      return {
+        name: svc.name,
+        description: svc.description || `${svc.name} (${svc.agentPlatform} ${svc.servingMode} A2A agent)`,
+        version: "1.0.0",
+        supportedInterfaces: [{
+          url: publicEndpoint,
+          protocolBinding: "JSONRPC",
+          protocolVersion: "1.0",
+        }],
+        capabilities: {
+          streaming: false,
+          pushNotifications: false,
+          extendedAgentCard: false,
+        },
+        defaultInputModes: ["text/plain"],
+        defaultOutputModes: ["text/plain"],
+        skills: svc.skillIds.length
+          ? svc.skillIds.map((skillId) => ({
+              id: skillId,
+              name: skillId,
+              description: `Bound skill ${skillId}`,
+              tags: [svc.agentPlatform, svc.servingMode],
+            }))
+          : [{
+              id: `${svc.agentPlatform}-service`,
+              name: svc.name,
+              description: svc.description || `Callable ${svc.agentPlatform} service agent`,
+              tags: [svc.agentPlatform, svc.servingMode],
+            }],
+      };
+    }
     const { agent, instance } = await this.instance(
       coordinatorInstanceId,
       agentId,
@@ -239,6 +306,8 @@ export class ProjectAgentRuntimeService {
   ): Promise<{ body: unknown; status: number }> {
     const expert = await this.expertAgent(coordinatorInstanceId, agentId);
     if (expert) return this.sendExpertMessage(expert, payload);
+    const svc = await this.serviceInstance(coordinatorInstanceId, agentId);
+    if (svc) return this.sendServiceInstanceMessage(svc, payload);
     const { agent, instance } = await this.instance(
       coordinatorInstanceId,
       agentId,
@@ -319,6 +388,103 @@ export class ProjectAgentRuntimeService {
           };
     }
     return { status: response.status, body };
+  }
+
+  private async sendServiceInstanceMessage(
+    svc: ResolvedServiceInstance,
+    payload: unknown,
+  ): Promise<{ body: unknown; status: number }> {
+    const namespace = await this.runtimeNamespace();
+    const response = await this.serviceRequest(
+      svc.sandboxName,
+      namespace,
+      "/a2a",
+      {
+        method: "POST",
+        headers: {
+          accept: "application/a2a+json, application/json",
+          "content-type": "application/json",
+          "a2a-version": "1.0",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(180_000),
+      },
+    );
+    const text = await limitedResponseText(response);
+    let body: unknown = text;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      if (response.ok) {
+        return {
+          status: 502,
+          body: jsonRpcError(
+            requestId(payload),
+            -32002,
+            "The callable service Agent returned a non-JSON response.",
+          ),
+        };
+      }
+    }
+    return { status: response.status, body };
+  }
+
+  private async serviceInstances(
+    coordinatorInstanceId: string,
+  ): Promise<ResolvedServiceInstance[]> {
+    await this.requireCoordinator(coordinatorInstanceId);
+    const rows = await this.db.agentRecord.findMany({
+      where: {
+        projectId: this.projectId,
+        kind: "SUPERVISOR",
+        deletedAt: null,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, payload: true },
+    });
+    const results: ResolvedServiceInstance[] = [];
+    for (const row of rows) {
+      if (row.id === coordinatorInstanceId) continue;
+      if (!row.payload || typeof row.payload !== "object" || Array.isArray(row.payload)) {
+        continue;
+      }
+      const raw = row.payload as Record<string, unknown>;
+      const servingMode = typeof raw.servingMode === "string"
+        ? (raw.servingMode as HarnessServingMode)
+        : undefined;
+      if (
+        raw.status !== "READY"
+        || !isServiceServingMode(servingMode)
+        || typeof raw.sandboxName !== "string"
+        || !raw.sandboxName.trim()
+        || typeof raw.name !== "string"
+        || !raw.name.trim()
+      ) {
+        continue;
+      }
+      const skillIds = Array.isArray(raw.skillIds)
+        ? raw.skillIds.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [];
+      results.push({
+        id: row.id,
+        name: raw.name.trim(),
+        description: typeof raw.description === "string" ? raw.description.trim() : "",
+        agentPlatform: typeof raw.agentPlatform === "string" ? raw.agentPlatform : "codex",
+        servingMode: servingMode!,
+        sandboxName: raw.sandboxName.trim(),
+        skillIds,
+      });
+    }
+    return results;
+  }
+
+  private async serviceInstance(
+    coordinatorInstanceId: string,
+    agentId: string,
+  ): Promise<ResolvedServiceInstance | undefined> {
+    return (await this.serviceInstances(coordinatorInstanceId)).find(
+      (svc) => svc.id === agentId || svc.name === agentId,
+    );
   }
 
   async sendExpertAgentMessage(

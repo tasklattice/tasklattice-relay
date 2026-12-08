@@ -136,9 +136,59 @@ export class ResourceCatalogService {
       ?? new VectorDocumentService(store, this.vectorDatabase);
   }
 
+  private static readonly retiredBuiltInSkillIds = new Set([
+    "onboarding-guidance",
+  ]);
+
+  private static isVendorManagedEndpoint(endpoint: string | undefined): boolean {
+    return !endpoint
+      || endpoint.startsWith("tali+postgresql://skill-artifacts/")
+      || endpoint.startsWith("https://skills.internal.example/");
+  }
+
+  private async ensureBuiltInVendorSkills(): Promise<SkillDefinition[]> {
+    const stored = await this.store.listSkillDefinitions();
+    const byId = new Map(stored.map((skill) => [skill.id, skill]));
+    let mutated = false;
+
+    for (const retiredId of ResourceCatalogService.retiredBuiltInSkillIds) {
+      const stale = byId.get(retiredId);
+      if (stale && ResourceCatalogService.isVendorManagedEndpoint(stale.endpoint)) {
+        await this.store.deleteSkillDefinition(retiredId);
+        byId.delete(retiredId);
+        mutated = true;
+      }
+    }
+
+    for (const builtIn of developmentResourceCatalog.skills) {
+      const existing = byId.get(builtIn.id);
+      if (!existing) {
+        const saved = await this.store.saveSkillDefinition(builtIn);
+        byId.set(builtIn.id, saved);
+        mutated = true;
+        continue;
+      }
+      if (
+        ResourceCatalogService.isVendorManagedEndpoint(existing.endpoint)
+        && (existing.version !== builtIn.version
+          || existing.endpoint?.startsWith("https://skills.internal.example/"))
+      ) {
+        const saved = await this.store.saveSkillDefinition(builtIn);
+        byId.set(builtIn.id, saved);
+        mutated = true;
+      }
+    }
+
+    return mutated ? this.store.listSkillDefinitions() : stored;
+  }
+
   async catalog(): Promise<ResourceCatalog> {
+    const skills = await this.ensureBuiltInVendorSkills();
     return {
-      skills: [developmentResourceCatalog.skills.find(skill => skill.id === hindsightCodingSkillId)!, ...(await this.store.listSkillDefinitions()).filter(skill => skill.id !== hindsightCodingSkillId)],
+      skills: [
+        developmentResourceCatalog.skills.find((skill) => skill.id === hindsightCodingSkillId)!,
+        ...skills.filter((skill) => skill.id !== hindsightCodingSkillId),
+      ],
       mcpServers: await this.store.listMcpServerDefinitions(),
       mcpRegistryServers: builtInMcpRegistryServers,
       vectorDatabases: await this.store.listKnowledgeSourceDefinitions(),
@@ -207,9 +257,13 @@ export class ResourceCatalogService {
   }
 
   async verifySkillArtifact(id: string, requestedVersion?: string): Promise<SkillDefinition> {
-    const skill = id === hindsightCodingSkillId
-      ? developmentResourceCatalog.skills.find(skill => skill.id === id)
+    let skill = id === hindsightCodingSkillId
+      ? developmentResourceCatalog.skills.find((item) => item.id === id)
       : await this.store.getSkillDefinition(id);
+    if (!skill && developmentResourceCatalog.skills.some((item) => item.id === id)) {
+      await this.ensureBuiltInVendorSkills();
+      skill = await this.store.getSkillDefinition(id);
+    }
     if (!skill) throw new Error("Skill was not found.");
     const version = requestedVersion ?? skill.version;
     if (requestedVersion && requestedVersion !== skill.version) {

@@ -57,9 +57,19 @@ export async function prepareA2aDeletion(
     });
   } else {
     const instance = await transaction.agentRecord.findFirst({
-      where: { projectId, id: input.id, kind: "A2A" },
+      where: { projectId, id: input.id, kind: { in: ["A2A", "PROJECT_AGENT"] } },
     });
     if (!instance) return false;
+    if (instance.kind === "PROJECT_AGENT") {
+      if (!instance.deletedAt) {
+        const payload = instance.payload as Record<string, Prisma.InputJsonValue>;
+        await transaction.agentRecord.update({
+          where: { projectId_id: { projectId, id: instance.id } },
+          data: { deletedAt: new Date(), payload: { ...payload, status: "DESTROYING" } },
+        });
+      }
+      return true;
+    }
     // A repeated delete must not cancel an explicitly created replacement.
     alreadyDeleted = Boolean(instance.deletedAt);
     agentId = instance.catalogAgentId;
