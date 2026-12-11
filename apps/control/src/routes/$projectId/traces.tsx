@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
@@ -24,11 +24,28 @@ import { TraceWorkbench } from "@/features/traces/trace-workbench";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
+import { cn } from "@/lib/utils";
+
+type TraceTimeRange = "1h" | "1d" | "7d" | "30d" | "all";
+
+const TRACE_RANGES: ReadonlyArray<{ id: TraceTimeRange; label: string; ms: number | null }> = [
+  { id: "1h", label: "1h", ms: 3_600_000 },
+  { id: "1d", label: "1d", ms: 86_400_000 },
+  { id: "7d", label: "7d", ms: 7 * 86_400_000 },
+  { id: "30d", label: "30d", ms: 30 * 86_400_000 },
+  { id: "all", label: "All", ms: null },
+];
+
+const traceRangeSearch = z.preprocess(
+  (value) => typeof value === "string" && ["1h", "1d", "7d", "30d", "all"].includes(value) ? value : undefined,
+  z.enum(["1h", "1d", "7d", "30d", "all"]).optional(),
+);
 
 export const Route = createFileRoute("/$projectId/traces")({
   component: TracesPage,
   validateSearch: z.object({
     traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    range: traceRangeSearch,
   }),
 });
 
@@ -69,6 +86,7 @@ function TracesPage() {
   const scope = useProjectQueryScope();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const range: TraceTimeRange = search.range ?? "all";
   const [selectedTraceId, setSelectedTraceId] = useState(search.traceId ?? "");
   const traces = useQuery({
     queryKey: scope.key("traces"),
@@ -76,13 +94,38 @@ function TracesPage() {
     retry: false,
   });
 
+  const filteredTraces = useMemo(() => {
+    const all = traces.data?.data ?? [];
+    const windowMs = TRACE_RANGES.find((r) => r.id === range)?.ms ?? null;
+    if (windowMs === null) return all;
+    const cutoff = Date.now() - windowMs;
+    return all.filter((trace) => {
+      const ts = Date.parse(trace.startTime);
+      return Number.isNaN(ts) || ts >= cutoff;
+    });
+  }, [range, traces.data]);
+
+  const setRange = (nextRange: TraceTimeRange) => {
+    void navigate({
+      replace: true,
+      search: (prev) => ({
+        ...prev,
+        range: nextRange === "all" ? undefined : nextRange,
+      }),
+    });
+  };
+
   useEffect(() => {
-    if (!selectedTraceId && traces.data?.data[0]) {
-      const traceId = traces.data.data[0].traceId;
+    if (!filteredTraces.length) return;
+    if (!selectedTraceId || !filteredTraces.some((trace) => trace.traceId === selectedTraceId)) {
+      const traceId = filteredTraces[0]!.traceId;
       setSelectedTraceId(traceId);
-      void navigate({ replace: true, search: { traceId } });
+      void navigate({
+        replace: true,
+        search: (prev) => ({ ...prev, traceId }),
+      });
     }
-  }, [navigate, selectedTraceId, traces.data]);
+  }, [filteredTraces, navigate, selectedTraceId]);
 
   useEffect(() => {
     if (search.traceId && search.traceId !== selectedTraceId) {
@@ -92,17 +135,20 @@ function TracesPage() {
 
   const selectTrace = (traceId: string) => {
     setSelectedTraceId(traceId);
-    void navigate({ replace: true, search: { traceId } });
+    void navigate({
+      replace: true,
+      search: (prev) => ({ ...prev, traceId }),
+    });
   };
 
   const detail = useQuery({
     queryKey: scope.key("trace", selectedTraceId),
     queryFn: () => api.getTrace(selectedTraceId),
-    enabled: Boolean(selectedTraceId),
+    enabled: Boolean(selectedTraceId) && filteredTraces.some((trace) => trace.traceId === selectedTraceId),
     retry: false,
   });
 
-  const selectedSummary = traces.data?.data.find((trace) => trace.traceId === selectedTraceId);
+  const selectedSummary = filteredTraces.find((trace) => trace.traceId === selectedTraceId);
   const error = traces.error ?? detail.error;
   const retry = () => {
     void traces.refetch();
@@ -114,13 +160,40 @@ function TracesPage() {
       <PageHeader
         title="Traces"
         description="Execution timelines, outcomes, and failures for Agent runs."
+        actions={
+          <div
+            role="group"
+            aria-label="Trace time range"
+            className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+          >
+            {TRACE_RANGES.map((item) => {
+              const active = range === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setRange(item.id)}
+                  className={cn(
+                    "h-8 rounded-md px-2.5 font-mono text-xs transition-colors",
+                    active
+                      ? "bg-background font-semibold text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        }
       />
 
       {traces.isPending ? (
         <TracePageSkeleton />
       ) : error ? (
         <TraceLoadError message={error.message} onRetry={retry} />
-      ) : traces.data?.data.length ? (
+      ) : filteredTraces.length ? (
         <>
           <section className="flex flex-col gap-3 border border-border/70 bg-background px-4 py-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Trace selection">
             <div className="flex min-w-0 items-center gap-3">
@@ -146,7 +219,7 @@ function TracesPage() {
                   <SelectValue placeholder="Select trace" />
                 </SelectTrigger>
                 <SelectContent align="end">
-                  {traces.data.data.map((trace) => (
+                  {filteredTraces.map((trace) => (
                     <SelectItem key={trace.traceId} value={trace.traceId}>
                       <span className="flex min-w-0 items-center gap-2">
                         <span className={trace.status === "error" ? "size-2 rounded-full bg-destructive" : "size-2 rounded-full bg-emerald-500"} />
@@ -169,8 +242,19 @@ function TracesPage() {
         <section className="grid place-items-center rounded-lg border border-dashed px-6 py-12 text-center">
           <div>
             <FlaskConical className="mx-auto size-6 text-muted-foreground" />
-            <h2 className="mt-3 font-sans text-base font-semibold">No Agent traces yet</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Run an Agent you own or maintain; its relation-scoped Trace will appear here.</p>
+            <h2 className="mt-3 font-sans text-base font-semibold">
+              {traces.data?.data.length ? `No traces in the last ${range}` : "No Agent traces yet"}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {traces.data?.data.length
+                ? "Try widening the time window to see older runs."
+                : "Run an Agent you own or maintain; its relation-scoped Trace will appear here."}
+            </p>
+            {traces.data?.data.length ? (
+              <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => setRange("all")}>
+                Show all traces
+              </Button>
+            ) : null}
           </div>
         </section>
       )}
