@@ -516,6 +516,7 @@ model AuthVerification {
 model Project {
   works WorkRecord[]
   resourceOperations ResourceOperationRecord[]
+  agentTrajectories AgentTrajectoryRecord[]
   id                                  String    @id
   name                                String
   avatar                              String?
@@ -1978,5 +1979,42 @@ model WorkRunRecord {
   work WorkRecord @relation(fields: [projectId, workId], references: [projectId, id], onDelete: Cascade)
   @@index([status, createdAt])
   @@map("work_runs")
+  @@schema("tasklattice")
+}
+
+model AgentTrajectoryRecord {
+  id               String    @id
+  projectId        String    @map("project_id")
+  memoryId         String?   @map("memory_id")
+  instanceId       String    @map("instance_id")
+  userId           String    @map("user_id")
+  sessionId        String    @map("session_id")
+  messageKey       String    @map("message_key")
+  modelRoutingId   String?   @map("model_routing_id")
+  modelAlias       String?   @map("model_alias")
+  userPrompt       String    @map("user_prompt")
+  assistantReply   String    @map("assistant_reply")
+  recalledMemories Json      @default("[]") @map("recalled_memories")
+  steps            Json      @default("[]")
+  feedbackRating   String?   @map("feedback_rating")
+  feedbackTags     Json      @default("[]") @map("feedback_tags")
+  feedbackNote     String?   @map("feedback_note")
+  feedbackByUserId String?   @map("feedback_by_user_id")
+  feedbackAt       DateTime? @map("feedback_at") @db.Timestamptz(6)
+  syncedToMemory   Boolean   @default(false) @map("synced_to_memory")
+  memoryDocumentId String?   @map("memory_document_id")
+  curationStatus   String    @default("pending") @map("curation_status")
+  curatedBy        String?   @map("curated_by")
+  curatedAt        DateTime? @map("curated_at") @db.Timestamptz(6)
+  curatedNote      String?   @map("curated_note")
+  redacted         Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, sessionId, messageKey])
+  @@index([projectId, memoryId, createdAt])
+  @@index([projectId, curationStatus, feedbackRating])
+  @@map("agent_trajectories")
   @@schema("tasklattice")
 }

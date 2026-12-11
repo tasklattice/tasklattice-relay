@@ -371,6 +371,71 @@ export async function renameHermesConversation(projectId: string, conversationId
   );
 }
 
+export interface HermesConversationFeedbackItem {
+  id: string;
+  rating: "up" | "down" | null;
+  tags: string[];
+  note: string | null;
+  syncedToMemory: boolean;
+  curationStatus: "pending" | "approved" | "excluded";
+}
+
+export async function getHermesConversationFeedback(
+  projectId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<Record<string, HermesConversationFeedbackItem>> {
+  const data = await requestPersonalHermes<{ feedback: Record<string, HermesConversationFeedbackItem> }>(
+    projectId,
+    `${hermesConversationsPath}/${encodeURIComponent(conversationId)}/feedback`,
+    signal ? { signal } : undefined,
+  );
+  return data.feedback ?? {};
+}
+
+export async function submitHermesConversationFeedback(
+  projectId: string,
+  conversationId: string,
+  payload: {
+    messageKey: string;
+    userPrompt: string;
+    assistantReply: string;
+    thinking?: string;
+    toolCalls?: Array<{ tool: string; status: string; preview?: string }>;
+    recalledMemories?: Array<{ id?: string; type?: string; text: string }>;
+    modelRoutingId?: string | null;
+    rating: "up" | "down";
+    tags?: string[];
+    note?: string;
+    syncToMemory?: boolean;
+  },
+): Promise<HermesConversationFeedbackItem> {
+  const saved = await requestPersonalHermes<{
+    id: string;
+    feedbackRating: "up" | "down" | null;
+    feedbackTags: string[];
+    feedbackNote: string | null;
+    syncedToMemory: boolean;
+    curationStatus: "pending" | "approved" | "excluded";
+  }>(
+    projectId,
+    `${hermesConversationsPath}/${encodeURIComponent(conversationId)}/feedback`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  return {
+    id: saved.id,
+    rating: saved.feedbackRating,
+    tags: saved.feedbackTags ?? [],
+    note: saved.feedbackNote ?? null,
+    syncedToMemory: Boolean(saved.syncedToMemory),
+    curationStatus: saved.curationStatus ?? "pending",
+  };
+}
+
 export async function deleteHermesConversation(projectId: string, conversationId: string) {
   return requestPersonalHermes<{ id: string; deleted: boolean }>(
     projectId,

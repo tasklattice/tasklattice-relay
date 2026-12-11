@@ -7,6 +7,8 @@ import { errorResponse, jsonResponse } from "../http/responses";
 import { ProjectService } from "../projects/project-service";
 import { ProjectStore } from "../projects/project-store";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
+import { getMemoryService } from "../services";
+import { AgentTrajectoryService } from "../trajectories/trajectory-service";
 import { personalHermesDashboardRuntime, personalHermesRuntime } from "./personal-hermes-runtime";
 import { PersonalHermesService } from "./personal-hermes-service";
 
@@ -254,6 +256,76 @@ export async function handlePersonalHermesOverview(request: Request) {
         activeTasks: activeTasksCount,
       },
     }, { headers: noStore });
+  } catch (error) {
+    return error instanceof Response ? error : errorResponse(error);
+  }
+}
+
+const conversationFeedbackSchema = z.object({
+  messageKey: z.string().trim().min(1).max(160),
+  userPrompt: z.string().trim().min(1).max(16_000),
+  assistantReply: z.string().trim().min(1).max(32_000),
+  thinking: z.string().max(16_000).optional(),
+  toolCalls: z.array(z.object({
+    tool: z.string().trim().min(1).max(120),
+    status: z.string().trim().min(1).max(40),
+    preview: z.string().max(400).optional(),
+  })).max(32).optional(),
+  recalledMemories: z.array(z.object({
+    id: z.string().max(160).optional(),
+    type: z.string().max(60).optional(),
+    text: z.string().trim().min(1).max(2000),
+  })).max(20).optional(),
+  modelRoutingId: z.string().trim().max(120).nullable().optional(),
+  rating: z.enum(["up", "down"]),
+  tags: z.array(z.string().trim().min(1).max(48)).max(8).optional(),
+  note: z.string().trim().max(2000).optional(),
+  syncToMemory: z.boolean().optional(),
+}).strict();
+
+export async function handlePersonalHermesConversationFeedback(
+  request: Request,
+  operation: "list" | "submit",
+  rawId: string,
+) {
+  try {
+    const parsedId = conversationIdSchema.safeParse(rawId);
+    if (!parsedId.success) {
+      throw new ProblemError(404, "hermes_conversation_not_found", "This Hermes conversation could not be found.");
+    }
+    const { projectId, userId, instance } = await resolveReadyPersonalHermes(request);
+    const service = new AgentTrajectoryService();
+    if (operation === "list") {
+      const feedback = await service.listConversationFeedback(projectId, parsedId.data);
+      return jsonResponse({ feedback }, { headers: noStore });
+    }
+    const input = conversationFeedbackSchema.parse(await request.json().catch(() => null));
+    const memoryId = instance.durableMemoryId ?? null;
+    const memoryService = input.syncToMemory && memoryId
+      ? await getMemoryService(request).catch(() => undefined)
+      : undefined;
+    const modelAlias = input.modelRoutingId ? `tali-routing-${input.modelRoutingId}` : instance.model;
+    const record = await service.recordFeedback({
+      projectId,
+      memoryId,
+      instanceId: instance.id,
+      userId,
+      sessionId: parsedId.data,
+      messageKey: input.messageKey,
+      modelRoutingId: input.modelRoutingId ?? instance.modelRoutingId ?? null,
+      modelAlias: modelAlias ?? null,
+      userPrompt: input.userPrompt,
+      assistantReply: input.assistantReply,
+      thinking: input.thinking,
+      toolCalls: input.toolCalls,
+      recalledMemories: input.recalledMemories,
+      rating: input.rating,
+      tags: input.tags,
+      note: input.note,
+      syncToMemory: input.syncToMemory,
+      memoryService,
+    });
+    return jsonResponse(record, { status: 201, headers: noStore });
   } catch (error) {
     return error instanceof Response ? error : errorResponse(error);
   }

@@ -22,6 +22,8 @@ import {
   RotateCcw,
   Route as RouteIcon,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
 } from "lucide-react";
@@ -75,6 +77,7 @@ import {
 import { HermesWorkspaceHeader, HermesWorkspaceSidebar } from "./hermes-workspace-chrome";
 import {
   deleteHermesConversation,
+  getHermesConversationFeedback,
   hermesConversationsPath,
   hermesFileDownloadUrl,
   hermesFileInlineUrl,
@@ -83,8 +86,10 @@ import {
   renameHermesConversation,
   requestPersonalHermes,
   streamHermesTurn,
+  submitHermesConversationFeedback,
   uploadHermesFile,
   type HermesConversation,
+  type HermesConversationFeedbackItem,
   type HermesMentionAttachment,
   type HermesMessage,
   type HermesUploadedAttachment,
@@ -279,6 +284,73 @@ export function HermesConversations({
       void client.invalidateQueries({ queryKey: listKey });
       if (conversationId === deletedId) {
         void navigate({ to: hermesChatRoute, params: { projectId, conversationId: undefined } });
+      }
+    },
+  });
+
+  const feedbackQueryKey = ["personal-hermes-feedback", projectId, conversationId] as const;
+  const feedbackQuery = useQuery({
+    queryKey: feedbackQueryKey,
+    queryFn: ({ signal }) => getHermesConversationFeedback(projectId, conversationId!, signal),
+    enabled: Boolean(conversationId),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: async (input: {
+      messageKey: string;
+      userPrompt: string;
+      assistantReply: string;
+      thinking?: string | undefined;
+      toolCalls?: readonly AiToolCall[] | undefined;
+      rating: "up" | "down";
+      tags?: string[];
+      note?: string;
+      syncToMemory?: boolean;
+    }) => {
+      if (!conversationId) throw new Error("No active conversation.");
+      const recalledMemories = [
+        ...(memorySnapshot.data?.highlights.slice(0, 6).map((item) => ({
+          id: item.id,
+          type: item.kind,
+          text: item.text,
+        })) ?? []),
+        ...(memorySnapshot.data?.mentalModels.slice(0, 4).map((model) => ({
+          id: model.id,
+          type: "mental_model",
+          text: model.name,
+        })) ?? []),
+      ];
+      return submitHermesConversationFeedback(projectId, conversationId, {
+        messageKey: input.messageKey,
+        userPrompt: input.userPrompt,
+        assistantReply: input.assistantReply,
+        ...(input.thinking ? { thinking: input.thinking } : {}),
+        ...(input.toolCalls?.length
+          ? {
+              toolCalls: input.toolCalls.map((call) => ({
+                tool: call.tool,
+                status: call.status,
+                ...(call.preview ? { preview: call.preview } : {}),
+              })),
+            }
+          : {}),
+        ...(recalledMemories.length ? { recalledMemories } : {}),
+        modelRoutingId: activeRouting?.id ?? null,
+        rating: input.rating,
+        ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+        syncToMemory: Boolean(input.syncToMemory),
+      });
+    },
+    onSuccess: (saved, variables) => {
+      client.setQueryData<Record<string, HermesConversationFeedbackItem>>(
+        feedbackQueryKey,
+        (prev) => ({ ...(prev ?? {}), [variables.messageKey]: saved }),
+      );
+      if (saved.syncedToMemory) {
+        void client.invalidateQueries({ queryKey: ["personal-hermes-memory", projectId, userId, instanceId] });
       }
     },
   });
@@ -1001,6 +1073,10 @@ export function HermesConversations({
                             {existing.map((message, index) => {
                               const artifacts = artifactsByMessageId[message.id];
                               const isLastAssistant = message.role === "assistant" && index === existing.length - 1;
+                              const precedingUserPrompt = message.role === "assistant"
+                                ? ([...existing.slice(0, index)].reverse().find((m) => m.role === "user")?.content ?? "")
+                                : "";
+                              const savedFeedback = feedbackQuery.data?.[message.id];
                               return (
                                 <Message
                                   key={message.id}
@@ -1009,6 +1085,25 @@ export function HermesConversations({
                                   content={message.content}
                                   thinking={artifacts?.thinking}
                                   toolCalls={artifacts?.toolCalls}
+                                  durableMemoryEnabled={memory === "durable"}
+                                  feedback={savedFeedback}
+                                  feedbackSubmitting={
+                                    feedbackMutation.isPending
+                                    && feedbackMutation.variables?.messageKey === message.id
+                                  }
+                                  onSubmitFeedback={
+                                    message.role === "assistant" && conversationId && !turn
+                                      ? (payload) =>
+                                          feedbackMutation.mutate({
+                                            messageKey: message.id,
+                                            userPrompt: precedingUserPrompt || conversationTitle || "(no prompt)",
+                                            assistantReply: message.content,
+                                            thinking: artifacts?.thinking,
+                                            toolCalls: artifacts?.toolCalls,
+                                            ...payload,
+                                          })
+                                      : undefined
+                                  }
                                   onRegenerate={
                                     isLastAssistant && lastUserMessage && !turn
                                       ? () => void send(lastUserMessage)
@@ -1550,6 +1645,13 @@ function parsePersistedUserMessage(content: string): {
   return { cleanText: text.trim() || content.trim(), parsedAttachments };
 }
 
+const FEEDBACK_ISSUE_TAGS = [
+  { id: "wrong_tool", label: "Wrong tool" },
+  { id: "inaccurate", label: "Inaccurate" },
+  { id: "format", label: "Format" },
+  { id: "policy", label: "Policy / Scope" },
+] as const;
+
 function Message({
   projectId,
   role,
@@ -1560,6 +1662,10 @@ function Message({
   toolCalls,
   streaming,
   working,
+  durableMemoryEnabled,
+  feedback,
+  feedbackSubmitting,
+  onSubmitFeedback,
   onRegenerate,
 }: Pick<HermesMessage, "role" | "content"> & {
   projectId: string;
@@ -1569,9 +1675,22 @@ function Message({
   toolCalls?: readonly AiToolCall[] | undefined;
   streaming?: boolean;
   working?: boolean;
+  durableMemoryEnabled?: boolean | undefined;
+  feedback?: HermesConversationFeedbackItem | undefined;
+  feedbackSubmitting?: boolean | undefined;
+  onSubmitFeedback?: ((payload: {
+    rating: "up" | "down";
+    tags?: string[];
+    note?: string;
+    syncToMemory?: boolean;
+  }) => void) | undefined;
   onRegenerate?: (() => void) | undefined;
 }) {
   const { t } = useTranslation("workPortal");
+  const [downOpen, setDownOpen] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>(feedback?.tags ?? []);
+  const [correctionNote, setCorrectionNote] = useState(feedback?.note ?? "");
+  const [syncToMemory, setSyncToMemory] = useState(Boolean(durableMemoryEnabled));
 
   if (role === "user") {
     const parsed = attachments?.length
@@ -1764,19 +1883,163 @@ function Message({
         )}
 
         {!streaming && content && (
-          <div className="flex items-center gap-1 pt-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-            <CopyButton text={content} label="Copy reply" />
-            {onRegenerate && (
-              <button
-                type="button"
-                onClick={onRegenerate}
-                aria-label="Regenerate reply"
-                title="Regenerate"
-                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <RotateCcw className="size-3" />
-                <span>Retry</span>
-              </button>
+          <div className="space-y-2 pt-0.5">
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-1 transition-opacity",
+                feedback || downOpen
+                  ? "opacity-100"
+                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+              )}
+            >
+              <CopyButton text={content} label="Copy reply" />
+              {onRegenerate && (
+                <button
+                  type="button"
+                  onClick={onRegenerate}
+                  aria-label="Regenerate reply"
+                  title="Regenerate"
+                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>Retry</span>
+                </button>
+              )}
+              {onSubmitFeedback && (
+                <>
+                  <button
+                    type="button"
+                    disabled={feedbackSubmitting}
+                    aria-label="Good response"
+                    aria-pressed={feedback?.rating === "up"}
+                    title="Good response (capture ATIF positive trajectory)"
+                    onClick={() => {
+                      setDownOpen(false);
+                      onSubmitFeedback({ rating: "up", syncToMemory: false });
+                    }}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50",
+                      feedback?.rating === "up"
+                        ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <ThumbsUp className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={feedbackSubmitting}
+                    aria-label="Needs improvement"
+                    aria-pressed={feedback?.rating === "down" || downOpen}
+                    title="Needs improvement (add correction & optionally save to Memory)"
+                    onClick={() => {
+                      setSelectedTags(feedback?.tags ?? []);
+                      setCorrectionNote(feedback?.note ?? "");
+                      setDownOpen((prev) => !prev);
+                    }}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50",
+                      feedback?.rating === "down" || downOpen
+                        ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <ThumbsDown className="size-3" />
+                  </button>
+                </>
+              )}
+              {feedback && !downOpen && (
+                <span className="ml-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  {feedback.syncedToMemory ? (
+                    <>
+                      <Brain className="size-3 text-primary" aria-hidden="true" />
+                      <span>Saved · Synced to Memory</span>
+                    </>
+                  ) : (
+                    <span>Saved · ATIF</span>
+                  )}
+                </span>
+              )}
+            </div>
+
+            {downOpen && onSubmitFeedback && (
+              <div className="max-w-xl space-y-2.5 rounded-xl border border-border bg-card p-3 shadow-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {FEEDBACK_ISSUE_TAGS.map((tag) => {
+                    const active = selectedTags.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedTags((prev) =>
+                            prev.includes(tag.id)
+                              ? prev.filter((item) => item !== tag.id)
+                              : [...prev, tag.id],
+                          )
+                        }
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] transition-colors",
+                          active
+                            ? "border-amber-500/40 bg-amber-500/12 font-medium text-amber-800 dark:text-amber-200"
+                            : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {tag.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <Input
+                  value={correctionNote}
+                  onChange={(e) => setCorrectionNote(e.target.value)}
+                  placeholder="What should Hermes do instead? (optional — used for Memory & DPO)"
+                  className="h-8 text-xs"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {durableMemoryEnabled ? (
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={syncToMemory}
+                        onChange={(e) => setSyncToMemory(e.target.checked)}
+                        className="size-3.5 rounded border-input accent-primary"
+                      />
+                      <span>Save correction to Memory</span>
+                    </label>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Saved as ATIF v1.2 trajectory</span>
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setDownOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      disabled={feedbackSubmitting}
+                      onClick={() => {
+                        onSubmitFeedback({
+                          rating: "down",
+                          tags: selectedTags,
+                          note: correctionNote,
+                          syncToMemory: Boolean(durableMemoryEnabled && syncToMemory),
+                        });
+                        setDownOpen(false);
+                      }}
+                    >
+                      {feedbackSubmitting ? "Saving…" : "Submit"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         )}

@@ -11,6 +11,7 @@ const VALID_TABS = new Set<MemoryDetailTab>([
   "memories",
   "mental-models",
   "entities",
+  "trajectories",
   "settings",
 ]);
 

@@ -43,6 +43,7 @@ import {
 } from "./memory-provider";
 import { createMemoryProvider } from "./memory-provider-factory";
 import { MemoryOutboxCipher } from "./memory-outbox-cipher";
+import { AgentTrajectoryService } from "../trajectories/trajectory-service";
 import { MemoryRepository } from "./memory-repository";
 import { sanitizeRuntimeMemoryText } from "../runtime-bridge/memory-runtime-sanitizer";
 import { memoryMetrics } from "./memory-metrics";
@@ -726,6 +727,7 @@ export class MemoryService {
           retryable: true,
         });
       }
+      await new AgentTrajectoryService().purgeForMemory(memory.projectId, memory.id).catch(() => undefined);
       return await this.repository.transitionMemory({
         memoryId: memory.id,
         to: "deleted",

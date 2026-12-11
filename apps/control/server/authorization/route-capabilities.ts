@@ -121,8 +121,8 @@ export function projectRouteAdmissionPolicy(
       (tail.length === 2 && ["GET", "POST"].includes(method))
       || (tail.length === 3 && ["PATCH", "DELETE"].includes(method))
       || (tail.length === 4 && (
-        (["messages", "timeline"].includes(tail[3]!) && method === "GET")
-        || (tail[3] === "turn" && method === "POST")
+        (["messages", "timeline", "feedback"].includes(tail[3]!) && method === "GET")
+        || (["turn", "feedback"].includes(tail[3]!) && method === "POST")
       ))
     )) {
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
@@ -446,6 +446,18 @@ export function projectRouteAdmissionPolicy(
     }
     if (tail.length === 3 && tail[2] === "retry" && method === "POST") {
       return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_UPDATE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 3 && tail[2] === "trajectories" && method === "GET") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_VIEW", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "trajectories" && tail[3] === "export" && method === "POST") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_EXPORT", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "trajectories" && method === "PATCH") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_WRITE", "DurableMemory")], memoryId);
+    }
+    if (tail.length === 4 && tail[2] === "trajectories" && method === "DELETE") {
+      return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONTENT_PURGE", "DurableMemory")], memoryId);
     }
     if (tail.length === 3 && tail[2] === "bindings" && method === "GET") {
       return policy("PROJECT", [requirement("CAP_AGENT_MEMORY_CONFIG_VIEW", "DurableMemory")], memoryId);

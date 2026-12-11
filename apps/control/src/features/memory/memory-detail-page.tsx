@@ -59,6 +59,7 @@ import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { ConversationSheet, ExperienceSheet, FactSheet } from "./memory-item-sheets";
+import { MemoryTrajectoriesTab } from "./memory-trajectories-tab";
 import {
   CognitiveProfileSection,
   EntitiesTab,
@@ -84,6 +85,7 @@ export type MemoryDetailTab =
   | "memories"
   | "mental-models"
   | "entities"
+  | "trajectories"
   | "settings";
 export type MemoryLibraryView = "facts" | "experiences" | "observations" | "conversations";
 const PAGE_SIZE = 20;
@@ -227,6 +229,7 @@ export function MemoryDetailPage({
             <TabsTrigger value="memories">Memories</TabsTrigger>
             <TabsTrigger value="mental-models">Mental Models</TabsTrigger>
             <TabsTrigger value="entities">Entities</TabsTrigger>
+            <TabsTrigger value="trajectories">Trajectories</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
         </div>
@@ -279,6 +282,16 @@ export function MemoryDetailPage({
             memoryId={memoryId}
             canView={permissions.canViewMemoryContent}
             canCurate={permissions.canCurateMemory}
+          />
+        </TabsContent>
+        <TabsContent value="trajectories">
+          <MemoryTrajectoriesTab
+            projectId={projectId}
+            memoryId={memoryId}
+            canCurate={permissions.canCurateMemory}
+            canExport={permissions.canExportMemories}
+            canPurge={permissions.canPurgeMemories}
+            onNotice={setNotice}
           />
         </TabsContent>
         <TabsContent value="settings">
