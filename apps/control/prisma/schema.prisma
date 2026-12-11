@@ -517,6 +517,8 @@ model Project {
   works WorkRecord[]
   resourceOperations ResourceOperationRecord[]
   agentTrajectories AgentTrajectoryRecord[]
+  evalDatasets EvalDatasetRecord[]
+  evalRuns EvalRunRecord[]
   id                                  String    @id
   name                                String
   avatar                              String?
@@ -2016,5 +2018,58 @@ model AgentTrajectoryRecord {
   @@index([projectId, memoryId, createdAt])
   @@index([projectId, curationStatus, feedbackRating])
   @@map("agent_trajectories")
+  @@schema("tasklattice")
+}
+
+model EvalDatasetRecord {
+  id          String   @id
+  projectId   String   @map("project_id")
+  ownerUserId String   @map("owner_user_id")
+  agentId     String?  @map("agent_id")
+  name        String
+  description String   @default("")
+  source      String   @default("manual")
+  cases       Json     @default("[]")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs        EvalRunRecord[]
+
+  @@index([projectId, updatedAt])
+  @@index([projectId, agentId])
+  @@map("eval_datasets")
+  @@schema("tasklattice")
+}
+
+model EvalRunRecord {
+  id               String            @id
+  projectId        String            @map("project_id")
+  datasetId        String            @map("dataset_id")
+  datasetName      String            @map("dataset_name")
+  ownerUserId      String            @map("owner_user_id")
+  agentId          String?           @map("agent_id")
+  targetName       String            @map("target_name")
+  systemPrompt     String            @default("") @map("system_prompt")
+  modelRoutingId   String            @map("model_routing_id")
+  modelRoutingName String            @map("model_routing_name")
+  judgeRoutingId   String?           @map("judge_routing_id")
+  status           String            @default("running")
+  totalCases       Int               @default(0) @map("total_cases")
+  passedCases      Int               @default(0) @map("passed_cases")
+  passRate         Float             @default(0) @map("pass_rate")
+  avgScore         Float             @default(0) @map("avg_score")
+  policyPassRate   Float             @default(1) @map("policy_pass_rate")
+  avgLatencyMs     Int               @default(0) @map("avg_latency_ms")
+  totalTokens      Int               @default(0) @map("total_tokens")
+  results          Json              @default("[]")
+  error            String?
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt      DateTime?         @map("completed_at") @db.Timestamptz(6)
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dataset          EvalDatasetRecord @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, datasetId, createdAt])
+  @@map("eval_runs")
   @@schema("tasklattice")
 }

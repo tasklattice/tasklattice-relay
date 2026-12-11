@@ -147,6 +147,30 @@ export function projectRouteAdmissionPolicy(
       return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "PersonalHermes")]);
     }
   }
+  if (tail[0] === "evaluations") {
+    if (tail[1] === "datasets") {
+      if (tail.length === 2 && method === "GET") {
+        return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "EvaluationDataset")]);
+      }
+      if (tail.length === 2 && method === "POST") {
+        return policy("NEW_OWNER", [requirement("CAP_AGENT_INSTANCE_CREATE", "EvaluationDataset")]);
+      }
+      if (tail.length === 3 && ["PATCH", "DELETE"].includes(method)) {
+        return policy("NEW_OWNER", [requirement("CAP_AGENT_INSTANCE_CREATE", "EvaluationDataset")]);
+      }
+    }
+    if (tail[1] === "runs") {
+      if (tail.length === 2 && method === "GET") {
+        return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "EvaluationRun")]);
+      }
+      if (tail.length === 2 && method === "POST") {
+        return policy("NEW_OWNER", [requirement("CAP_AGENT_INSTANCE_CREATE", "EvaluationRun")]);
+      }
+      if (tail.length === 4 && tail[3] === "export" && method === "GET") {
+        return policy("PROJECT", [requirement("CAP_PROJECT_VIEW", "EvaluationRun")]);
+      }
+    }
+  }
   if (!tail.length) {
     if (method === "PATCH") return policy("PROJECT", [requirement("CAP_PROJECT_SETTINGS_UPDATE", "Project")]);
     if (method === "DELETE") return policy("PROJECT", [requirement("CAP_PROJECT_DELETE", "Project")]);

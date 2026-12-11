@@ -20,7 +20,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AddTraceToEvalSheet } from "@/features/traces/add-trace-to-eval-sheet";
 import { TraceWorkbench } from "@/features/traces/trace-workbench";
+import { useCurrentProjectId } from "@/hooks/use-project";
+import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
@@ -83,11 +86,14 @@ function TraceLoadError({ message, onRetry }: { message: string; onRetry: () => 
 }
 
 function TracesPage() {
+  const projectId = useCurrentProjectId();
+  const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const range: TraceTimeRange = search.range ?? "all";
   const [selectedTraceId, setSelectedTraceId] = useState(search.traceId ?? "");
+  const [addToEvalOpen, setAddToEvalOpen] = useState(false);
   const traces = useQuery({
     queryKey: scope.key("traces"),
     queryFn: api.listTraces,
@@ -229,13 +235,34 @@ function TracesPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {permissions.canCreateAgents && detail.data ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 gap-1.5"
+                  onClick={() => setAddToEvalOpen(true)}
+                >
+                  <FlaskConical className="size-4" />
+                  Add to Eval Suite
+                </Button>
+              ) : null}
             </div>
           </section>
 
           {detail.isPending || !detail.data ? (
             <TracePageSkeleton />
           ) : (
-            <TraceWorkbench key={detail.data.traceId} trace={detail.data} />
+            <>
+              <TraceWorkbench key={detail.data.traceId} trace={detail.data} />
+              {permissions.canCreateAgents ? (
+                <AddTraceToEvalSheet
+                  open={addToEvalOpen}
+                  onOpenChange={setAddToEvalOpen}
+                  projectId={projectId}
+                  trace={detail.data}
+                />
+              ) : null}
+            </>
           )}
         </>
       ) : (

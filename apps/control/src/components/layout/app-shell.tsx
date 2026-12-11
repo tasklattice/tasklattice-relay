@@ -12,6 +12,7 @@ import {
   FileClock,
   FileLock2,
   Fingerprint,
+  FlaskConical,
   Layers,
   MessageSquare,
   Plug,
@@ -73,6 +74,7 @@ type ProjectRoute =
   | "/$projectId/agent-garden"
   | "/$projectId/cost"
   | "/$projectId/traces"
+  | "/$projectId/evaluations"
   | "/$projectId/instances"
   | "/$projectId/requests/new"
   | "/$projectId/access-policies"
@@ -102,6 +104,7 @@ type NavItemDefinition = {
     | "runtimePolicies"
     | "workloadIdentity"
     | "traces"
+    | "evaluations"
     | "auditLogs"
     | "cost"
     | "agents"
@@ -155,6 +158,7 @@ export const navGroups: NavGroupDefinition[] = [
     labelKey: "observability",
     items: [
       { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
+      { icon: FlaskConical, labelKey: "evaluations", to: "/$projectId/evaluations" },
       { icon: FileClock, labelKey: "auditLogs", to: "/$projectId/audit-logs" },
       { icon: CircleDollarSign, labelKey: "cost", to: "/$projectId/cost" },
     ],
@@ -184,6 +188,7 @@ export const developerNavGroups: NavGroupDefinition[] = [
     labelKey: "observability",
     items: [
       { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
+      { icon: FlaskConical, labelKey: "evaluations", to: "/$projectId/evaluations" },
     ],
   },
 ];

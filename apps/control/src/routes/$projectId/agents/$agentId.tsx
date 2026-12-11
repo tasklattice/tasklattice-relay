@@ -1191,6 +1191,7 @@ function TestDataStage({ definition, onChange }: {
   definition: ExpertAgentDefinitionInput;
   onChange: (definition: ExpertAgentDefinitionInput) => void;
 }) {
+  const projectId = useCurrentProjectId();
   const cases = definition.acceptance.cases;
   const [selectedId, setSelectedId] = useState<string | null>(cases[0]?.id ?? null);
   const selected = cases.find((item) => item.id === selectedId) ?? cases[0] ?? null;
@@ -1236,7 +1237,14 @@ function TestDataStage({ definition, onChange }: {
           <h2 id="test-data-heading" className="text-[1.05rem] font-semibold tracking-[-0.01em]">Test cases</h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">Define representative requests and expected outcomes, then run them as one Evaluation.</p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={addCase}><Plus /> Add case</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild type="button" variant="ghost" size="sm">
+            <Link to="/$projectId/evaluations" params={{ projectId }}>
+              <FlaskConical /> Evaluations Hub
+            </Link>
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={addCase}><Plus /> Add case</Button>
+        </div>
       </div>
 
       <div className="mt-4 grid min-h-[38rem] overflow-hidden border xl:grid-cols-[19rem_minmax(0,1fr)]">

@@ -16,6 +16,7 @@ import { Route as DocumentRouteImport } from './routes/document'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ProjectIdIndexRouteImport } from './routes/$projectId/index'
 import { Route as ProjectIdCostRouteImport } from './routes/$projectId/cost'
+import { Route as ProjectIdEvaluationsRouteImport } from './routes/$projectId/evaluations'
 import { Route as ProjectIdMcpServersRouteImport } from './routes/$projectId/mcp-servers'
 import { Route as ProjectIdNotificationsRouteImport } from './routes/$projectId/notifications'
 import { Route as ProjectIdPersonasRouteImport } from './routes/$projectId/personas'
@@ -79,6 +80,11 @@ const ProjectIdIndexRoute = ProjectIdIndexRouteImport.update({
 const ProjectIdCostRoute = ProjectIdCostRouteImport.update({
   id: '/$projectId/cost',
   path: '/$projectId/cost',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectIdEvaluationsRoute = ProjectIdEvaluationsRouteImport.update({
+  id: '/$projectId/evaluations',
+  path: '/$projectId/evaluations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectIdMcpServersRoute = ProjectIdMcpServersRouteImport.update({
@@ -245,6 +251,7 @@ export interface FileRoutesByFullPath {
   '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
+  '/$projectId/evaluations': typeof ProjectIdEvaluationsRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -283,6 +290,7 @@ export interface FileRoutesByTo {
   '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
+  '/$projectId/evaluations': typeof ProjectIdEvaluationsRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -322,6 +330,7 @@ export interface FileRoutesById {
   '/document': typeof DocumentRoute
   '/login': typeof LoginRoute
   '/$projectId/cost': typeof ProjectIdCostRoute
+  '/$projectId/evaluations': typeof ProjectIdEvaluationsRoute
   '/$projectId/mcp-servers': typeof ProjectIdMcpServersRoute
   '/$projectId/notifications': typeof ProjectIdNotificationsRoute
   '/$projectId/personas': typeof ProjectIdPersonasRoute
@@ -362,6 +371,7 @@ export interface FileRouteTypes {
     | '/document'
     | '/login'
     | '/$projectId/cost'
+    | '/$projectId/evaluations'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -400,6 +410,7 @@ export interface FileRouteTypes {
     | '/document'
     | '/login'
     | '/$projectId/cost'
+    | '/$projectId/evaluations'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -438,6 +449,7 @@ export interface FileRouteTypes {
     | '/document'
     | '/login'
     | '/$projectId/cost'
+    | '/$projectId/evaluations'
     | '/$projectId/mcp-servers'
     | '/$projectId/notifications'
     | '/$projectId/personas'
@@ -477,6 +489,7 @@ export interface RootRouteChildren {
   DocumentRoute: typeof DocumentRoute
   LoginRoute: typeof LoginRoute
   ProjectIdCostRoute: typeof ProjectIdCostRoute
+  ProjectIdEvaluationsRoute: typeof ProjectIdEvaluationsRoute
   ProjectIdMcpServersRoute: typeof ProjectIdMcpServersRoute
   ProjectIdNotificationsRoute: typeof ProjectIdNotificationsRoute
   ProjectIdPersonasRoute: typeof ProjectIdPersonasRoute
@@ -558,6 +571,13 @@ declare module '@tanstack/react-router' {
       path: '/$projectId/cost'
       fullPath: '/$projectId/cost'
       preLoaderRoute: typeof ProjectIdCostRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$projectId/evaluations': {
+      id: '/$projectId/evaluations'
+      path: '/$projectId/evaluations'
+      fullPath: '/$projectId/evaluations'
+      preLoaderRoute: typeof ProjectIdEvaluationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$projectId/mcp-servers': {
@@ -773,6 +793,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocumentRoute: DocumentRoute,
   LoginRoute: LoginRoute,
   ProjectIdCostRoute: ProjectIdCostRoute,
+  ProjectIdEvaluationsRoute: ProjectIdEvaluationsRoute,
   ProjectIdMcpServersRoute: ProjectIdMcpServersRoute,
   ProjectIdNotificationsRoute: ProjectIdNotificationsRoute,
   ProjectIdPersonasRoute: ProjectIdPersonasRoute,
