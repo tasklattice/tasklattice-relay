@@ -1446,11 +1446,11 @@ export class MemoryService {
   async retainContent(input: {
     memoryId: string;
     content: string;
-    context?: string;
-    documentId?: string;
-    timestamp?: string;
-    tags?: string[];
-    async?: boolean;
+    context?: string | undefined;
+    documentId?: string | undefined;
+    timestamp?: string | undefined;
+    tags?: string[] | undefined;
+    async?: boolean | undefined;
     actorId: string;
   }): Promise<RetainContentResult> {
     const memory = await this.requireWritableMemory(input.memoryId);
@@ -1474,9 +1474,9 @@ export class MemoryService {
   async recallInteractive(input: {
     memoryId: string;
     query: string;
-    maxItems?: number;
-    budget?: "low" | "mid" | "high";
-    types?: Array<"fact" | "experience" | "insight">;
+    maxItems?: number | undefined;
+    budget?: "low" | "mid" | "high" | undefined;
+    types?: Array<"fact" | "experience" | "insight"> | undefined;
   }): Promise<RecallResult> {
     const memory = await this.requireReadableMemory(input.memoryId);
     return this.provider().recall({
@@ -1491,9 +1491,9 @@ export class MemoryService {
   async reflect(input: {
     memoryId: string;
     query: string;
-    budget?: "low" | "mid" | "high";
-    context?: string;
-    maxTokens?: number;
+    budget?: "low" | "mid" | "high" | undefined;
+    context?: string | undefined;
+    maxTokens?: number | undefined;
   }): Promise<ReflectResult> {
     const memory = await this.requireReadableMemory(input.memoryId);
     const provider = this.provider();
@@ -1520,8 +1520,8 @@ export class MemoryService {
     memoryId: string;
     name: string;
     sourceQuery: string;
-    tags?: string[];
-    maxTokens?: number;
+    tags?: string[] | undefined;
+    maxTokens?: number | undefined;
     actorId: string;
   }): Promise<{ id: string; operationId?: string | null }> {
     const memory = await this.requireWritableMemory(input.memoryId);
@@ -1648,8 +1648,8 @@ export class MemoryService {
 
   async updateCognitiveProfile(input: {
     memoryId: string;
-    mission?: string;
-    disposition?: MemoryBankDisposition;
+    mission?: string | undefined;
+    disposition?: MemoryBankDisposition | undefined;
     actorId: string;
   }): Promise<MemoryBankCognitiveProfile> {
     const memory = await this.requireWritableMemory(input.memoryId);
@@ -1670,9 +1670,9 @@ export class MemoryService {
     memoryId: string;
     name: string;
     content: string;
-    priority?: number;
-    isActive?: boolean;
-    tags?: string[];
+    priority?: number | undefined;
+    isActive?: boolean | undefined;
+    tags?: string[] | undefined;
     actorId: string;
   }): Promise<MemoryDirective> {
     const memory = await this.requireWritableMemory(input.memoryId);

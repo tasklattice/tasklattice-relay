@@ -157,7 +157,7 @@ export function InstantiateAgentSheet({
     {
       label: "Protocol",
       value: agent.a2a
-        ? `A2A ${agent.a2a.version}${agent.a2a.binding ? ` · ${agent.a2a.binding}` : ""}`
+        ? `A2A ${agent.a2a.protocolVersion} · ${agent.a2a.protocolBinding}`
         : "A2A 1.0",
     },
     {

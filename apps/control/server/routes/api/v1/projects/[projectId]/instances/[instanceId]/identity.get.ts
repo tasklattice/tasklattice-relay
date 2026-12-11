@@ -19,7 +19,7 @@ export default defineHandler(async (event) => {
     return unauthorizedResponse(error);
   }
   try {
-    await requireProjectRole(event.req, ["admin", "developer", "viewer"]);
+    await requireProjectRole(event.req, ["admin", "developer", "auditor"]);
     const instanceId = decodeURIComponent(event.context.params?.instanceId ?? "");
     return jsonResponse(
       await (await getInstanceService(event.req)).getWorkloadIdentity(instanceId),

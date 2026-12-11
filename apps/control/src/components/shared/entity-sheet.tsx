@@ -54,9 +54,9 @@ export function EntitySheet({
 }: {
   bodyClassName?: string;
   children: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
   eyebrow?: string;
-  footer: ReactNode;
+  footer?: ReactNode;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   pending?: boolean;

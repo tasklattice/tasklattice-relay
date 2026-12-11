@@ -58,7 +58,7 @@ export function ResourceTableShell({
   children,
   footer,
 }: {
-  toolbar: ReactNode;
+  toolbar?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }) {

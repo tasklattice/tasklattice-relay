@@ -1031,11 +1031,16 @@ export async function execOpenShellSandboxCommand(
   name: string,
   command: string[],
   target?: OpenShellTarget,
+  options: { timeoutSeconds?: number } = {},
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   return runCommand(
     openShellBinary(),
     openShellArguments(
-      ["sandbox", "exec", "--name", name, "--", ...command],
+      [
+        "sandbox", "exec", "--name", name,
+        ...(options.timeoutSeconds === undefined ? [] : ["--timeout", String(options.timeoutSeconds)]),
+        "--", ...command,
+      ],
       target,
     ),
   );

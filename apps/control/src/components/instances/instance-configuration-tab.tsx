@@ -167,7 +167,7 @@ export function InstanceConfigurationTab({
                 <StatusBadge
                   label={identityStatus.label}
                   tone={identityStatus.tone}
-                  pulse={identityStatus.pulse}
+                  pulse={identityStatus.pulse ?? false}
                 />
               ) : null}
             </span>
