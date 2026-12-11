@@ -29,6 +29,7 @@ import {
   AppSidebarBrandLink,
   AppSidebarUtilityFooter,
 } from "@/components/layout/app-sidebar-chrome";
+import { SidebarBudgetCard } from "@/components/layout/sidebar-budget-card";
 import {
   Sidebar,
   SidebarContent,
@@ -299,6 +300,9 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
   const activeDeveloperContext = selectedRole
     ? selectedRole === "ROLE_AGENT_DEVELOPER"
     : currentProject?.activeRole === "developer";
+  const canViewQuota = Boolean(
+    currentProject?.effectiveCapabilities?.includes("CAP_PROJECT_QUOTA_VIEW"),
+  );
   const visibleNavGroups = activeDeveloperContext
     ? developerNavGroups
     : navGroups;
@@ -368,6 +372,14 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
             </nav>
           )}
         </SidebarContent>
+        {!worksSidebarRef && currentProject && !activeUserContext ? (
+          <SidebarBudgetCard
+            projectId={currentProject.id}
+            collapsed={!isMobile && state === "collapsed"}
+            enabled={canViewQuota}
+            onNavigate={() => setOpenMobile(false)}
+          />
+        ) : null}
         <AppSidebarUtilityFooter
           collapsed={!isMobile && state === "collapsed"}
           logout={logout}

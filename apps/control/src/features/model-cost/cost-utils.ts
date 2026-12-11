@@ -6,6 +6,7 @@ import type {
 } from "@tali/contracts";
 
 export type CostRange =
+  | "1d"
   | "7d"
   | "30d"
   | "90d"
@@ -63,7 +64,7 @@ export function resolveCostRange(
     const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
     return { from: isoDate(start), to: isoDate(end) };
   }
-  const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
+  const days = range === "1d" ? 1 : range === "7d" ? 7 : range === "90d" ? 90 : 30;
   const from = new Date(today);
   from.setUTCDate(from.getUTCDate() - days + 1);
   return { from: isoDate(from), to: isoDate(today) };

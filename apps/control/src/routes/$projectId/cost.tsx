@@ -5,6 +5,7 @@ import type { CostBreakdownItem, CostFilters, CostGroupBy, CostQueryParams } fro
 import { z } from "zod";
 import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -39,8 +40,8 @@ const groupSearch = z.preprocess(
   z.enum(["work", "task", "instance", "model_endpoint", "provider_account", "virtual_key"]).optional(),
 );
 const rangeSearch = z.preprocess(
-  (value) => typeof value === "string" && ["7d", "30d", "90d", "current_month", "previous_month", "custom"].includes(value) ? value : undefined,
-  z.enum(["7d", "30d", "90d", "current_month", "previous_month", "custom"]).optional(),
+  (value) => typeof value === "string" && ["1d", "7d", "30d", "90d", "current_month", "previous_month", "custom"].includes(value) ? value : undefined,
+  z.enum(["1d", "7d", "30d", "90d", "current_month", "previous_month", "custom"]).optional(),
 );
 
 export const Route = createFileRoute("/$projectId/cost")({
@@ -54,10 +55,14 @@ export const Route = createFileRoute("/$projectId/cost")({
   component: ModelCostPage,
 });
 
-const rangeLabels: Record<CostRange, string> = {
-  "7d": "Last 7 days",
-  "30d": "Last 30 days",
-  "90d": "Last 90 days",
+const QUICK_COST_RANGES: ReadonlyArray<{ id: CostRange; label: string }> = [
+  { id: "1d", label: "1d" },
+  { id: "7d", label: "7d" },
+  { id: "30d", label: "30d" },
+  { id: "90d", label: "90d" },
+];
+
+const EXTRA_RANGE_LABELS: Partial<Record<CostRange, string>> = {
   current_month: "Current month",
   previous_month: "Previous month",
   custom: "Custom range",
@@ -80,38 +85,77 @@ function CostRangeSelector({
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
   useEffect(() => { setDraftFrom(from); setDraftTo(to); }, [from, to]);
+  const isExtra = value === "current_month" || value === "previous_month" || value === "custom";
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverAnchor asChild>
-        <div className="relative">
-          <CalendarDays className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Select
-            value={value}
-            onValueChange={(next) => {
-              const range = next as CostRange;
-              onRangeChange(range);
-              setOpen(range === "custom");
-            }}
-          >
-            <SelectTrigger className="h-9 w-48 bg-card pl-9" aria-label="Cost time range"><SelectValue /></SelectTrigger>
-            <SelectContent align="end">
-              {(Object.entries(rangeLabels) as Array<[CostRange, string]>).map(([range, label]) => (
-                <SelectItem key={range} value={range}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </PopoverAnchor>
-      <PopoverContent align="end" className="w-80 p-4">
-        <p className="text-sm font-medium">Custom range</p>
-        <p className="mt-1 text-xs text-muted-foreground">Dates are interpreted in your current timezone.</p>
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <label className="grid gap-1.5 text-xs font-medium">Start date<Input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} /></label>
-          <label className="grid gap-1.5 text-xs font-medium">End date<Input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} /></label>
-        </div>
-        <Button className="mt-4 w-full" disabled={!draftFrom || !draftTo} onClick={() => { onCustomApply(draftFrom, draftTo); setOpen(false); }}>Apply range</Button>
-      </PopoverContent>
-    </Popover>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div
+        role="group"
+        aria-label="Cost time range"
+        className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+      >
+        {QUICK_COST_RANGES.map((item) => {
+          const active = value === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                onRangeChange(item.id);
+                setOpen(false);
+              }}
+              className={cn(
+                "h-8 rounded-md px-2.5 font-mono text-xs transition-colors",
+                active
+                  ? "bg-background font-semibold text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverAnchor asChild>
+          <div className="relative">
+            <CalendarDays className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Select
+              value={isExtra ? value : ""}
+              onValueChange={(next) => {
+                const range = next as CostRange;
+                onRangeChange(range);
+                setOpen(range === "custom");
+              }}
+            >
+              <SelectTrigger
+                className={cn(
+                  "h-9 w-38 bg-card pl-8 text-xs",
+                  isExtra && "border-primary/40 text-foreground",
+                )}
+                aria-label="More cost ranges"
+              >
+                <SelectValue placeholder="More ranges" />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {(Object.entries(EXTRA_RANGE_LABELS) as Array<[CostRange, string]>).map(([range, label]) => (
+                  <SelectItem key={range} value={range}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </PopoverAnchor>
+        <PopoverContent align="end" className="w-80 p-4">
+          <p className="text-sm font-medium">Custom range</p>
+          <p className="mt-1 text-xs text-muted-foreground">Dates are interpreted in your current timezone.</p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <label className="grid gap-1.5 text-xs font-medium">Start date<Input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} /></label>
+            <label className="grid gap-1.5 text-xs font-medium">End date<Input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} /></label>
+          </div>
+          <Button className="mt-4 w-full" disabled={!draftFrom || !draftTo} onClick={() => { onCustomApply(draftFrom, draftTo); setOpen(false); }}>Apply range</Button>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }
 
