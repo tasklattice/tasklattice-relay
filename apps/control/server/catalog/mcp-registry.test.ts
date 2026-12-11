@@ -30,11 +30,14 @@ const sampleControlPlaneServer: McpServerDefinition = {
   extraHeaders: [],
   staticHeaders: [],
   internalNetworkOnly: true,
+  litellmServerId: "legacy-control-plane-mcp",
   status: "HEALTHY",
   tools: [
-    { name: "agent_list", description: "List agents" },
-    { name: "memory_list", description: "List memories" },
+    { name: "agent_list", description: "List agents", inputSchema: {}, discoveredAt: "2026-12-02T00:00:00.000Z" },
+    { name: "memory_list", description: "List memories", inputSchema: {}, discoveredAt: "2026-12-02T00:00:00.000Z" },
   ],
+  lastDiscoveryAttemptAt: "2026-12-02T00:00:00.000Z",
+  lastDiscoveryError: null,
   lastDiscoveredAt: "2026-12-02T00:00:00.000Z",
 };
 

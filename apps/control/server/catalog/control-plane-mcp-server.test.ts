@@ -357,7 +357,7 @@ describe("Built-in Control Plane MCP Server", () => {
     expect((await badRes.json() as { result: { isError: boolean } }).result.isError).toBe(true);
   });
 
-  it("auto-registers the built-in Control Plane MCP server with LiteLLM and blocks spoofed internal:// references", async () => {
+  it("registers the built-in Control Plane MCP server in the Relay catalog and blocks spoofed internal:// references", async () => {
     const store = createTestStore();
     const serverConfig = getControlConfig().server;
     const previousInternalUrl = serverConfig.internal_url;
@@ -391,14 +391,9 @@ describe("Built-in Control Plane MCP Server", () => {
       expect(registered.endpoint).toBe("http://tali-relay-control.tali.svc.cluster.local:38080/api/internal/mcp/individual");
       expect(registered.authReference).toBe(controlPlaneMcpAuthReference("individual"));
       expect(registered.readOnlyTools).toEqual(CONTROL_PLANE_MCP_READ_ONLY_TOOLS);
-      expect(litellm.registerMcpServer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          alias: BUILT_IN_CONTROL_PLANE_MCP_ALIAS,
-          authType: "bearer_token",
-          credential: controlPlaneMcpBearerToken("individual"),
-          url: "http://tali-relay-control.tali.svc.cluster.local:38080/api/internal/mcp/individual",
-        }),
-      );
+      expect(registered.tools.map(({ name }) => name).sort()).toEqual([...CONTROL_PLANE_MCP_TOOL_NAMES].sort());
+      await expect(store.getMcpServerDefinition(registered.id)).resolves.toEqual(registered);
+      expect(litellm.registerMcpServer).not.toHaveBeenCalled();
 
       // Custom user registration must not be allowed to spoof internal:// references
       await expect(

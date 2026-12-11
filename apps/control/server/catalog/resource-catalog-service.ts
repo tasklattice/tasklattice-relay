@@ -79,6 +79,7 @@ import {
   BUILT_IN_CONTROL_PLANE_MCP_NAME,
   CONTROL_PLANE_MCP_AUTH_REF_PREFIX,
   controlPlaneMcpAuthReference,
+  controlPlaneMcpBearerToken,
   controlPlaneMcpEndpointUrl,
 } from "./control-plane-mcp-auth";
 import { discoverUpstreamMcpTools } from "../mcp/relay-mcp-client";
@@ -676,8 +677,7 @@ export class ResourceCatalogService {
     const id = BUILT_IN_CONTROL_PLANE_MCP_ID;
     const now = new Date().toISOString();
     const existing = await this.store.getMcpServerDefinition(id);
-    const tools = controlPlaneMcpToolDefinitions(now);
-    const server = await this.store.saveMcpServerDefinition({
+    await this.store.saveMcpServerDefinition({
       id,
       litellmServerId: existing?.litellmServerId ?? liteLLMServerId(this.store.projectId, id),
       name: BUILT_IN_CONTROL_PLANE_MCP_NAME,
@@ -697,13 +697,18 @@ export class ResourceCatalogService {
       extraHeaders: [],
       staticHeaders: [],
       internalNetworkOnly: true,
-      status: "HEALTHY",
-      tools,
-      lastDiscoveryAttemptAt: now,
-      lastDiscoveredAt: now,
-      lastDiscoveryError: null,
+      status: existing?.status ?? "UNCHECKED",
+      tools: existing?.tools ?? [],
+      lastDiscoveryAttemptAt: existing?.lastDiscoveryAttemptAt ?? null,
+      lastDiscoveredAt: existing?.lastDiscoveredAt ?? null,
+      lastDiscoveryError: existing?.lastDiscoveryError ?? null,
     });
-    return server;
+    return this.store.saveMcpDiscovery(id, {
+      status: "HEALTHY",
+      attemptedAt: now,
+      discoveredAt: now,
+      tools: controlPlaneMcpToolDefinitions(now),
+    });
   }
 
   async createKnowledgeSource(input: CreateKnowledgeSourceDefinitionInput): Promise<KnowledgeSourceDefinition> {
