@@ -20,6 +20,8 @@ import { workModelKeyConfiguration } from "../works/work-model-key";
 import { WorkError } from "../works/work-domain";
 import { workJson } from "../works/work-service";
 
+const personalDefaultRoutingName = "personal-default-model";
+
 const origins: Record<string, string> = { openai: "https://api.openai.com", deepseek: "https://api.deepseek.com", openrouter: "https://openrouter.ai", "nvidia-nim": "https://integrate.api.nvidia.com" };
 export function validatePersonalEndpoint(provider: string, endpoint: string) {
   const url = new URL(endpoint);
@@ -105,10 +107,27 @@ export class PersonalOnboardingService {
       if (!model || model.status !== "VALIDATED") throw new WorkError("模型不可用，请重新连接。");
       const routingService = new ModelRoutingService(store, gateway);
       // Reuse a persisted routing after an interrupted response; never recreate it blindly.
-      let routing = state.routingId ? await routingService.get(state.routingId) : (await routingService.list()).find((r) => r.name === "个人默认模型" && r.routingPolicy.mode === "SINGLE" && r.routingPolicy.modelDeploymentId === model.id);
+      let routing = state.routingId ? await routingService.get(state.routingId) : undefined;
+      routing ??= (await routingService.list()).find((candidate) =>
+        (candidate.name === personalDefaultRoutingName || candidate.name === "个人默认模型")
+        && candidate.routingPolicy.mode === "SINGLE"
+        && candidate.routingPolicy.modelDeploymentId === model.id
+      );
       if (!routing) {
         await this.guard(projectId, userId, operationId);
-        routing = await routingService.create(createModelRoutingSchema.parse({ name: "个人默认模型", description: "个人工作团队共用的默认模型", gatewayId: "litellm-default", complianceDomain: model.complianceDomain, routingPolicy: { mode: "SINGLE", modelDeploymentId: model.id, fallbackModelDeploymentIds: [], retries: 0 }, isDefault: true }), userId);
+        routing = await routingService.create(createModelRoutingSchema.parse({
+          name: personalDefaultRoutingName,
+          description: "个人工作团队共用的默认模型",
+          gatewayId: "litellm-default",
+          complianceDomain: model.complianceDomain,
+          routingPolicy: {
+            mode: "SINGLE",
+            modelDeploymentId: model.id,
+            fallbackModelDeploymentIds: [],
+            retries: 0,
+          },
+          isDefault: true,
+        }), userId);
       }
       state.routingId = routing.id;
       await this.save(projectId, userId, operationId, state);

@@ -127,6 +127,7 @@ describe.skipIf(!url)("personal onboarding on PostgreSQL — TEST ONLY gateway a
     expect(snapshot.state.tasks[0]?.status).toBe("done");
     expect(calls).toBe(5);
     const routing = await new ProjectStore(projectId, db).getModelRouting(result.state.routingId!);
+    expect(routing?.name).toBe("personal-default-model");
     const model = await new ProjectStore(projectId, db).getModelDeployment(result.state.modelDeploymentId!);
     for (const [request] of vi.mocked(LiteLLMClient.prototype.createInstanceServiceAccountKey).mock.calls) {
       expect(request.models).toEqual([routing!.publicModelAlias]);
