@@ -29,6 +29,7 @@ import {
   AppSidebarBrandLink,
   AppSidebarUtilityFooter,
 } from "@/components/layout/app-sidebar-chrome";
+import { ContextualHelpLauncher } from "@/components/layout/contextual-help-launcher";
 import { SidebarBudgetCard } from "@/components/layout/sidebar-budget-card";
 import {
   Sidebar,
@@ -335,7 +336,7 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
           {worksSidebarRef ? <div ref={worksSidebarRef} className="flex h-full min-h-0 flex-col" /> : (
             <nav
               aria-label={t("navigation.title")}
-              className="flex flex-col gap-3.5 py-3 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
+              className="flex flex-col gap-2.5 py-2.5 group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2"
             >
               {currentProject && activeUserContext && (
                 <SidebarGroup>
@@ -345,12 +346,12 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
                 </SidebarGroup>
               )}
               {currentProject && !activeUserContext ? visibleNavGroups.map((group) => (
-                <SidebarGroup key={group.labelKey}>
-                  <SidebarGroupLabel>
+                <SidebarGroup key={group.labelKey} className="py-0.5">
+                  <SidebarGroupLabel className="h-6 px-2.5 text-[11px] font-medium normal-case tracking-normal text-muted-foreground/75">
                     {t(`navigation.groups.${group.labelKey}`)}
                   </SidebarGroupLabel>
                   <SidebarGroupContent>
-                    <SidebarMenu>
+                    <SidebarMenu className="gap-0.5">
                       {group.items
                         .filter((item) => navigationItemAvailable(item, {
                           canViewAuditLogs: permissions.canViewAuditLogs,
@@ -575,6 +576,13 @@ export function AppShell() {
               )}
             </main>
           </SidebarInset>
+          {!worksChat ? (
+            <ContextualHelpLauncher
+              pathname={pathname}
+              projectId={!globalRoute && currentProject ? currentProject.id : null}
+              projectName={!globalRoute && currentProject ? currentProject.name : null}
+            />
+          ) : null}
         </SidebarProvider>
       </TooltipProvider>
       <ToastViewport />
