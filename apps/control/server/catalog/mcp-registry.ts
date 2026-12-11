@@ -1,6 +1,7 @@
 import {
   MCP_REGISTRY_SERVER_SCHEMA_URL,
   mcpRegistryListResponseSchema,
+  mcpRegistryServerResponseSchema,
   type CreateMcpServerDefinitionInput,
   type DiscoverMcpRegistryInput,
   type McpRegistryListResponse,
@@ -27,7 +28,8 @@ export interface RelayMcpRegistryMeta {
 export function readRelayRegistryMeta(
   entry: McpRegistryServer | McpRegistryServerResponse,
 ): RelayMcpRegistryMeta {
-  const server = "server" in entry ? entry.server : entry;
+  const response = mcpRegistryServerResponseSchema.safeParse(entry);
+  const server = response.success ? response.data.server : entry;
   const raw = (server._meta as Record<string, unknown> | undefined)?.[RELAY_META_KEY];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
@@ -502,6 +504,7 @@ export function registryServerToCreateInput(
     alias,
     description: entry.description,
     category: relayMeta.category?.trim() || "Registry",
+    authReference: "",
     sourceUrl: entry.repository?.url ?? entry.websiteUrl,
     args: [] as string[],
     environment: [] as CreateMcpServerDefinitionInput["environment"],
