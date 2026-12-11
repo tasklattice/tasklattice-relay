@@ -59,6 +59,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
+import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 
@@ -91,6 +92,7 @@ function recommendedRank(agent: AgentGardenEntry): number {
 
 function AgentGarden() {
   const projectId = useCurrentProjectId();
+  const isAgentDeveloper = useIsAgentDeveloper(projectId);
   const permissions = useProjectPermissions();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -105,6 +107,7 @@ function AgentGarden() {
   });
   const evalDatasetsQuery = useQuery({
     queryKey: ["developer-eval-datasets", projectId],
+    enabled: isAgentDeveloper,
     queryFn: async () => {
       const res = await fetch(
         `/api/v1/projects/${encodeURIComponent(projectId)}/evaluations/datasets`,
@@ -124,10 +127,11 @@ function AgentGarden() {
   });
   const canCreateInstance =
     permissions.canCreateAgents || permissions.canManageResources;
+  const evalDatasets = isAgentDeveloper ? evalDatasetsQuery.data?.datasets : undefined;
 
   const evalSummaryBySuiteId = useMemo(() => {
     const map = new Map<string, AgentGardenEvalBadge>();
-    for (const ds of evalDatasetsQuery.data?.datasets ?? []) {
+    for (const ds of evalDatasets ?? []) {
       if (!ds.latestRun) continue;
       const total = ds.cases.length;
       const passed = Math.round(ds.latestRun.passRate * total);
@@ -140,7 +144,7 @@ function AgentGarden() {
       });
     }
     return map;
-  }, [evalDatasetsQuery.data]);
+  }, [evalDatasets]);
 
   const matchingManagedInstances = (agent: AgentGardenEntry | undefined) => {
     if (!agent || agent.configuration.onboardingSource !== "MANAGED_BLUEPRINT") {

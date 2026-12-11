@@ -52,6 +52,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -68,6 +69,7 @@ type HarnessFilter = "ALL" | "codex" | "claude" | "contract";
 function AgentStudio() {
   const { t } = useTranslation("studio");
   const projectId = useCurrentProjectId();
+  const isAgentDeveloper = useIsAgentDeveloper(projectId);
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
   const searchParams = Route.useSearch();
@@ -104,6 +106,7 @@ function AgentStudio() {
 
   const evalDatasetsQuery = useQuery({
     queryKey: ["developer-eval-datasets", projectId],
+    enabled: isAgentDeveloper,
     queryFn: async () => {
       const res = await fetch(
         `/api/v1/projects/${encodeURIComponent(projectId)}/evaluations/datasets`,
@@ -122,9 +125,10 @@ function AgentStudio() {
     retry: false,
   });
 
+  const evalDatasets = isAgentDeveloper ? evalDatasetsQuery.data?.datasets : undefined;
   const evalSummaryBySuiteId = useMemo(() => {
     const map = new Map<string, AgentGardenEvalBadge>();
-    for (const ds of evalDatasetsQuery.data?.datasets ?? []) {
+    for (const ds of evalDatasets ?? []) {
       if (!ds.latestRun) continue;
       const total = ds.cases.length;
       map.set(ds.id, {
@@ -136,7 +140,7 @@ function AgentStudio() {
       });
     }
     return map;
-  }, [evalDatasetsQuery.data]);
+  }, [evalDatasets]);
 
   const developerCards = useMemo(
     () =>

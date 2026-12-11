@@ -24,6 +24,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { AddTraceToEvalSheet } from "@/features/traces/add-trace-to-eval-sheet";
 import { TraceWorkbench } from "@/features/traces/trace-workbench";
+import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -93,6 +94,7 @@ function TracesPage() {
   const { t } = useTranslation("traces");
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
+  const canAddToEval = useIsAgentDeveloper(projectId) && permissions.canCreateAgents;
   const scope = useProjectQueryScope();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -240,7 +242,7 @@ function TracesPage() {
                   ))}
                 </SelectContent>
               </Select>
-              {permissions.canCreateAgents && detail.data ? (
+              {canAddToEval && detail.data ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -259,7 +261,7 @@ function TracesPage() {
           ) : (
             <>
               <TraceWorkbench key={detail.data.traceId} trace={detail.data} />
-              {permissions.canCreateAgents ? (
+              {canAddToEval ? (
                 <AddTraceToEvalSheet
                   open={addToEvalOpen}
                   onOpenChange={setAddToEvalOpen}

@@ -23,7 +23,7 @@ describe("Project control-plane navigation", () => {
       ["instances", "personas", "agentGarden"],
       ["mcpConnections", "skills", "vectorDatabases", "memory"],
       ["accessPolicies", "runtimePolicies", "workloadIdentity"],
-      ["traces", "evaluations", "auditLogs", "cost"],
+      ["traces", "auditLogs", "cost"],
     ]);
     expect(navGroups.flatMap((group) => group.items.map((item) => item.labelKey))).not.toContain("home");
     expect(navGroups.flatMap((group) => group.items.map((item) => item.labelKey))).not.toContain("overview");
@@ -74,8 +74,11 @@ describe("Project control-plane navigation", () => {
       ["智能体", "角色设定", "智能体目录"],
       ["MCP 服务", "技能", "向量数据库", "记忆"],
       ["访问策略", "运行时策略", "工作负载身份"],
-      ["追踪记录", "评测中心", "审计日志", "成本"],
+      ["追踪记录", "审计日志", "成本"],
     ]);
+    expect(developerNavGroups.find((group) => group.labelKey === "observability")
+      ?.items.map((item) => t(`navigation.items.${item.labelKey}`)))
+      .toEqual(["追踪记录", "评测中心"]);
   });
 
   it("gives Instances and Memory their own active states", () => {

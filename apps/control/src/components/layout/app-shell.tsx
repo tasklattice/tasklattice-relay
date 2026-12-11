@@ -47,6 +47,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
+import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
 import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -160,7 +161,6 @@ export const navGroups: NavGroupDefinition[] = [
     labelKey: "observability",
     items: [
       { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
-      { icon: FlaskConical, labelKey: "evaluations", to: "/$projectId/evaluations" },
       { icon: FileClock, labelKey: "auditLogs", to: "/$projectId/audit-logs" },
       { icon: CircleDollarSign, labelKey: "cost", to: "/$projectId/cost" },
     ],
@@ -298,9 +298,7 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
   const activeUserContext = selectedRole
     ? selectedRole === "ROLE_USER"
     : currentProject?.activeRole === "user";
-  const activeDeveloperContext = selectedRole
-    ? selectedRole === "ROLE_AGENT_DEVELOPER"
-    : currentProject?.activeRole === "developer";
+  const activeDeveloperContext = useIsAgentDeveloper(projectId);
   const canViewQuota = Boolean(
     currentProject?.effectiveCapabilities?.includes("CAP_PROJECT_QUOTA_VIEW"),
   );

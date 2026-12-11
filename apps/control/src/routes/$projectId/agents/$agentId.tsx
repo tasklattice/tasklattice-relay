@@ -72,6 +72,7 @@ import {
   patchDeveloperInstruction,
   removeAgentResource,
 } from "@/features/expert-agents/agent-development-model";
+import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
@@ -1193,6 +1194,7 @@ function TestDataStage({ definition, onChange }: {
   onChange: (definition: ExpertAgentDefinitionInput) => void;
 }) {
   const projectId = useCurrentProjectId();
+  const isAgentDeveloper = useIsAgentDeveloper(projectId);
   const cases = definition.acceptance.cases;
   const [selectedId, setSelectedId] = useState<string | null>(cases[0]?.id ?? null);
   const selected = cases.find((item) => item.id === selectedId) ?? cases[0] ?? null;
@@ -1239,11 +1241,13 @@ function TestDataStage({ definition, onChange }: {
           <p className="mt-1 text-sm leading-6 text-muted-foreground">Define representative requests and expected outcomes, then run them as one Evaluation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild type="button" variant="ghost" size="sm">
-            <Link to="/$projectId/evaluations" params={{ projectId }}>
-              <FlaskConical /> Evaluations Hub
-            </Link>
-          </Button>
+          {isAgentDeveloper ? (
+            <Button asChild type="button" variant="ghost" size="sm">
+              <Link to="/$projectId/evaluations" params={{ projectId }}>
+                <FlaskConical /> Evaluations Hub
+              </Link>
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" size="sm" onClick={addCase}><Plus /> Add case</Button>
         </div>
       </div>

@@ -18,6 +18,8 @@ Chat、Voice、API、Webhook、Embed 与 A2A 是 Instance 的交付渠道，不�
 
 系统不保留 Working Copy、Candidate 等中间概念。Publish 不创建运行资源；Release 才创建 Instance，也不提供隐式升级。
 
+项目侧栏的 `Evaluations` 仅在当前角色为 Agent Developer 时显示。开发者可以在评测中心管理用例，也可以从 `Traces` 把运行记录加入评测套件。项目管理员通过 `Traces` 排查运行故障，通过 `Audit Logs` 和 `Cost` 管理项目运营。
+
 ## 2. 核心交互流程
 
 ### 2.1 开发与发布
