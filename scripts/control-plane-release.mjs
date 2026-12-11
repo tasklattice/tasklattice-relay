@@ -10,7 +10,7 @@ export function parseControlReleaseTag(tag) {
 }
 export const releaseImages = {
   control: { image: "tali-control", target: "control" },
-  expertAgentRuntime: { image: "tali-expert-agent-runtime", target: "expert-agent-runtime" },
+  expertAgentRuntime: { image: "tali-project-agent-runtime", target: "expert-agent-runtime" },
   exampleMcp: { image: "tali-builtin-agent", target: "tali-builtin-agent" },
   hermesSandbox: { image: "tali-agent-hermes", agent: "hermes" },
   codexSandbox: { image: "tali-agent-codex", agent: "codex" },

@@ -71,6 +71,27 @@ test("stable release offline inventory declares the Sandbox API for Helm renderi
   assert(render, "include the dynamically deployed Worker chart");
   assert.match(render[0], /--api-versions agents\.x-k8s\.io\/v1beta1\/Sandbox/);
 });
+test("publishes the same Project Agent runtime repository in stable and RC releases", () => {
+  const repository = "tali-project-agent-runtime";
+  const { image, target } = releaseImages.expertAgentRuntime;
+  assert.equal(image, repository);
+  const stable = parse(readFileSync(".github/workflows/release.yml", "utf8")).jobs;
+  const projectAgentBuilds = stable["publish-core-platforms"].strategy.matrix.include
+    .filter(build => build.image === repository);
+  assert.deepEqual(projectAgentBuilds.map(build => build.architecture).sort(), ["amd64", "arm64"]);
+  assert(projectAgentBuilds.every(build => build.target === target));
+  assert(stable["publish-core-manifests"].strategy.matrix.image.includes(repository));
+  const offlineInventory = stable.release.steps.find(step => step.name === "Create and validate offline image inventory");
+  assert(offlineInventory.run.includes('${registry}/' + repository + ':${version}'));
+
+  const prior = previous();
+  const oldRuntime = prior.images.find(entry => entry.key === "expertAgentRuntime");
+  oldRuntime.reference = `${registry}/tali-expert-agent-runtime:${prior.version}`;
+  const plan = makePlan("v0.2.8-rc.2", registry, sha, [], prior);
+  const renamed = plan.images.find(entry => entry.key === "expertAgentRuntime");
+  assert.equal(renamed.action, "build");
+  assert.equal(renamed.reference, `${registry}/${repository}:0.2.8-rc.2`);
+});
 test("Prisma CLI, generated client runtime and PostgreSQL adapter stay on one exact version", () => {
   const manifest = JSON.parse(readFileSync("apps/control/package.json", "utf8"));
   const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));

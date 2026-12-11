@@ -194,7 +194,7 @@ node "$prepare_litellm" --prefer-local
 
 images=(
   "$image_registry/tali-control:$image_tag"
-  "$image_registry/tali-expert-agent-runtime:$image_tag"
+  "$image_registry/tali-project-agent-runtime:$image_tag"
   "$litellm_image"
   "$image_registry/tali-builtin-agent:$image_tag"
   "$image_registry/tali-agent-hermes:$image_tag"

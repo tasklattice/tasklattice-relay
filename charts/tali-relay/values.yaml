@@ -46,7 +46,7 @@ images:
     tag: ""
     pullPolicy: IfNotPresent
   expertAgentRuntime:
-    repository: tali-expert-agent-runtime
+    repository: tali-project-agent-runtime
     tag: ""
     pullPolicy: IfNotPresent
   litellm:
@@ -305,7 +305,7 @@ projectRuntimeBridge:
       cpu: 250m
       memory: 256Mi
 
-# Version-pinned A2A Runtime for immutable Expert Agent Versions. It reaches only
+# Version-pinned A2A runtime for published Project Agent versions. It reaches only
 # the Project Runtime Bridge and has no Terminal capability.
 expertAgentRuntime:
   enabled: true

@@ -895,7 +895,11 @@ repositories, the required ImageStream names and version sources are:
 | Claude Code | `tali-agent-claude` | `images.claudeSandbox.tag` |
 | OpenClaw | `tali-agent-openclaw` | `images.openclawSandbox.tag` |
 | Runtime bridge | `tali-control` | `images.control.tag` |
-| Expert runtime | `tali-expert-agent-runtime` | `images.expertAgentRuntime.tag` |
+| Project Agent runtime | `tali-project-agent-runtime` | `images.expertAgentRuntime.tag` |
+
+When upgrading from a Chart that uses `tali-expert-agent-runtime`, mirror or
+import `tali-project-agent-runtime` before the upgrade. Update any explicit
+`images.expertAgentRuntime.repository` override to the intended mirror.
 
 Empty `images.*.tag` values use Chart `appVersion`. Existing custom repository
 basenames are preserved: `mirror/team/openshell-gateway` maps to

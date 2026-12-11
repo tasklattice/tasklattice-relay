@@ -26,6 +26,7 @@ const imageReplacements = {
   "ghcr.io/tasklattice/tali-control:dev": "docker.io/library/relay-review-control:local",
   "ghcr.io/tasklattice/tali-openshell-runner:dev": "docker.io/library/relay-review-runner:local",
   "ghcr.io/tasklattice/tali-expert-agent-runtime:dev": "docker.io/library/relay-review-expert:local",
+  "ghcr.io/tasklattice/tali-project-agent-runtime:dev": "docker.io/library/relay-review-expert:local",
   "ghcr.io/tasklattice/tali-builtin-agent:dev": "docker.io/library/relay-review-builtin-agent:local",
 };
 const client = new RelayClient("http://localhost:38180");

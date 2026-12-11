@@ -28,7 +28,7 @@ changes the tag to the permanent `dev` value:
 ```text
 ghcr.io/tasklattice/tali-control:dev
 ghcr.io/tasklattice/tali-openshell-runner:dev
-ghcr.io/tasklattice/tali-expert-agent-runtime:dev
+ghcr.io/tasklattice/tali-project-agent-runtime:dev
 ghcr.io/tasklattice/tali-builtin-agent:dev
 ghcr.io/tasklattice/tali-nemoclaw-sandbox:dev
 ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev
@@ -108,7 +108,7 @@ Confirm the resulting images:
 ```sh
 docker image inspect ghcr.io/tasklattice/tali-control:dev
 docker image inspect ghcr.io/tasklattice/tali-openshell-runner:dev
-docker image inspect ghcr.io/tasklattice/tali-expert-agent-runtime:dev
+docker image inspect ghcr.io/tasklattice/tali-project-agent-runtime:dev
 docker image inspect ghcr.io/tasklattice/tali-litellm:1.106.4-guard.1
 docker image inspect ghcr.io/tasklattice/tali-nemoclaw-sandbox:dev
 docker image inspect ghcr.io/tasklattice/tali-nemoclaw-hermes-sandbox:dev

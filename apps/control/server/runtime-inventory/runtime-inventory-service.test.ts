@@ -78,7 +78,7 @@ describe("RuntimeInventoryService", () => {
             serviceName: "expert-runtime",
             podName: "expert-runtime-abc",
             labelSelector: "app=expert-runtime",
-            imageReference: "tali-expert-agent-runtime:dev",
+            imageReference: "tali-project-agent-runtime:dev",
             imageDigest: null,
             endpoint: "http://expert-runtime.tp-project.svc.cluster.local:8080/a2a",
             agentCardUrl: "http://expert-runtime.tp-project.svc.cluster.local:8080/.well-known/agent-card.json",

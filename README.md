@@ -184,7 +184,7 @@ resolves to that exact value.
 | Component                 | Released image or version                                       | Purpose                                            |
 | ------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
 | TaskLattice Relay control | `ghcr.io/tasklattice/tali-control:<release>`                    | UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime |
-| Expert runtime            | `ghcr.io/tasklattice/tali-expert-agent-runtime:<release>`       | Managed specialist runtime                         |
+| Project Agent runtime     | `ghcr.io/tasklattice/tali-project-agent-runtime:<release>`     | Runs published Project Agent versions as A2A services |
 | Built-in Agent runtime    | `ghcr.io/tasklattice/tali-builtin-agent:<release>`              | Multi-mode MCP and managed built-in A2A Agent runtime |
 | Hermes agent              | `ghcr.io/tasklattice/tali-agent-hermes:<release>`               | Default Supervisor sandbox (Web UI + TUI)          |
 | OpenClaw agent            | `ghcr.io/tasklattice/tali-agent-openclaw:<release>`             | OpenClaw Fabric sandbox (Web UI + TUI)             |

@@ -12,7 +12,7 @@ TaskLattice Relay publishes **seven first-party images**:
 | `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.codex` | Codex Fabric console | amd64, arm64 |
 | `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.claude` | Claude Code Fabric console | amd64, arm64 |
 | `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.openclaw` | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
-| `tali-expert-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Managed specialist runtime | amd64, arm64 |
+| `tali-project-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Runs published Project Agent versions as A2A services | amd64, arm64 |
 
 Runtime dependencies include PostgreSQL, LiteLLM, Docling, Hindsight, the Agent
 Sandbox controller, and the OpenShell gateway, supervisor and trusted Sandbox
@@ -107,6 +107,10 @@ packages and the chart package matches the deployment environment.
 
 The Chart/package and Helm release name is `tali-relay`. The examples deploy it
 into the product-level `tali` namespace.
+
+For upgrades to a Chart using `tali-project-agent-runtime`, update any explicit
+`images.expertAgentRuntime.repository` override to the new repository or its
+mirror before deploying.
 
 ```bash
 VERSION="<release-version>"

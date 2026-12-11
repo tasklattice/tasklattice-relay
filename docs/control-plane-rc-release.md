@@ -18,7 +18,7 @@ git push origin v0.2.8-rc.2
 RC1 builds all seven first-party images for amd64 and arm64:
 
 - tali-control (Control, Worker, runtime bridge, embedded OpenShell runner)
-- tali-expert-agent-runtime
+- tali-project-agent-runtime (executes published Project Agent versions)
 - tali-builtin-agent
 - tali-agent-hermes
 - tali-agent-codex

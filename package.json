@@ -39,7 +39,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "images:build:dev": "npm run images:build:dev:control && npm run images:build:dev:expert-agent-runtime && npm run images:build:dev:litellm && npm run images:build:dev:builtin-agent && npm run images:build:dev:sandbox:hermes && npm run images:build:dev:sandbox:codex && npm run images:build:dev:sandbox:claude && npm run images:build:dev:sandbox:openclaw",
     "images:build:dev:control": "npm run helm:package:control && npm run helm:package:worker && docker build --pull -f infra/docker/Dockerfile --target control -t ghcr.io/tasklattice/tali-control:dev .",
-    "images:build:dev:expert-agent-runtime": "docker build --pull -f infra/docker/Dockerfile --target expert-agent-runtime -t ghcr.io/tasklattice/tali-expert-agent-runtime:dev .",
+    "images:build:dev:expert-agent-runtime": "docker build --pull -f infra/docker/Dockerfile --target expert-agent-runtime -t ghcr.io/tasklattice/tali-project-agent-runtime:dev .",
     "images:build:dev:litellm": "node scripts/prepare-litellm-local.mjs",
     "images:build:dev:builtin-agent": "docker build --pull -f infra/docker/Dockerfile --target tali-builtin-agent -t ghcr.io/tasklattice/tali-builtin-agent:dev .",
     "images:build:dev:sandbox:hermes": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=hermes NEMOCLAW_HERMES_IMAGE=ghcr.io/tasklattice/tali-agent-hermes:dev bash scripts/build-nemoclaw-sandbox.sh",
