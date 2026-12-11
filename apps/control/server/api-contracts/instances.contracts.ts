@@ -59,6 +59,36 @@ const instanceLifecycleOperationSchema = z.object({
   events: z.array(instanceLifecycleEventSchema),
 }).meta({ id: "InstanceLifecycleOperation" });
 
+const workloadIdentity = z.looseObject({
+  collectedAt: z.iso.datetime(),
+  enabled: z.boolean(),
+  trustDomain: z.string(),
+  instanceId: z.string(),
+  instanceName: z.string(),
+  runtimeKind: z.enum(["openshell-sandbox", "managed-a2a"]),
+  status: z.enum(["ISSUED", "REGISTERED", "PENDING", "UNAVAILABLE"]),
+  spiffeId: z.string().nullable(),
+  attestationRule: z.string().nullable(),
+  attestationSelector: z.string().nullable(),
+  ttl: z.string(),
+  socketMounted: z.boolean(),
+  workloadApiSocket: z.string(),
+  svid: openObjectSchema.nullable(),
+});
+const projectWorkloadIdentity = z.object({
+  collectedAt: z.iso.datetime(),
+  enabled: z.boolean(),
+  trustDomain: z.string(),
+  jwtIssuer: z.string(),
+  trustBundlePem: z.string().nullable(),
+  spireNamespace: z.string(),
+  csiDriverRegistered: z.boolean(),
+  podInjectorReady: z.boolean(),
+  components: z.array(openObjectSchema),
+  attestationRules: z.array(openObjectSchema),
+  identities: z.array(workloadIdentity),
+});
+
 export const instanceContracts = defineContracts([
   projectRoute({
     method: "get", path: "/access-policies", operationId: "listAccessPolicies",
@@ -223,6 +253,39 @@ export const instanceContracts = defineContracts([
     method: "get", path: "/instances/{instanceId}/audit", operationId: "listInstanceAuditEvents",
     summary: "List Instance audit events", tags: ["Instances"], request: { params: instanceParamsSchema },
     responses: { 200: response("Instance audit events", z.object({ data: domainCollectionSchema })) },
+  }),
+  projectRoute({
+    method: "get", path: "/instances/{instanceId}/identity", operationId: "getInstanceWorkloadIdentity",
+    summary: "Read an Instance's workload identity and live SVID status", tags: ["Instances"],
+    request: { params: instanceParamsSchema },
+    responses: { 200: response("Instance workload identity", workloadIdentity) },
+  }),
+  projectRoute({
+    method: "get", path: "/workload-identity", operationId: "getProjectWorkloadIdentity",
+    summary: "Read the Project's workload identity infrastructure and Instance identities", tags: ["Instances"],
+    responses: { 200: response("Project workload identities and infrastructure status", projectWorkloadIdentity) },
+  }),
+  projectRoute({
+    method: "get", path: "/audit-logs/sandbox", operationId: "listSandboxAuditLogs",
+    summary: "List Project sandbox audit events with sensitive fields gated by Capability", tags: ["Audit logs"],
+    request: { query: z.object({
+      instanceId: instanceIdSchema.optional(),
+      include_sensitive: z.enum(["true", "false"]).optional(),
+    }) },
+    responses: { 200: response("Sandbox audit events and source sandboxes", z.object({
+      data: z.array(z.looseObject({
+        instanceId: z.string(), instanceName: z.string(), sandboxName: z.string(), agentPlatform: z.string(),
+      })),
+      sandboxes: z.array(z.object({
+        id: z.string(),
+        name: z.string(),
+        sandboxName: z.string(),
+        status: z.string(),
+        agentPlatform: z.string(),
+        eventCount: z.number().int(),
+        error: z.string().optional(),
+      })),
+    })) },
   }),
   projectRoute({
     method: "get", path: "/audit-logs", operationId: "listAuditLogs",

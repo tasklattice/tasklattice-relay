@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { requireAuth, unauthorizedResponse } from "../auth/auth";
 import { errorResponse, jsonResponse } from "../http/responses";
 import { memoryIdFromParams } from "../memories/memory-http";
@@ -9,19 +8,9 @@ import {
   type TrajectoryCurationStatus,
   type TrajectoryFeedbackRating,
 } from "./trajectory-service";
+import { curateSchema, exportSchema } from "./memory-trajectory-schemas";
 
 const noStore = { "cache-control": "no-store" };
-
-const curateSchema = z.object({
-  curationStatus: z.enum(["pending", "approved", "excluded"]).optional(),
-  curatedNote: z.string().trim().max(1000).nullable().optional(),
-  redact: z.boolean().optional(),
-}).strict();
-
-const exportSchema = z.object({
-  format: z.enum(["atif-jsonl", "dpo-pairs"]).default("atif-jsonl"),
-  includePending: z.boolean().optional(),
-}).strict();
 
 export async function handleMemoryTrajectories(
   request: Request,

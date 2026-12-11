@@ -16,6 +16,7 @@ const tagDescriptions: Record<string, string> = {
   "Demo Agents": "Public deterministic Agent endpoints used for product demonstrations.",
   "Agent Developer": "Direct Agent development, exact-digest testing, and immutable Version publication to Agent Garden.",
   "Agent Runtime": "Version-pinned resource access and runtime telemetry for materialized Agent Instances.",
+  Evaluations: "Project Agent Evaluation datasets, runs, and exports.",
   "Inference gateways": "Project-bound LiteLLM gateway projections.",
   Instances: "Business runtime Instances provisioned inside a Project.",
   "Model routing": "Project model routing and its consumer bindings.",
@@ -36,6 +37,7 @@ const tagDescriptions: Record<string, string> = {
   Traces: "Project runtime trace inspection.",
   Authorization: "Project Capability and built-in role definitions.",
   Works: "Project-scoped collaboration, revisioned commands, and durable Agent execution events.",
+  "Personal Hermes": "Personal Hermes runtime, conversations, workspace, and Project template settings.",
   "Personal onboarding": "Personal Project provider connection and Agent preparation.",
 };
 
@@ -224,7 +226,7 @@ const tagGroups: ReadonlyArray<{ name: string; tags: readonly string[] }> = [
   },
   {
     name: "Project Agents, Memory & Catalog",
-    tags: ["Instances", "Memory", "Resource catalog", "Vector Databases", "Agent Garden", "Agent Developer", "Works"],
+    tags: ["Instances", "Memory", "Resource catalog", "Vector Databases", "Agent Garden", "Agent Developer", "Works", "Personal Hermes", "Evaluations"],
   },
   {
     name: "Observability, Runtime & Bridge",

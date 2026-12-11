@@ -1,5 +1,4 @@
 import { defineHandler } from "nitro";
-import { z } from "zod";
 import {
   requireAuth,
   unauthorizedResponse,
@@ -9,18 +8,7 @@ import {
   jsonResponse,
 } from "../../../../../../http/responses";
 import { getAgentGardenService } from "../../../../../../services";
-
-const publishInstanceCardSchema = z.object({
-  instanceId: z.string().trim().min(1).max(120),
-  id: z.string().trim().min(2).max(120).optional(),
-  name: z.string().trim().min(2).max(160),
-  description: z.string().trim().min(10).max(2_000),
-  category: z.string().trim().min(2).max(80).optional(),
-  owner: z.string().trim().min(1).max(120).optional(),
-  tags: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
-  icon: z.string().trim().max(80).optional(),
-  evaluationSuiteId: z.string().trim().max(120).nullable().optional(),
-});
+import { publishInstanceCardSchema } from "../../../../../../agent-garden/managed-agent-card-schemas";
 
 export default defineHandler(async (event) => {
   let session;
