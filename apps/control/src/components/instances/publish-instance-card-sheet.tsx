@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -20,6 +21,7 @@ export function PublishInstanceCardSheet({
   onOpenChange: (open: boolean) => void;
   open: boolean;
 }) {
+  const { t } = useTranslation("studio");
   const projectId = useCurrentProjectId();
   const scope = useProjectQueryScope();
   const queryClient = useQueryClient();
@@ -119,9 +121,9 @@ export function PublishInstanceCardSheet({
       }}
       pending={publish.isPending}
       width="lg"
-      eyebrow="Agent Garden"
-      title="Publish Agent Card"
-      description="Publish this Instance's platform, Persona, skills, MCP servers, and Access Policies as a reusable Agent Card in Agent Garden."
+      eyebrow={t("agentGarden")}
+      title={t("publishAgentCard")}
+      description={t("publishThisInstanceSPlatformPersona")}
       footer={
         publishedId ? (
           <>
@@ -158,7 +160,7 @@ export function PublishInstanceCardSheet({
       {publishedId ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-foreground">
-            <strong>{name}</strong> is now live in Agent Garden. Developers and Project members can inspect its A2A Agent Card and create governed Instances directly from it.
+            <strong>{name}</strong> {t("isNowLiveInAgentGarden")}
           </div>
           <EntityDetailList
             items={[
@@ -189,7 +191,7 @@ export function PublishInstanceCardSheet({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="publish-card-name">Agent Card name</Label>
+              <Label htmlFor="publish-card-name">{t("agentCardName")}</Label>
               <Input
                 id="publish-card-name"
                 value={name}
@@ -198,7 +200,7 @@ export function PublishInstanceCardSheet({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="publish-card-category">Category</Label>
+              <Label htmlFor="publish-card-category">{t("category")}</Label>
               <Input
                 id="publish-card-category"
                 value={category}
@@ -209,7 +211,7 @@ export function PublishInstanceCardSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="publish-card-desc">Description</Label>
+            <Label htmlFor="publish-card-desc">{t("description")}</Label>
             <Textarea
               id="publish-card-desc"
               rows={3}
@@ -221,7 +223,7 @@ export function PublishInstanceCardSheet({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="publish-card-tags">Tags (comma-separated)</Label>
+              <Label htmlFor="publish-card-tags">{t("tagsCommaSeparated")}</Label>
               <Input
                 id="publish-card-tags"
                 value={tags}
@@ -229,18 +231,18 @@ export function PublishInstanceCardSheet({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="publish-card-eval">Linked Evaluation Suite (optional)</Label>
+              <Label htmlFor="publish-card-eval">{t("linkedEvaluationSuiteOptional")}</Label>
               <select
                 id="publish-card-eval"
                 value={evalSuiteId}
                 onChange={(e) => setEvalSuiteId(e.target.value)}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
-                <option value="">None</option>
+                <option value="">{t("none")}</option>
                 {(evalSuitesQuery.data?.datasets ?? []).map((ds) => (
                   <option key={ds.id} value={ds.id}>
                     {ds.name}
-                    {ds.latestRun ? ` (${Math.round(ds.latestRun.passRate * 100)}%)` : ""}
+                    {ds.latestRun ? t("value2", { value1: Math.round(ds.latestRun.passRate * 100) }) : ""}
                   </option>
                 ))}
               </select>

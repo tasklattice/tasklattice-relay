@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -65,6 +66,7 @@ export const Route = createFileRoute("/$projectId/agents/")({
 type HarnessFilter = "ALL" | "codex" | "claude" | "contract";
 
 function AgentStudio() {
+  const { t } = useTranslation("studio");
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
@@ -230,13 +232,13 @@ function AgentStudio() {
     expertAgents.isError && gardenQuery.isError
       ? expertAgents.error instanceof Error
         ? expertAgents.error.message
-        : "Failed to load Agents."
+        : t("unableToLoadAgents")
       : null;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Agent Studio"
+        title={t("agentStudio")}
         actions={(
           <Button asChild>
             <Link to="/$projectId/agents/builder" params={{ projectId }}>
@@ -265,7 +267,7 @@ function AgentStudio() {
                 <InputGroupInput
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Filter by name, ID, harness, or tag…"
+                  placeholder={t("filterCards")}
                 />
               </InputGroup>
             </label>
@@ -273,7 +275,7 @@ function AgentStudio() {
               value={harnessFilter}
               onValueChange={(value) => setHarnessFilter(value as HarnessFilter)}
             >
-              <SelectTrigger aria-label="Filter Agents by harness" className="h-9 w-full sm:w-44">
+              <SelectTrigger aria-label={t("filterHarness")} className="h-9 w-full sm:w-44">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -294,7 +296,7 @@ function AgentStudio() {
                   size="icon"
                   className="size-9"
                   disabled={refreshing}
-                  aria-label="Refresh Agent Studio"
+                  aria-label={t("refreshStudio")}
                   onClick={() =>
                     void Promise.all([
                       expertAgents.refetch(),
@@ -313,13 +315,13 @@ function AgentStudio() {
         {loading ? (
           <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Spinner />
-            Loading Agent Studio…
+            {t("loadingAgentStudio")}
           </div>
         ) : loadError && !totalAll ? (
           <EmptyState
             icon={Bot}
-            title="Unable to load Agents"
-            description="Retry to load your developed Agent Cards."
+            title={t("unableToLoadAgents")}
+            description={t("retryToLoadYourDevelopedAgent")}
             action={(
               <Button
                 variant="outline"
@@ -335,28 +337,28 @@ function AgentStudio() {
             <thead>
               <tr className={resourceTableHeaderRowClass}>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "pl-4")}>
-                  Name
+                  {t("name")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Card ID
+                  {t("cardId")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Status
+                  {t("status")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Harness
+                  {t("harness")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Evaluation
+                  {t("evaluation")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Instances
+                  {t("instances")}
                 </th>
                 <th scope="col" className={cn(resourceTableHeaderCellClass, "px-2.5")}>
-                  Updated
+                  {t("updated")}
                 </th>
                 <th scope="col" className="w-10 px-2.5 py-2.5 text-right">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t("actions")}</span>
                 </th>
               </tr>
             </thead>
@@ -393,7 +395,7 @@ function AgentStudio() {
                       <ResourceCopyableId id={card.id} />
                     </td>
                     <td className="px-2.5 py-2.5 whitespace-nowrap">
-                      <StatusDot label="Published" tone="success" />
+                      <StatusDot label={t("published")} tone="success" />
                     </td>
                     <td className="px-2.5 py-2.5 whitespace-nowrap">
                       <span className="block text-xs font-medium text-foreground">
@@ -431,7 +433,7 @@ function AgentStudio() {
                           className="text-xs font-medium text-link hover:underline"
                           title={running[0]!.name}
                         >
-                          {running.length} running
+                          {running.length} {t("running")}
                         </Link>
                       ) : (
                         <span className="text-xs text-muted-foreground">0</span>
@@ -451,7 +453,7 @@ function AgentStudio() {
                             variant="ghost"
                             size="icon"
                             className="size-8"
-                            aria-label={`Actions for ${card.name}`}
+                            aria-label={t("actionsFor", { value1: card.name })}
                           >
                             <MoreHorizontal className="size-4" />
                           </Button>
@@ -462,7 +464,7 @@ function AgentStudio() {
                             onSelect={() => openCreateFromCard(card)}
                           >
                             <Play />
-                            Create Instance
+                            {t("createInstance")}
                           </DropdownMenuItem>
                           <DropdownMenuItem asChild>
                             <Link
@@ -471,12 +473,12 @@ function AgentStudio() {
                               search={{ cardId: card.id }}
                             >
                               <Pencil />
-                              Edit in Studio
+                              {t("editInStudio")}
                             </Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => setDetailCardId(card.id)}>
                             <Eye />
-                            View Agent Card
+                            {t("viewAgentCard")}
                           </DropdownMenuItem>
                           {running.length > 0 ? (
                             <DropdownMenuItem asChild>
@@ -485,7 +487,7 @@ function AgentStudio() {
                                 params={{ projectId, instanceId: running[0]!.id }}
                               >
                                 <Boxes />
-                                View running Instance
+                                {t("viewRunningInstance")}
                               </Link>
                             </DropdownMenuItem>
                           ) : null}
@@ -493,7 +495,7 @@ function AgentStudio() {
                             <DropdownMenuItem asChild>
                               <Link to="/$projectId/evaluations" params={{ projectId }}>
                                 <FlaskConical />
-                                Open Evaluations
+                                {t("openEvaluations")}
                               </Link>
                             </DropdownMenuItem>
                           ) : null}
@@ -505,7 +507,7 @@ function AgentStudio() {
                                 onSelect={() => setRemovingCardId(card.id)}
                               >
                                 <Trash2 />
-                                Remove Agent Card
+                                {t("removeAgentCard")}
                               </DropdownMenuItem>
                             </>
                           ) : null}
@@ -553,7 +555,7 @@ function AgentStudio() {
                     />
                   </td>
                   <td className="px-2.5 py-2.5 whitespace-nowrap">
-                    <span className="block text-xs font-medium text-foreground">Contract</span>
+                    <span className="block text-xs font-medium text-foreground">{t("contract")}</span>
                     <span className="block text-[11px] text-muted-foreground">
                       {agent.executionMode}
                     </span>
@@ -576,7 +578,7 @@ function AgentStudio() {
                           variant="ghost"
                           size="icon"
                           className="size-8"
-                          aria-label={`Actions for ${agent.name}`}
+                          aria-label={t("actionsFor", { value1: agent.name })}
                         >
                           <MoreHorizontal className="size-4" />
                         </Button>
@@ -588,7 +590,7 @@ function AgentStudio() {
                             params={{ projectId, agentId: agent.id }}
                           >
                             <Eye />
-                            Open Studio
+                            {t("openStudio")}
                           </Link>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -601,11 +603,11 @@ function AgentStudio() {
         ) : (
           <EmptyState
             icon={Bot}
-            title={query || harnessFilter !== "ALL" ? "No matching Agents" : "No Agent Cards yet"}
+            title={query || harnessFilter !== "ALL" ? t("noMatchingAgents") : t("noAgentCardsYet")}
             description={
               query || harnessFilter !== "ALL"
-                ? "Adjust the search query or harness filter."
-                : "Create an Agent Card on Codex or Claude Code, then instantiate governed sandboxes."
+                ? t("adjustTheSearchQueryOrHarness")
+                : t("createAnAgentCardOnCodex")
             }
             action={
               !query && harnessFilter === "ALL" ? (
@@ -648,15 +650,15 @@ function AgentStudio() {
           onOpenChange={(open) => {
             if (!open && !removeCard.isPending) setRemovingCardId("");
           }}
-          title="Remove Agent Card"
-          description={<>Remove <strong>{removingCard.name}</strong> from Agent Studio and Agent Garden. Existing running Instances are not deleted.</>}
+          title={t("removeAgentCard")}
+          description={<Trans ns="studio" i18nKey="removeCardDescription" values={{ name: removingCard.name }} components={{ name: <strong /> }} />}
           entityName={removingCard.name}
-          confirmLabel="Remove Card"
+          confirmLabel={t("removeCard")}
           pendingLabel="Removing…"
           deleting={removeCard.isPending}
           onConfirm={() => removeCard.mutate(removingCard.id)}
           {...(removeCard.error instanceof Error ? { error: removeCard.error.message } : {})}
-          impactDescription="Removing this Agent Card hides it from Agent Studio and Agent Garden without interrupting running Instances."
+          impactDescription={t("removeCardImpact")}
         />
       ) : null}
     </div>

@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -218,6 +219,7 @@ function OverviewSection({
   department: DepartmentDetail;
   settings: DepartmentSettingsView;
 }) {
+  const { formatDate } = usePlatformFormatting();
   const { refreshProjects } = useProject();
   const queryClient = useQueryClient();
   const [name, setName] = useState(department.name);
@@ -280,7 +282,7 @@ function OverviewSection({
         </div>
         <dl className="grid content-start divide-y border-y text-sm">
           <Fact label="Department ID" value={department.id} />
-          <Fact label="Created" value={new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(department.createdAt))} />
+          <Fact label="Created" value={formatDate(department.createdAt)} />
         </dl>
       </div>
     </SettingsSection>
@@ -288,6 +290,7 @@ function OverviewSection({
 }
 
 function ProjectsSection({ department }: { department: DepartmentDetail }) {
+  const { formatCurrency } = usePlatformFormatting();
   const { user } = useAuth();
   const { refreshProjects } = useProject();
   const queryClient = useQueryClient();
@@ -353,7 +356,7 @@ function ProjectsSection({ department }: { department: DepartmentDetail }) {
                     <td className="px-4 py-3 text-right font-mono text-sm tabular-nums">{project.instanceCount}</td>
                     <td className="px-4 py-3 text-xs"><strong className="font-mono">{project.modelCount}</strong> models <span className="text-muted-foreground">·</span> <strong className="font-mono">{project.routingCount}</strong> Routing</td>
                     <td className="px-4 py-3 text-xs"><strong className="font-mono">{project.mcpIntegrationCount}</strong> MCP <span className="text-muted-foreground">·</span> <strong className="font-mono">{project.knowledgeBaseCount}</strong> Knowledge</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{project.hardBudgetUsd === null ? "Unlimited" : formatQuota(project.hardBudgetUsd, true)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{project.hardBudgetUsd === null ? "Unlimited" : formatCurrency(project.hardBudgetUsd)}</td>
                     <td className="px-4 py-3"><Badge variant="outline" className="font-mono">{project.inheritedSettingsRevision === null ? "None" : `Revision ${project.inheritedSettingsRevision}`}</Badge></td>
                     <td className="px-2 py-3"><Button asChild size="icon" variant="ghost"><Link to="/$projectId" params={{ projectId: project.id }} aria-label={`Open ${project.name}`}><ArrowUpRight /></Link></Button></td>
                   </tr>
@@ -557,12 +560,13 @@ function QuotaSection({ departmentId, settings }: SettingsSectionProps) {
 }
 
 function QuotaRow({ actual, allocated, description, hard, money = false, onHardChange, onSoftChange, soft, title }: { actual: number; allocated: number; description: string; hard: string; money?: boolean; onHardChange: (value: string) => void; onSoftChange: (value: string) => void; soft: string; title: string }) {
+  const { formatCurrency, formatNumber } = usePlatformFormatting();
   const softNumber = optionalNumber(soft);
   const exceeded = softNumber !== null && Math.max(actual, allocated) >= softNumber;
   return (
     <div className="grid gap-4 py-5 lg:grid-cols-[minmax(14rem,0.85fr)_minmax(12rem,0.55fr)_minmax(13rem,0.8fr)_minmax(13rem,0.8fr)] lg:items-end">
       <div><div className="flex items-center gap-2"><h4 className="text-sm font-semibold">{title}</h4>{exceeded ? <Badge variant="outline" className="border-amber-500/30 text-amber-800 dark:text-amber-200"><TriangleAlert />Soft quota reached</Badge> : null}</div><p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p></div>
-      <dl className="grid grid-cols-2 gap-3 text-xs"><div><dt className="text-muted-foreground">Actual</dt><dd className="mt-1 font-mono font-semibold tabular-nums">{formatQuota(actual, money)}</dd></div><div><dt className="text-muted-foreground">Allocated</dt><dd className="mt-1 font-mono font-semibold tabular-nums">{formatQuota(allocated, money)}</dd></div></dl>
+      <dl className="grid grid-cols-2 gap-3 text-xs"><div><dt className="text-muted-foreground">Actual</dt><dd className="mt-1 font-mono font-semibold tabular-nums">{money ? formatCurrency(actual) : formatNumber(actual)}</dd></div><div><dt className="text-muted-foreground">Allocated</dt><dd className="mt-1 font-mono font-semibold tabular-nums">{money ? formatCurrency(allocated) : formatNumber(allocated)}</dd></div></dl>
       <QuotaInput id={`soft-${title.toLowerCase().replaceAll(" ", "-")}`} label="Soft quota" value={soft} {...(money ? { step: "0.01" } : {})} onChange={onSoftChange} />
       <QuotaInput id={`hard-${title.toLowerCase().replaceAll(" ", "-")}`} label="Hard quota" value={hard} {...(money ? { step: "0.01" } : {})} onChange={onHardChange} />
     </div>
@@ -583,7 +587,8 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function SummaryStat({ detail, label, value }: { detail: string; label: string; value: number }) {
-  return <div className="min-w-0 border-b p-4 last:border-b-0 sm:border-r sm:last:border-r-0 xl:border-b-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-mono text-2xl font-semibold tabular-nums">{new Intl.NumberFormat("en-US").format(value)}</dd><span className="mt-1 block truncate text-[11px] text-muted-foreground" title={detail}>{detail}</span></div>;
+  const { formatNumber } = usePlatformFormatting();
+  return <div className="min-w-0 border-b p-4 last:border-b-0 sm:border-r sm:last:border-r-0 xl:border-b-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-mono text-2xl font-semibold tabular-nums">{formatNumber(value)}</dd><span className="mt-1 block truncate text-[11px] text-muted-foreground" title={detail}>{detail}</span></div>;
 }
 
 function CompactFact({ label, value }: { label: string; value: number | string }) {
@@ -622,8 +627,6 @@ function quotaForm(settings: DepartmentSettingsView): QuotaForm {
 
 function optionalNumber(value: string): number | null { return value.trim() ? Number(value) : null; }
 function field(value: number | null): string { return value === null ? "" : String(value); }
-function formatQuota(value: number, money: boolean): string { return money ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value) : new Intl.NumberFormat("en-US").format(value); }
-
 function DepartmentSettingsSkeleton() {
   return <div className="mx-auto w-full max-w-[1440px] space-y-6 p-5 sm:p-6 lg:p-8" aria-label="Loading Department Setting"><div className="h-24 animate-pulse rounded-md bg-muted/60" /><div className="h-72 animate-pulse rounded-md bg-muted/40" /></div>;
 }

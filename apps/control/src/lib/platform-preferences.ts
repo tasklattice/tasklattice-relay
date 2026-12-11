@@ -1,7 +1,7 @@
 import type { ThemePreference } from "@/services/personal-profile";
+import { createLocaleFormatters } from "@/i18n/formatting";
 import {
   defaultLanguage,
-  LANGUAGE_COOKIE_NAME,
   normalizeLanguage,
   type SupportedLanguage,
 } from "@/i18n/config";
@@ -24,7 +24,6 @@ export function getPlatformTheme(): ThemePreference {
 export function getPlatformLanguage(): SupportedLanguage {
   if (typeof window === "undefined") return defaultLanguage;
   return (
-    normalizeLanguage(window.localStorage.getItem(LANGUAGE_COOKIE_NAME)) ??
     normalizeLanguage(document.documentElement.lang) ??
     defaultLanguage
   );
@@ -35,28 +34,11 @@ export function getPlatformTimezone(): string {
   return window.localStorage.getItem(timezoneKey) || detectedTimezone();
 }
 
-function persistPlatformLanguage(language: SupportedLanguage): void {
-  window.localStorage.setItem(LANGUAGE_COOKIE_NAME, language);
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${LANGUAGE_COOKIE_NAME}=${encodeURIComponent(language)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
-  document.documentElement.lang = language;
-}
-
-export function applyPlatformLanguage(language: SupportedLanguage): void {
-  if (typeof window === "undefined") return;
-  persistPlatformLanguage(language);
-  window.dispatchEvent(
-    new CustomEvent(PREFERENCES_CHANGED_EVENT, { detail: { language } }),
-  );
-}
-
-export function applyPlatformPreferences(input: {
-  language: SupportedLanguage;
+export function applyPlatformDisplayPreferences(input: {
   theme: ThemePreference;
   timezone: string;
 }): void {
   if (typeof window === "undefined") return;
-  persistPlatformLanguage(input.language);
   window.localStorage.setItem(themeKey, input.theme);
   window.localStorage.setItem(timezoneKey, input.timezone);
   const dark =
@@ -74,25 +56,12 @@ export function formatPlatformDate(
   value: string | number | Date,
   options: Intl.DateTimeFormatOptions = {},
 ): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(getPlatformLanguage(), {
-    dateStyle: "medium",
-    timeZone: getPlatformTimezone(),
-    ...options,
-  }).format(date);
+  return createLocaleFormatters(getPlatformLanguage(), getPlatformTimezone()).formatDate(value, options);
 }
 
 export function formatPlatformDateTime(
   value: string | number | Date,
   options: Intl.DateTimeFormatOptions = {},
 ): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(getPlatformLanguage(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: getPlatformTimezone(),
-    ...options,
-  }).format(date);
+  return createLocaleFormatters(getPlatformLanguage(), getPlatformTimezone()).formatDateTime(value, options);
 }

@@ -1,3 +1,5 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import { defaultLanguage } from "@/i18n/config";
 import {
   type CSSProperties,
   type FC,
@@ -36,7 +38,7 @@ function isoDate(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
 
-export function buildCalendarLayout(from: string, to: string): {
+export function buildCalendarLayout(from: string, to: string, locale: string = defaultLanguage): {
   days: CalendarDay[];
   months: CalendarMonth[];
   weekCount: number;
@@ -59,7 +61,7 @@ export function buildCalendarLayout(from: string, to: string): {
 
     if (days.length === 1 || cursor.getUTCDate() === 1) {
       months.set(week, {
-        label: new Intl.DateTimeFormat("en-US", {
+        label: new Intl.DateTimeFormat(locale, {
           month: "short",
           timeZone: "UTC",
         }).format(cursor),
@@ -110,9 +112,10 @@ export function CalendarHeatmap({
   tooltip: FC<CalendarTooltipProps>;
   className?: string;
 }) {
+  const { locale } = usePlatformFormatting();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeDay, setActiveDay] = useState<CalendarTooltipProps | null>(null);
-  const layout = useMemo(() => buildCalendarLayout(from, to), [from, to]);
+  const layout = useMemo(() => buildCalendarLayout(from, to, locale), [from, to, locale]);
   const dataByDay = useMemo(
     () => new Map(data.map((datum) => [datum.day, datum])),
     [data],

@@ -1,0 +1,53 @@
+export const contextualHelp = {
+  "en-US": {
+    "auditLogsEvidenceGuide": "Audit Logs & Evidence Guide",
+    "approvalReviewGuide": "Approval & Review Guide",
+    "agentRuntimeDeveloperGuide": "Agent & Runtime Developer Guide",
+    "platformOperationsMaintenance": "Platform Operations & Maintenance",
+    "projectAdminQuotasGovernance": "Project Admin, Quotas & Governance",
+    "gettingStartedGuide": "Getting Started Guide",
+    "helpAndDocumentation": "Help and documentation",
+    "helpDocumentation": "Help & documentation",
+    "allDocumentation": "All Documentation",
+    "troubleshooting": "Troubleshooting",
+    "toggleSidebar": "Toggle sidebar",
+    "runtimeReady": "Runtime ready",
+    "runtimeAttention": "Runtime needs attention",
+    "runtimeState": "Runtime: {{status}}",
+    "runtimeChecking": "Checking runtime…"
+  },
+  "zh-CN": {
+    "auditLogsEvidenceGuide": "审计日志与证据指南",
+    "approvalReviewGuide": "审批与复核指南",
+    "agentRuntimeDeveloperGuide": "智能体与运行时开发指南",
+    "platformOperationsMaintenance": "平台运行与维护",
+    "projectAdminQuotasGovernance": "项目管理、配额与治理",
+    "gettingStartedGuide": "入门指南",
+    "helpAndDocumentation": "帮助和文档",
+    "helpDocumentation": "帮助与文档",
+    "allDocumentation": "全部文档",
+    "troubleshooting": "故障排查",
+    "toggleSidebar": "切换侧边栏",
+    "runtimeReady": "运行时已就绪",
+    "runtimeAttention": "运行时需要处理",
+    "runtimeState": "运行时：{{status}}",
+    "runtimeChecking": "正在检查运行时…"
+  },
+  "zh-TW": {
+    "auditLogsEvidenceGuide": "稽核記錄與證據指南",
+    "approvalReviewGuide": "審批與復核指南",
+    "agentRuntimeDeveloperGuide": "智能體與執行環境開發指南",
+    "platformOperationsMaintenance": "平台執行與維護",
+    "projectAdminQuotasGovernance": "專案管理、配額與治理",
+    "gettingStartedGuide": "入門指南",
+    "helpAndDocumentation": "幫助和文檔",
+    "helpDocumentation": "幫助與文檔",
+    "allDocumentation": "全部文檔",
+    "troubleshooting": "疑難排解",
+    "toggleSidebar": "切換側邊欄",
+    "runtimeReady": "執行環境已就緒",
+    "runtimeAttention": "執行環境需要處理",
+    "runtimeState": "執行環境：{{status}}",
+    "runtimeChecking": "正在檢查執行環境…"
+  }
+} as const;

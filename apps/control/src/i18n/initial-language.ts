@@ -6,29 +6,20 @@ import {
 import {
   defaultLanguage,
   LANGUAGE_COOKIE_NAME,
-  normalizeLanguage,
-  resolveAcceptLanguage,
+  resolveHydrationLanguage,
+  resolveRequestLanguage,
   type SupportedLanguage,
 } from "./config";
 
 export const getInitialLanguage = createIsomorphicFn()
   .server((): SupportedLanguage => {
     try {
-      return (
-        normalizeLanguage(getCookie(LANGUAGE_COOKIE_NAME)) ??
-        resolveAcceptLanguage(getRequestHeader("accept-language")) ??
-        defaultLanguage
-      );
+      return resolveRequestLanguage(getCookie(LANGUAGE_COOKIE_NAME), getRequestHeader("accept-language"));
     } catch {
       // Router-focused tests and build-time callers do not have a Start request.
       return defaultLanguage;
     }
   })
-  .client((): SupportedLanguage => {
-    return (
-      normalizeLanguage(document.documentElement.lang) ??
-      normalizeLanguage(window.localStorage.getItem(LANGUAGE_COOKIE_NAME)) ??
-      resolveAcceptLanguage(window.navigator.languages.join(",")) ??
-      defaultLanguage
-    );
-  });
+  .client((): SupportedLanguage =>
+    resolveHydrationLanguage(document.documentElement.lang, window.navigator.languages),
+  );

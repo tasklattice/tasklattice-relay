@@ -1,3 +1,4 @@
+import { useCostFormatting } from "@/features/model-cost/use-cost-formatting";
 import type { Instance as Agent, TraceSummary } from "@tali/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -22,10 +23,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  compactNumber,
   resolveCostRange,
   serializeCostFilters,
-  usd,
 } from "@/features/model-cost/cost-utils";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -57,10 +56,7 @@ export function InstanceRunsTracesTab({ agent }: { agent: Agent }) {
   const projectId = useCurrentProjectId();
   const scope = useProjectQueryScope();
   const [windowRange, setWindowRange] = useState<RunsCostWindow>("7d");
-  const timezone = useMemo(
-    () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    [],
-  );
+  const { usd, compactNumber, timeZone: timezone } = useCostFormatting();
   const dateRange = useMemo(
     () => resolveCostRange(windowRange),
     [windowRange],

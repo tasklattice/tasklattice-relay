@@ -8,6 +8,8 @@ const routeLabelKeys = {
   "access-policies": "routes.accessPolicies",
   "agent-garden": "routes.agentGarden",
   agents: "routes.agents",
+  "agents/builder": "routes.agentBuilder",
+  evaluations: "routes.evaluations",
   "audit-logs": "routes.auditLogs",
   cost: "routes.cost",
   help: "routes.help",

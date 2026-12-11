@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import type {
   VectorDatabaseOverview,
   VectorDocument,
@@ -19,7 +20,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 import { filePath, formatBytes } from "./file-browser-utils";
 import { VectorFileIcon, vectorIndexStatusLabel } from "./vector-file-visuals";
@@ -43,6 +43,7 @@ export function VectorDatabaseProperties({
   onOpenFile: () => void;
   onRename: () => void;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   if (folder) {
     return (
       <PropertiesShell icon={<Folder />} title={folder.name} description="Logical folder">

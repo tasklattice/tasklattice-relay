@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { VectorIngestionJob, VectorMetadataField, VectorMetadataType } from "@tali/contracts";
@@ -12,7 +13,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { VectorFileIcon } from "./vector-file-visuals";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
 export function VectorRetrievalWorkbench({
   canViewContent,
@@ -158,6 +158,7 @@ export function VectorDatabaseActivitySheet({ jobs, open, onOpenChange }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-[min(94vw,42rem)] sm:max-w-[42rem]">

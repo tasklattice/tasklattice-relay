@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useMemo } from "react";
 import { ResponsiveLine, type LineSeries, type SliceTooltipProps } from "@nivo/line";
 import type {
@@ -31,23 +32,11 @@ function valueFor(point: ProjectOverviewUsagePoint, metric: UsageMetric): number
   return point.costUsd;
 }
 
-function compact(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-}
-
-function money(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: value < 1 ? 2 : 0,
-  }).format(value);
-}
-
-function formatValue(value: number, metric: UsageMetric): string {
-  return metric === "cost" ? money(value) : compact(value);
+function formatValue(value: number, metric: UsageMetric, locale: string): string {
+  const options: Intl.NumberFormatOptions = metric === "cost"
+    ? { style: "currency", currency: "USD", maximumFractionDigits: value < 1 ? 2 : 0 }
+    : { notation: "compact", maximumFractionDigits: 1 };
+  return new Intl.NumberFormat(locale, options).format(value);
 }
 
 function bucketLabel(bucket: string, range: ProjectOverviewRange): string {
@@ -75,6 +64,7 @@ function UsageTooltip({
   point: ProjectOverviewUsagePoint | undefined;
   range: ProjectOverviewRange;
 }) {
+  const { locale } = usePlatformFormatting();
   if (!point) return null;
   return (
     <div className="min-w-40 rounded-md border bg-popover p-3 text-xs text-popover-foreground shadow-md">
@@ -83,7 +73,7 @@ function UsageTooltip({
       </p>
       <div className="mt-1.5 flex items-center justify-between gap-6">
         <span>{metricLabels[metric]}</span>
-        <strong className="tabular-nums">{formatValue(valueFor(point, metric), metric)}</strong>
+        <strong className="tabular-nums">{formatValue(valueFor(point, metric), metric, locale)}</strong>
       </div>
     </div>
   );
@@ -98,6 +88,7 @@ export function UsageChart({
   points: ProjectOverviewUsagePoint[];
   range: ProjectOverviewRange;
 }) {
+  const { locale } = usePlatformFormatting();
   const pointByBucket = useMemo(
     () => new Map(points.map((point) => [point.bucket, point])),
     [points],
@@ -132,7 +123,7 @@ export function UsageChart({
           tickValues,
         }}
         axisLeft={{
-          format: (value) => formatValue(Number(value), metric),
+          format: (value) => formatValue(Number(value), metric, locale),
           tickPadding: 8,
           tickSize: 0,
           tickValues: 5,
@@ -165,7 +156,7 @@ export function UsageChart({
         animate={false}
         isFocusable
         pointAriaLabel={(point) =>
-          `${metricLabels[metric]}, ${String(point.data.x)}: ${formatValue(Number(point.data.y), metric)}`
+          `${metricLabels[metric]}, ${String(point.data.x)}: ${formatValue(Number(point.data.y), metric, locale)}`
         }
         role="img"
         ariaLabel={`${metricLabels[metric]} usage for the selected period`}
@@ -184,7 +175,7 @@ export function UsageChart({
       <ul className="sr-only">
         {points.map((point) => (
           <li key={point.bucket}>
-            {point.bucket}: {formatValue(valueFor(point, metric), metric)} {metricLabels[metric]}
+            {point.bucket}: {formatValue(valueFor(point, metric), metric, locale)} {metricLabels[metric]}
           </li>
         ))}
       </ul>

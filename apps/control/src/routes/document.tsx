@@ -17,20 +17,9 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { useProject } from "@/hooks/use-project";
-import {
-  defaultLanguage,
-  LANGUAGE_COOKIE_NAME,
-  normalizeLanguage,
-  type SupportedLanguage,
-} from "@/i18n/config";
+import { resolvedPlatformLanguage } from "@/i18n/platform-language";
 import {
   getHelpRoute,
   getHelpTopics,
@@ -63,6 +52,7 @@ function extractText(node: ReactNode): string {
 }
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation("help");
   const preRef = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -83,7 +73,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       <div className="flex items-center justify-between border-b border-border/80 bg-muted/60 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <SquareTerminal className="size-3.5" />
-          shell
+          {t("document.shell")}
         </span>
         <button
           type="button"
@@ -91,7 +81,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-background hover:text-foreground"
         >
           {copied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
-          <span>{copied ? "Copied" : "Copy"}</span>
+          <span>{copied ? t("document.copied") : t("document.copy")}</span>
         </button>
       </div>
       <pre ref={preRef} className="overflow-x-auto p-3.5 font-mono text-xs leading-6 text-foreground">
@@ -274,9 +264,7 @@ function OnThisPage({
 
 function DocumentPage() {
   const { i18n, t } = useTranslation("help");
-  const language: SupportedLanguage =
-    normalizeLanguage(i18n.resolvedLanguage ?? i18n.language) ?? defaultLanguage;
-  const isZh = language.startsWith("zh");
+  const language = resolvedPlatformLanguage(i18n);
   const { currentProject } = useProject();
   const { active: accessContext } = useAccessContext();
   const search = Route.useSearch();
@@ -338,25 +326,13 @@ function DocumentPage() {
   );
   const searching = Boolean(query.trim());
 
-  const labels = {
-    document: isZh ? "文档中心" : "Documentation",
-    backToPortal: isZh ? "返回控制台" : "Back to Portal",
-    contents: isZh ? "目录" : "Contents",
-    onThisPage: isZh ? "本页目录" : "On this page",
-    searchPlaceholder: isZh ? "搜索文档…" : "Search documentation…",
-    searchResults: isZh ? "搜索结果" : "Search results",
-    noResults: isZh ? "未找到匹配的文档内容" : "No matching documentation found",
-    previous: isZh ? "上一篇" : "Previous",
-    next: isZh ? "下一篇" : "Next",
-  };
-
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = `${activeDocument.title} · TaskLattice Relay ${labels.document}`;
+    document.title = `${activeDocument.title} · TaskLattice Relay ${t("document.document")}`;
     return () => {
       document.title = previousTitle;
     };
-  }, [activeDocument.title, labels.document]);
+  }, [activeDocument.title, t]);
 
   useEffect(() => {
     setActiveAnchor(activeDocument.sections[0]?.id ?? "");
@@ -410,11 +386,6 @@ function DocumentPage() {
     });
   };
 
-  const handleLanguageChange = (nextLang: SupportedLanguage) => {
-    document.cookie = `${LANGUAGE_COOKIE_NAME}=${encodeURIComponent(nextLang)}; Path=/; Max-Age=31536000; SameSite=Lax`;
-    void i18n.changeLanguage(nextLang);
-  };
-
   const backHref =
     accessContext?.target
     ?? (resolvedProjectId ? `/${encodeURIComponent(resolvedProjectId)}` : "/");
@@ -422,7 +393,7 @@ function DocumentPage() {
   const renderDirectory = () => (
     <>
       <label className="relative block shrink-0">
-        <span className="sr-only">{labels.searchPlaceholder}</span>
+        <span className="sr-only">{t("document.searchPlaceholder")}</span>
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -431,7 +402,7 @@ function DocumentPage() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={labels.searchPlaceholder}
+          placeholder={t("document.searchPlaceholder")}
           className="h-10 bg-card pr-9 pl-9 text-sm [&::-webkit-search-cancel-button]:appearance-none"
         />
         {searching ? (
@@ -439,7 +410,7 @@ function DocumentPage() {
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Clear search"
+            aria-label={t("document.clearSearch")}
             className="absolute top-0 right-0 size-10"
             onClick={() => setQuery("")}
           >
@@ -452,10 +423,10 @@ function DocumentPage() {
         {searching ? (
           <div>
             <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">
-              {labels.searchResults} ({searchResults.length})
+              {t("document.searchResults")} ({searchResults.length})
             </p>
             {searchResults.length === 0 ? (
-              <p className="px-2 py-4 text-xs text-muted-foreground">{labels.noResults}</p>
+              <p className="px-2 py-4 text-xs text-muted-foreground">{t("document.noResults")}</p>
             ) : (
               <ul className="space-y-1">
                 {searchResults.map((result, idx) => (
@@ -481,7 +452,7 @@ function DocumentPage() {
             )}
           </div>
         ) : (
-          <nav aria-label={labels.contents} className="space-y-2 pb-6">
+          <nav aria-label={t("document.contents")} className="space-y-2 pb-6">
             {categories.map((category) => {
               const expanded = expandedCategories[category.id] !== false;
               const hasActive = category.articles.some((a) => a.id === activeDocument.id);
@@ -552,30 +523,18 @@ function DocumentPage() {
           >
             <BrandLogo />
             <span className="h-5 w-px bg-border" aria-hidden="true" />
-            <span className="font-normal text-muted-foreground">{labels.document}</span>
+            <span className="font-normal text-muted-foreground">{t("document.document")}</span>
           </Link>
 
           <div className="flex items-center gap-3">
-            <Select
-              value={language}
-              onValueChange={(value) => handleLanguageChange(value as SupportedLanguage)}
-            >
-              <SelectTrigger aria-label="Language" className="h-9 w-36 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="zh-CN">简体中文</SelectItem>
-                <SelectItem value="zh-TW">繁體中文</SelectItem>
-                <SelectItem value="en-US">English</SelectItem>
-              </SelectContent>
-            </Select>
+            <LanguageSwitcher size="default" className="h-9 w-36 text-xs" />
 
             <a
               href={backHref}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-primary"
             >
               <ArrowLeft aria-hidden="true" className="size-3.5" />
-              <span>{labels.backToPortal}</span>
+              <span>{t("document.backToPortal")}</span>
             </a>
           </div>
         </div>
@@ -585,7 +544,7 @@ function DocumentPage() {
       <section className="min-w-0 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start">
         <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] min-h-0 flex-col border-r border-border bg-sidebar px-4 py-6 lg:flex">
           <p className="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {labels.contents}
+            {t("document.contents")}
           </p>
           {renderDirectory()}
         </aside>
@@ -598,7 +557,7 @@ function DocumentPage() {
                 className="mb-5 rounded-lg border border-border bg-card px-3 lg:hidden"
               >
                 <summary className="flex min-h-11 cursor-pointer items-center py-2.5 text-sm font-medium">
-                  {labels.contents} · {t(`topics.${activeDocument.id}`)}
+                  {t("document.contents")} · {t(`topics.${activeDocument.id}`)}
                 </summary>
                 <div className="flex max-h-[60dvh] flex-col pb-3">{renderDirectory()}</div>
               </details>
@@ -643,7 +602,7 @@ function DocumentPage() {
               </article>
 
               <nav
-                aria-label="Article navigation"
+                aria-label={t("document.articleNavigation")}
                 className="mt-14 grid gap-3 border-t border-border pt-6 sm:grid-cols-2"
               >
                 {previous ? (
@@ -653,7 +612,7 @@ function DocumentPage() {
                     className="rounded-lg border border-border bg-card p-4 text-left text-sm transition-colors hover:border-primary/40 hover:bg-primary/5"
                   >
                     <span className="block text-xs text-muted-foreground">
-                      ← {labels.previous}
+                      ← {t("document.previous")}
                     </span>
                     <span className="mt-1 block font-medium text-foreground">
                       {previous.title}
@@ -669,7 +628,7 @@ function DocumentPage() {
                     className="rounded-lg border border-border bg-card p-4 text-right text-sm transition-colors hover:border-primary/40 hover:bg-primary/5"
                   >
                     <span className="block text-xs text-muted-foreground">
-                      {labels.next} →
+                      {t("document.next")} →
                     </span>
                     <span className="mt-1 block font-medium text-foreground">
                       {next.title}
@@ -681,12 +640,12 @@ function DocumentPage() {
 
             <aside
               className="sticky top-24 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto xl:block"
-              aria-label={labels.onThisPage}
+              aria-label={t("document.onThisPage")}
             >
               <OnThisPage
                 sections={activeDocument.sections}
                 activeAnchor={activeAnchor}
-                label={labels.onThisPage}
+                label={t("document.onThisPage")}
                 onSelectAnchor={scrollToAnchor}
               />
             </aside>

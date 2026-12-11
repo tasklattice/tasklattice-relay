@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   useEffect,
   useMemo,
@@ -58,9 +59,10 @@ import {
 } from "@/features/account/project-permission-group";
 import { useProject } from "@/hooks/use-project";
 import type { SupportedLanguage } from "@/i18n/config";
+import { setPlatformLanguage } from "@/i18n/platform-language";
 import { projectRoleToBuiltinRole } from "@/services/access-context";
 import {
-  applyPlatformPreferences,
+  applyPlatformDisplayPreferences,
   detectedTimezone,
 } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
@@ -116,6 +118,7 @@ function getSupportedTimezones(): string[] {
 }
 
 function MyAccountPage() {
+  const { t, i18n } = useTranslation("account");
   const navigate = Route.useNavigate();
   const { section = "general" } = Route.useSearch();
   const queryClient = useQueryClient();
@@ -151,30 +154,31 @@ function MyAccountPage() {
       }),
     onSuccess: (data) => {
       queryClient.setQueryData(personalProfileQueryKey, data);
-      applyPlatformPreferences(data);
+      applyPlatformDisplayPreferences(data);
+      void setPlatformLanguage(i18n, data.language);
     },
   });
 
   const chooseTheme = (nextTheme: ThemePreference) => {
     setTheme(nextTheme);
-    applyPlatformPreferences({ language, theme: nextTheme, timezone });
+    applyPlatformDisplayPreferences({ theme: nextTheme, timezone });
   };
 
   const chooseLanguage = (nextLanguage: SupportedLanguage) => {
     setLanguage(nextLanguage);
-    applyPlatformPreferences({ language: nextLanguage, theme, timezone });
+    void setPlatformLanguage(i18n, nextLanguage);
   };
 
   const chooseTimezone = (nextTimezone: string) => {
     setTimezone(nextTimezone);
-    applyPlatformPreferences({ language, theme, timezone: nextTimezone });
+    applyPlatformDisplayPreferences({ theme, timezone: nextTimezone });
   };
 
   if (profile.isPending) {
     return (
       <div className="grid min-h-72 place-items-center text-sm text-muted-foreground">
         <Spinner />
-        <span className="sr-only">Loading Account…</span>
+        <span className="sr-only">{t("loadingAccount")}</span>
       </div>
     );
   }
@@ -185,7 +189,7 @@ function MyAccountPage() {
         role="alert"
         className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
       >
-        {profile.error?.message ?? "Account is unavailable."}
+        {profile.error?.message ?? t("accountIsUnavailable")}
       </div>
     );
   }
@@ -203,7 +207,7 @@ function MyAccountPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Account" />
+      <PageHeader title={t("account")} />
 
       <Card variant="data" className="overflow-hidden">
         <Tabs
@@ -221,15 +225,15 @@ function MyAccountPage() {
           >
             <TabsTrigger value="general" className="h-10">
               <CircleUserRound />
-              General
+              {t("general")}
             </TabsTrigger>
             <TabsTrigger value="access" className="h-10">
               <ShieldCheck />
-              Access
+              {t("access")}
             </TabsTrigger>
             <TabsTrigger value="security" className="h-10">
               <KeyRound />
-              Security
+              {t("security")}
             </TabsTrigger>
           </TabsList>
 
@@ -247,7 +251,7 @@ function MyAccountPage() {
                       {current.displayName}
                     </h2>
                     <Badge variant="outline">
-                      {current.hasPassword ? "Local account" : "SSO account"}
+                      {current.hasPassword ? t("localAccount") : t("ssoAccount")}
                     </Badge>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -255,9 +259,9 @@ function MyAccountPage() {
                   </p>
                 </div>
                 <dl className="grid grid-cols-[auto_auto] gap-x-6 gap-y-1 text-xs sm:text-right">
-                  <dt className="text-muted-foreground">Username</dt>
+                  <dt className="text-muted-foreground">{t("username")}</dt>
                   <dd className="font-mono font-medium text-foreground">{current.username}</dd>
-                  <dt className="text-muted-foreground">Projects</dt>
+                  <dt className="text-muted-foreground">{t("projects")}</dt>
                   <dd className="font-medium tabular-nums text-foreground">{availableProjects.length}</dd>
                 </dl>
               </section>
@@ -269,7 +273,7 @@ function MyAccountPage() {
                   if (dirty) preferences.mutate();
                 }}
               >
-                <PreferenceRow title="Theme">
+                <PreferenceRow title={t("theme")}>
                   <div className="grid max-w-md gap-2 sm:grid-cols-3">
                     {(
                       [
@@ -299,7 +303,7 @@ function MyAccountPage() {
                   </div>
                 </PreferenceRow>
 
-                <PreferenceRow title="Language">
+                <PreferenceRow title={t("language")}>
                   <div className="relative max-w-md">
                     <Languages
                       className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -307,25 +311,25 @@ function MyAccountPage() {
                     />
                     <select
                       id="account-language"
-                      aria-label="Language"
+                      aria-label={t("language")}
                       className="flex h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
                       value={language}
                       onChange={(event) =>
                         chooseLanguage(event.target.value as SupportedLanguage)
                       }
                     >
-                      <option value="en-US">English (United States)</option>
+                      <option value="en-US">{t("englishUnitedStates")}</option>
                       <option value="zh-CN">简体中文</option>
                       <option value="zh-TW">繁體中文</option>
                     </select>
                   </div>
                 </PreferenceRow>
 
-                <PreferenceRow title="Time zone">
+                <PreferenceRow title={t("timeZone")}>
                   <div className="max-w-md space-y-1.5">
                     <select
                       id="account-timezone"
-                      aria-label="Time zone"
+                      aria-label={t("timeZone")}
                       className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
                       value={timezone}
                       onChange={(event) => chooseTimezone(event.target.value)}
@@ -350,7 +354,7 @@ function MyAccountPage() {
                     disabled={preferences.isPending || !dirty}
                   >
                     {preferences.isPending ? <Spinner /> : null}
-                    Save preferences
+                    {t("savePreferences")}
                   </Button>
                   {preferences.error ? (
                     <p className="text-xs text-destructive" role="alert">
@@ -359,7 +363,7 @@ function MyAccountPage() {
                   ) : null}
                   {preferences.isSuccess && !dirty ? (
                     <p className="text-xs text-success" role="status">
-                      Preferences saved.
+                      {t("preferencesSaved")}
                     </p>
                   ) : null}
                 </div>
@@ -375,7 +379,7 @@ function MyAccountPage() {
               />
             ) : (
               <p className="p-5 text-sm text-muted-foreground">
-                Select a Project to review account access.
+                {t("selectAProjectToReviewAccount")}
               </p>
             )}
           </TabsContent>
@@ -413,6 +417,7 @@ function SsoIdentityPanel({
   language: SupportedLanguage;
   timezone: string;
 }) {
+  const { t } = useTranslation("account");
   const synchronizedAt = new Intl.DateTimeFormat(language, {
     dateStyle: "medium",
     timeStyle: "medium",
@@ -425,27 +430,27 @@ function SsoIdentityPanel({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 text-muted-foreground" />
-            <h2 className="font-sans text-sm font-semibold">SSO identity</h2>
+            <h2 className="font-sans text-sm font-semibold">{t("ssoIdentity")}</h2>
           </div>
           <Badge variant="outline">{identity.providerName}</Badge>
         </div>
 
         <dl className="mt-4 grid overflow-hidden rounded-md border text-sm sm:grid-cols-2">
-          <SsoIdentityField label="Provider ID" value={identity.providerId} />
-          <SsoIdentityField label="Subject" value={identity.subject} />
-          <SsoIdentityField label="Issuer" value={identity.issuer} />
-          <SsoIdentityField label="Group claim" value={identity.groupClaim} />
+          <SsoIdentityField label={t("providerId")} value={identity.providerId} />
+          <SsoIdentityField label={t("subject")} value={identity.subject} />
+          <SsoIdentityField label={t("issuer")} value={identity.issuer} />
+          <SsoIdentityField label={t("groupClaim")} value={identity.groupClaim} />
           <SsoIdentityField
-            label="Scopes"
-            value={identity.scopes.length ? identity.scopes.join(" ") : "Not reported"}
+            label={t("scopes")}
+            value={identity.scopes.length ? identity.scopes.join(" ") : t("notReported")}
           />
-          <SsoIdentityField label="Synchronized" value={synchronizedAt} />
+          <SsoIdentityField label={t("synchronized")} value={synchronizedAt} />
         </dl>
 
         <div className="mt-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-medium text-muted-foreground">
-              Resolved groups (<code className="font-mono">{identity.groupClaim}</code>)
+              {t("resolvedGroups")}<code className="font-mono">{identity.groupClaim}</code>)
             </h3>
             <Badge variant="secondary" className="tabular-nums">{identity.groups.length}</Badge>
           </div>
@@ -467,7 +472,7 @@ function SsoIdentityPanel({
             </ul>
           ) : (
             <p className="mt-2.5 rounded-md border border-dashed px-4 py-4 text-center text-xs text-muted-foreground">
-              No groups present in claim.
+              {t("noGroupsPresentInClaim")}
             </p>
           )}
         </div>
@@ -500,14 +505,6 @@ function PreferenceRow({
   );
 }
 
-const projectRoleDescriptions = {
-  admin: "Manage members, policies, models, routing, and Project settings.",
-  auditor: "Review Project traces, audit logs, and compliance evidence.",
-  developer: "Build and operate Agent Instances and assigned resources.",
-  user: "Use assigned Agents in personal sessions.",
-  reviewer: "Review and decide governed change requests.",
-} as const;
-
 function AccessPanel({
   onAccessChanged,
   project,
@@ -515,6 +512,7 @@ function AccessPanel({
   onAccessChanged: () => Promise<Project[]>;
   project: Project;
 }) {
+  const { t } = useTranslation("account");
   const { options: accessOptions, select: selectAccess } = useAccessContext();
   const [showAllPermissions, setShowAllPermissions] = useState(false);
   const roleSwitch = useMutation({
@@ -524,7 +522,7 @@ function AccessPanel({
         && candidate.resourceId === project.id
         && candidate.roleId === projectRoleToBuiltinRole[role]
       );
-      if (!option) throw new Error("This Project role is not available.");
+      if (!option) throw new Error(t("roleUnavailable"));
       return selectAccess(option);
     },
     onSuccess: async (selected) => {
@@ -540,17 +538,17 @@ function AccessPanel({
     0,
   );
   const departmentRole = project.department.role === "administrator"
-    ? "Department Administrator"
+    ? t("departmentAdmin")
     : project.department.role === "member"
-      ? "Department Member"
-      : "No Department membership";
+      ? t("departmentMember")
+      : t("noDepartment");
 
   return (
     <div id="access-permissions" className="divide-y divide-border/70">
       <section className="px-5 py-4">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:max-w-3xl">
           <div className="min-w-0">
-            <dt className="text-xs text-muted-foreground">Department</dt>
+            <dt className="text-xs text-muted-foreground">{t("department")}</dt>
             <dd className="mt-1 flex items-center gap-2 min-w-0">
               <span className="truncate font-medium text-foreground">
                 {project.department.name}
@@ -561,7 +559,7 @@ function AccessPanel({
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-xs text-muted-foreground">Current Project</dt>
+            <dt className="text-xs text-muted-foreground">{t("currentProject")}</dt>
             <dd className="mt-1 truncate font-medium text-foreground">{project.name}</dd>
           </div>
         </dl>
@@ -571,7 +569,7 @@ function AccessPanel({
         <div className="max-w-5xl">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-sans text-sm font-semibold text-foreground">
-              Assigned Project roles
+              {t("assignedProjectRoles")}
             </h2>
             <Badge variant="secondary" className="tabular-nums">
               {project.assignedRoles.length}
@@ -595,11 +593,11 @@ function AccessPanel({
                       {projectRoleLabels[role]}
                     </strong>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {projectRoleDescriptions[role]}
+                      {t(`roleDescriptions.${role}`)}
                     </span>
                   </span>
                   {current ? (
-                    <StatusBadge label="Active" tone="success" />
+                    <StatusBadge label={t("active")} tone="success" />
                   ) : (
                     <Button
                       size="sm"
@@ -608,7 +606,7 @@ function AccessPanel({
                       onClick={() => roleSwitch.mutate(role)}
                     >
                       {switching ? <Spinner /> : null}
-                      Switch
+                      {t("switch")}
                     </Button>
                   )}
                 </div>
@@ -628,7 +626,7 @@ function AccessPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <h2 className="font-sans text-sm font-semibold text-foreground">
-                Effective permissions
+                {t("effectivePermissions")}
               </h2>
               <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
                 {project.effectiveCapabilities.length}/{totalCapabilities}
@@ -648,7 +646,7 @@ function AccessPanel({
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  Granted only
+                  {t("grantedOnly")}
                 </button>
                 <button
                   type="button"
@@ -661,7 +659,7 @@ function AccessPanel({
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  All
+                  {t("all")}
                 </button>
               </div>
             </div>
@@ -688,6 +686,7 @@ function AccessPanel({
 }
 
 function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
+  const { t } = useTranslation("account");
   const [open, setOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -732,10 +731,10 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
         <div className="max-w-3xl">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 text-muted-foreground" />
-            <h2 className="font-sans text-sm font-semibold">SSO-managed sign-in</h2>
+            <h2 className="font-sans text-sm font-semibold">{t("ssoManagedSignIn")}</h2>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-            Password, MFA, and sign-in policy are managed by your identity provider.
+            {t("passwordMfaAndSignInPolicy")}
           </p>
         </div>
       </section>
@@ -761,10 +760,10 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
             </span>
             <div>
               <h2 className="font-sans text-sm font-semibold text-foreground">
-                Local password
+                {t("localPassword")}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Update the password for local sign-in.
+                {t("updateThePasswordForLocalSign")}
               </p>
             </div>
           </div>
@@ -777,12 +776,12 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
             }}
           >
             <KeyRound />
-            Reset password
+            {t("resetPassword")}
           </Button>
         </div>
         {reset.isSuccess ? (
           <p className="mt-3 text-xs text-success" role="status">
-            Password updated. Use the new password on your next sign-in.
+            {t("passwordUpdatedUseTheNewPassword")}
           </p>
         ) : null}
       </div>
@@ -790,9 +789,9 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
       <Sheet open={open} onOpenChange={setSheetOpen}>
         <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
           <SheetHeader className="shrink-0 gap-1 border-b px-5 py-4 pr-12 sm:px-6">
-            <SheetTitle className="text-base">Reset password</SheetTitle>
+            <SheetTitle className="text-base">{t("resetPassword")}</SheetTitle>
             <SheetDescription className="text-xs leading-5">
-              Choose a new password with at least 12 characters.
+              {t("chooseANewPasswordWithAt")}
             </SheetDescription>
           </SheetHeader>
           <form
@@ -806,7 +805,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="current-password">
-                    Current password
+                    {t("currentPassword")}
                   </FieldLabel>
                   <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
@@ -825,8 +824,8 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                     <InputGroupAddon align="inline-end">
                       <InputGroupButton
                         aria-label={passwordVisibility.current
-                          ? "Hide current password"
-                          : "Show current password"}
+                          ? t("hideCurrentPassword")
+                          : t("showCurrentPassword")}
                         size="icon-sm"
                         onClick={() => setPasswordVisibility((visibility) => ({
                           ...visibility,
@@ -842,7 +841,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                 <Field
                   data-invalid={Boolean(newPassword) && (!longEnough || !changed)}
                 >
-                  <FieldLabel htmlFor="new-password">New password</FieldLabel>
+                  <FieldLabel htmlFor="new-password">{t("newPassword")}</FieldLabel>
                   <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
                       id="new-password"
@@ -862,8 +861,8 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                     <InputGroupAddon align="inline-end">
                       <InputGroupButton
                         aria-label={passwordVisibility.new
-                          ? "Hide new password"
-                          : "Show new password"}
+                          ? t("hideNewPassword")
+                          : t("showNewPassword")}
                         size="icon-sm"
                         onClick={() => setPasswordVisibility((visibility) => ({
                           ...visibility,
@@ -889,7 +888,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                       ) : (
                         <Circle className="size-3.5" aria-hidden="true" />
                       )}
-                      At least 12 characters
+                      {t("atLeast12Characters")}
                     </span>
                     <span
                       className={cn(
@@ -902,14 +901,14 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                       ) : (
                         <Circle className="size-3.5" aria-hidden="true" />
                       )}
-                      Different from current password
+                      {t("differentFromCurrentPassword")}
                     </span>
                   </FieldDescription>
                 </Field>
 
                 <Field data-invalid={Boolean(confirmPassword) && !matches}>
                   <FieldLabel htmlFor="confirm-password">
-                    Confirm new password
+                    {t("confirmNewPassword")}
                   </FieldLabel>
                   <InputGroup className="h-9 rounded-md">
                     <InputGroupInput
@@ -929,8 +928,8 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                     <InputGroupAddon align="inline-end">
                       <InputGroupButton
                         aria-label={passwordVisibility.confirm
-                          ? "Hide confirmed password"
-                          : "Show confirmed password"}
+                          ? t("hideConfirmedPassword")
+                          : t("showConfirmedPassword")}
                         size="icon-sm"
                         onClick={() => setPasswordVisibility((visibility) => ({
                           ...visibility,
@@ -942,7 +941,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                     </InputGroupAddon>
                   </InputGroup>
                   {confirmPassword && !matches ? (
-                    <FieldError>New passwords do not match.</FieldError>
+                    <FieldError>{t("newPasswordsDoNotMatch")}</FieldError>
                   ) : null}
                 </Field>
               </FieldGroup>
@@ -961,7 +960,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                 disabled={reset.isPending}
                 onClick={() => setSheetOpen(false)}
               >
-                Cancel
+                {t("cancel")}
               </Button>
               <Button
                 variant="edit"
@@ -969,7 +968,7 @@ function PasswordPanel({ hasPassword }: { hasPassword: boolean }) {
                 disabled={reset.isPending || !valid}
               >
                 {reset.isPending ? <Spinner /> : <KeyRound />}
-                Reset password
+                {t("resetPassword")}
               </Button>
             </SheetFooter>
           </form>

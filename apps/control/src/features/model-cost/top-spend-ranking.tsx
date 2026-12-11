@@ -1,3 +1,5 @@
+import { useCostFormatting } from "./use-cost-formatting";
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { CostBreakdownItem, CostGroupBy } from "@tali/contracts";
 import { Button } from "@/components/ui/button";
@@ -9,7 +11,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { cn } from "@/lib/utils";
-import { costGroupLabels, usd } from "./cost-utils";
+import { costGroupLabels } from "./cost-utils";
 import { CostEmptyState } from "./cost-states";
 
 function RankingList({
@@ -22,6 +24,7 @@ function RankingList({
   onSelect: (item: CostBreakdownItem) => void;
 }) {
   const max = items[0]?.spend ?? 0;
+  const { usd } = useCostFormatting();
   return (
     <div className="divide-y">
       {items.map((item, index) => (
@@ -61,14 +64,15 @@ export function TopSpendRanking({
   selectedId: string | undefined;
   onSelect: (item: CostBreakdownItem) => void;
 }) {
+  const { t } = useTranslation("cost");
   const [open, setOpen] = useState(false);
-  const title = `Top spend by ${costGroupLabels[groupBy]}`;
+  const title = t("topSpendBy", { group: t(`groups.${groupBy}`) });
   return (
     <>
       <section aria-labelledby="top-spend-title" className="h-full overflow-hidden rounded-lg border">
         <div className="flex min-h-11 items-center justify-between border-b px-4 py-2">
           <h2 id="top-spend-title" className="font-sans text-sm font-medium">{title}</h2>
-          <Button className="text-link" variant="ghost" size="sm" onClick={() => setOpen(true)} disabled={!items.length}>View all</Button>
+          <Button className="text-link" variant="ghost" size="sm" onClick={() => setOpen(true)} disabled={!items.length}>{t("viewAll")}</Button>
         </div>
         {items.length
           ? <RankingList items={items.slice(0, 5)} selectedId={selectedId} onSelect={onSelect} />
@@ -78,7 +82,7 @@ export function TopSpendRanking({
         <DrawerContent className="ml-auto h-full w-full max-w-xl">
           <DrawerHeader className="border-b">
             <DrawerTitle>{title}</DrawerTitle>
-            <DrawerDescription>All active {costGroupLabels[groupBy]}s ranked by USD spend.</DrawerDescription>
+            <DrawerDescription>{t("rankedBySpend")}</DrawerDescription>
           </DrawerHeader>
           <div className="overflow-y-auto">
             <RankingList items={items} selectedId={selectedId} onSelect={(item) => { onSelect(item); setOpen(false); }} />

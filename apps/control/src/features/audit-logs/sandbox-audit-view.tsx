@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type {
@@ -37,7 +38,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 
 export type ProjectSandboxAuditEvent = SandboxAuditEvent & {
@@ -123,6 +123,7 @@ function SandboxAuditDetailPanel({
   onClose: () => void;
   projectId: string;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const [copied, setCopied] = useState(false);
 
   const formattedRaw = useMemo(() => {
@@ -301,6 +302,7 @@ export function SandboxAuditView({
   sandboxes: readonly ProjectSandboxAuditSummary[];
   selectedInstanceId: string;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const [query, setQuery] = useState("");
   const [decisionFilter, setDecisionFilter] = useState<SandboxDecisionFilter>("all");
   const [timeRange, setTimeRange] = useState<SandboxAuditTimeRange>("24h");

@@ -164,31 +164,6 @@ export function CursorPagination({
   );
 }
 
-export function formatMemoryDate(value: string | null | undefined, options: Intl.DateTimeFormatOptions = {}) {
-  if (!value) return "Never";
-  const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return "Unknown";
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    ...options,
-  }).format(date);
-}
-
-export function formatRelativeMemoryDate(value: string | null | undefined): string {
-  if (!value) return "No activity yet";
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return "Unknown";
-  const minutes = Math.round((timestamp - Date.now()) / 60_000);
-  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  if (Math.abs(minutes) < 60) return relative.format(minutes, "minute");
-  const hours = Math.round(minutes / 60);
-  if (Math.abs(hours) < 48) return relative.format(hours, "hour");
-  const days = Math.round(hours / 24);
-  if (Math.abs(days) < 60) return relative.format(days, "day");
-  return formatMemoryDate(value, { timeStyle: undefined });
-}
-
 export function humanizeMemoryAction(value: string): string {
   return value
     .replace(/^memory\./, "")

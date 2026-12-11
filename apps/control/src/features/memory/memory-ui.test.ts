@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   CursorPagination,
-  formatMemoryDate,
   memoryEmptyCopy,
   MemoryConflictNotice,
   MemoryErrorState,
@@ -11,6 +10,9 @@ import {
   MemoryNotice,
   MemoryStatus,
 } from "./memory-ui";
+import { createMemoryFormatters } from "./use-memory-formatting";
+import { createPlatformI18n } from "@/i18n/create-i18n";
+import { createLocaleFormatters } from "@/i18n/formatting";
 
 describe("Durable Memory presentation states", () => {
   it("renders actionable degraded and deletion-failed status labels", () => {
@@ -63,6 +65,10 @@ describe("Durable Memory presentation states", () => {
   });
 
   it("does not invent a date for missing or invalid activity", () => {
+    const { formatMemoryDate } = createMemoryFormatters(
+      createLocaleFormatters("en-US", "UTC"),
+      createPlatformI18n("en-US").getFixedT("en-US", "memory"),
+    );
     expect(formatMemoryDate(null)).toBe("Never");
     expect(formatMemoryDate("not-a-date")).toBe("Unknown");
   });

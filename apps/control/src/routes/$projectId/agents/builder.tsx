@@ -1,3 +1,6 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -91,12 +94,14 @@ export const Route = createFileRoute("/$projectId/agents/builder")({
 const NONE_SELECT_VALUE = "__none__";
 const DEFAULT_SELECT_VALUE = "__default__";
 
-const STUDIO_STEPS: readonly CreationStep[] = [
-  { label: "Identity", description: "Harness & card metadata" },
-  { label: "Toolbox", description: "Persona, prompt & capabilities" },
-  { label: "Governance", description: "Access, Runtime & Guardrails" },
-  { label: "Model & Budget", description: "Routing & spend quotas" },
-];
+function studioSteps(t: TFunction<"studio">): readonly CreationStep[] {
+  return [
+    { label: t("identity"), description: t("harnessCardMetadata") },
+    { label: t("toolbox"), description: t("personaPromptCapabilities") },
+    { label: t("governance"), description: t("accessRuntimeGuardrails") },
+    { label: t("modelBudget"), description: t("routingSpendQuotas") },
+  ];
+}
 
 const STUDIO_HARNESS_IDS = ["codex", "claude"] as const;
 const studioHarnesses = agentPlatforms.filter((p) =>
@@ -111,11 +116,11 @@ function defaultStudioServingMode(platform: AgentPlatformId): HarnessServingMode
   return getAgentPlatformDefinition(platform).capabilities.defaultMode;
 }
 
-function mcpStatusLabel(server: McpServerDefinition): string {
-  if (server.status === "HEALTHY") return "Connected";
-  if (server.status === "PERMISSION_REQUIRED") return "Permission required";
-  if (server.status === "UNAVAILABLE") return "Unavailable";
-  return "Not connected";
+function mcpStatusLabel(server: McpServerDefinition, t: TFunction<"studio">): string {
+  if (server.status === "HEALTHY") return t("connected");
+  if (server.status === "PERMISSION_REQUIRED") return t("permissionRequired");
+  if (server.status === "UNAVAILABLE") return t("unavailable");
+  return t("notConnected");
 }
 
 function mcpStatusTone(
@@ -140,6 +145,9 @@ function parseJsonStringArray(raw?: string): string[] {
 }
 
 function AgentStudioBuilder() {
+  const { t } = useTranslation("studio");
+  const steps = studioSteps(t);
+  const formatting = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
@@ -367,12 +375,12 @@ function AgentStudioBuilder() {
       mcpServers.map((server) => ({
         value: server.id,
         label: server.name,
-        description: `${server.transport} · ${server.tools.length} tools`,
-        meta: mcpStatusLabel(server),
+        description: t("tools", { value1: server.transport, value2: server.tools.length }),
+        meta: mcpStatusLabel(server, t),
         metaTone: mcpStatusTone(server),
         disabled: server.status === "UNAVAILABLE",
       })),
-    [mcpServers],
+    [mcpServers, t],
   );
 
   const knowledgeOptions = useMemo<MultiSelectOption[]>(
@@ -393,11 +401,11 @@ function AgentStudioBuilder() {
       memories.map((mem) => ({
         value: mem.id,
         label: mem.displayName,
-        description: `Durable Memory · ${mem.id}`,
+        description: t("durableMemory", { value1: mem.id }),
         meta: mem.status,
         metaTone: mem.status === "ready" ? "success" : "neutral",
       })),
-    [memories],
+    [memories, t],
   );
 
   const accessPolicyOptions = useMemo<MultiSelectOption[]>(
@@ -405,12 +413,12 @@ function AgentStudioBuilder() {
       accessPolicies.map((policy) => ({
         value: policy.id,
         label: policy.name,
-        description: `${policy.serverRules.length} server rule${policy.serverRules.length === 1 ? "" : "s"}`,
+        description: t("serverRuleCount", { count: policy.serverRules.length }),
         meta: policy.status,
         metaTone: policy.status === "ACTIVE" ? "success" : "neutral",
         disabled: policy.status !== "ACTIVE",
       })),
-    [accessPolicies],
+    [accessPolicies, t],
   );
 
   const totalCapabilitiesCount =
@@ -475,7 +483,7 @@ function AgentStudioBuilder() {
       );
       if (!res.ok) {
         const text = await res.text().catch(() => "");
-        let msg = `Failed to save Agent Card (${res.status}).`;
+        let msg: string = t("saveFailed", { status: res.status });
         try {
           const parsed = JSON.parse(text) as { detail?: string; error?: string };
           msg = parsed.detail || parsed.error || msg;
@@ -506,7 +514,7 @@ function AgentStudioBuilder() {
         });
         return;
       }
-      setSavedNotice(`Saved Agent Card “${saved.name}”.`);
+      setSavedNotice(t("savedCard", { name: saved.name }));
       if (!editingCardId) {
         void navigate({
           to: "/$projectId/agents/builder",
@@ -528,7 +536,7 @@ function AgentStudioBuilder() {
   const liveA2aPreview = useMemo(
     () => ({
       name: name.trim() || "my-agent-card",
-      description: description.trim() || "Describe what this Agent solves.",
+      description: description.trim() || t("describeWhatThisAgentSolves"),
       version: "1.0.0",
       protocolVersion: "1.0",
       harness: agentPlatform,
@@ -559,34 +567,35 @@ function AgentStudioBuilder() {
       servingMode,
       skillIds,
       skills,
+      t,
     ],
   );
 
   const readiness = [
     {
       stepIndex: 0,
-      label: "Identity",
+      label: t("identity"),
       done: name.trim().length >= 2 && description.trim().length >= 10,
     },
     {
       stepIndex: 1,
-      label: "Toolbox",
+      label: t("toolbox"),
       done: Boolean(systemPrompt.trim() || specializationId) || totalCapabilitiesCount > 0,
     },
     {
       stepIndex: 2,
-      label: "Governance",
+      label: t("governance"),
       done: accessPolicyIds.length > 0,
     },
     {
       stepIndex: 3,
-      label: "Model & Budget",
+      label: t("modelBudget"),
       done: Boolean(modelRoutingId) && !budgetError,
     },
   ];
 
-  const isLastStep = step === STUDIO_STEPS.length - 1;
-  const nextStepMeta = STUDIO_STEPS[step + 1];
+  const isLastStep = step === steps.length - 1;
+  const nextStepMeta = steps[step + 1];
 
   return (
     <div className="space-y-5 pb-10">
@@ -597,11 +606,11 @@ function AgentStudioBuilder() {
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />
-          Back to Agent Studio
+          {t("backToAgentStudio")}
         </Link>
 
         <PageHeader
-          title={editingCard ? editingCard.name : "Create Agent Card"}
+          title={editingCard ? editingCard.name : t("createAgentCard")}
           badge={
             <Badge variant="secondary" className="font-mono text-[11px] font-normal">
               {selectedPlatformDef.name} · A2A Service
@@ -644,14 +653,14 @@ function AgentStudioBuilder() {
               params={{ projectId }}
               className="font-medium text-link hover:underline"
             >
-              View in Agent Garden →
+              {t("viewInAgentGarden")}
             </Link>
             <button
               type="button"
               onClick={() => setSavedNotice(null)}
               className="text-muted-foreground hover:text-foreground"
             >
-              Dismiss
+              {t("dismiss")}
             </button>
           </div>
         </div>
@@ -672,17 +681,17 @@ function AgentStudioBuilder() {
             allowStepJump
             currentStep={step}
             onStepChange={setStep}
-            progressLabel="Agent Card setup"
-            steps={STUDIO_STEPS}
+            progressLabel={t("setupProgress")}
+            steps={steps}
           >
             <div className="space-y-4">
               {/* STEP 0: Identity */}
               {step === 0 ? (
                 <Card>
                   <CardHeader className="border-b pb-4">
-                    <CardTitle>Harness &amp; Identity</CardTitle>
+                    <CardTitle>{t("harnessIdentity")}</CardTitle>
                     <CardDescription>
-                      Choose the A2A execution harness and define this Agent Card&apos;s identity.
+                      {t("chooseTheA2aExecutionHarnessAnd")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
@@ -724,7 +733,7 @@ function AgentStudioBuilder() {
                                     variant="outline"
                                     className="h-4 px-1.5 font-mono text-[9px] font-normal"
                                   >
-                                    A2A coming soon
+                                    {t("a2aComingSoon")}
                                   </Badge>
                                 ) : active ? (
                                   <span className="grid size-4 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -743,45 +752,45 @@ function AgentStudioBuilder() {
 
                     <div className="grid gap-4 border-t pt-5 sm:grid-cols-2">
                       <div className="space-y-1.5">
-                        <Label htmlFor="studio-card-name">Agent Card name</Label>
+                        <Label htmlFor="studio-card-name">{t("agentCardName")}</Label>
                         <Input
                           id="studio-card-name"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder="K8s Troubleshooting Agent"
+                          placeholder={t("k8sTroubleshootingAgent")}
                           required
                         />
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="studio-card-category">Category</Label>
+                        <Label htmlFor="studio-card-category">{t("category")}</Label>
                         <Input
                           id="studio-card-category"
                           value={category}
                           onChange={(e) => setCategory(e.target.value)}
-                          placeholder="SRE & Infrastructure"
+                          placeholder={t("sreInfrastructure")}
                         />
                       </div>
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="studio-card-desc">Description</Label>
+                      <Label htmlFor="studio-card-desc">{t("description")}</Label>
                       <Textarea
                         id="studio-card-desc"
                         rows={3}
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
-                        placeholder="Strictly read-only Kubernetes & storage fault triage specialist built on Codex with k8s_readonly MCP."
+                        placeholder={t("strictlyReadOnlyKubernetesStorageFault")}
                         required
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="studio-card-tags">Tags (comma-separated)</Label>
+                      <Label htmlFor="studio-card-tags">{t("tagsCommaSeparated")}</Label>
                       <Input
                         id="studio-card-tags"
                         value={tagsText}
                         onChange={(e) => setTagsText(e.target.value)}
-                        placeholder="Kubernetes, Troubleshooting, Codex, Read-Only, A2A"
+                        placeholder={t("kubernetesTroubleshootingCodexReadOnlyA2a")}
                       />
                     </div>
                   </CardContent>
@@ -793,9 +802,9 @@ function AgentStudioBuilder() {
                 <div className="space-y-5">
                   <Card>
                     <CardHeader className="border-b pb-4">
-                      <CardTitle>Persona &amp; Instructions</CardTitle>
+                      <CardTitle>{t("personaInstructions")}</CardTitle>
                       <CardDescription>
-                        Choose a Persona preset or start blank, then inspect or override the System Prompt.
+                        {t("chooseAPersonaPresetOrStart")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-5">
@@ -805,7 +814,7 @@ function AgentStudioBuilder() {
                           className="inline-flex items-center gap-1.5"
                         >
                           <Layers className="size-3.5 text-indigo-600 dark:text-indigo-400" />
-                          Persona
+                          {t("persona")}
                         </Label>
                         <Select
                           value={specializationId || NONE_SELECT_VALUE}
@@ -815,14 +824,14 @@ function AgentStudioBuilder() {
                         >
                           <SelectTrigger
                             id="studio-persona-preset"
-                            aria-label="Persona"
+                            aria-label={t("persona")}
                             className="h-auto min-h-11 w-full py-2"
                           >
-                            <SelectValue placeholder="Blank (no Persona preset)" />
+                            <SelectValue placeholder={t("blankNoPersonaPreset")} />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value={NONE_SELECT_VALUE} className="py-2.5">
-                              Blank (no Persona preset)
+                              {t("blankNoPersonaPreset")}
                             </SelectItem>
                             {specializations.map((spec) => (
                               <SelectItem key={spec.id} value={spec.id} className="py-2.5">
@@ -837,37 +846,37 @@ function AgentStudioBuilder() {
                           </p>
                         ) : null}
                         <p className="pt-0.5 text-xs font-medium text-link">
-                          {skillIds.length} Skills · {mcpServerIds.length} MCP Servers ·{" "}
-                          {knowledgeSourceIds.length} Vector Databases ·{" "}
-                          {durableMemoryId ? 1 : 0} Memory
+                          {skillIds.length} {t("skills")} {mcpServerIds.length} {t("mcpServers")}{" "}
+                          {knowledgeSourceIds.length} {t("vectorDatabases")}{" "}
+                          {durableMemoryId ? 1 : 0} {t("memory")}
                         </p>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="text-xs font-medium text-foreground">
-                            System Prompt
+                            {t("systemPrompt")}
                           </span>
                           {!selectedPersona ? (
                             <Badge
                               variant={systemPrompt.trim() ? "secondary" : "outline"}
                               className="h-5 px-1.5 text-[10px] font-normal"
                             >
-                              {systemPrompt.trim() ? "Custom" : "Blank"}
+                              {systemPrompt.trim() ? t("custom") : t("blank")}
                             </Badge>
                           ) : isPromptOverridden ? (
                             <Badge
                               variant="secondary"
                               className="h-5 px-1.5 text-[10px] font-normal"
                             >
-                              Overridden
+                              {t("overridden")}
                             </Badge>
                           ) : (
                             <Badge
                               variant="outline"
                               className="h-5 px-1.5 text-[10px] font-normal"
                             >
-                              Inherited from {selectedPersona.name}
+                              {t("inheritedFrom")} {selectedPersona.name}
                             </Badge>
                           )}
                         </div>
@@ -878,7 +887,7 @@ function AgentStudioBuilder() {
                           onClick={() => setPromptOpen(true)}
                         >
                           <Pencil className="size-3.5" />
-                          {isPromptOverridden ? "Edit Override" : "Override"}
+                          {isPromptOverridden ? t("editOverride") : t("override")}
                         </Button>
                       </div>
                     </CardContent>
@@ -888,33 +897,32 @@ function AgentStudioBuilder() {
                     <CardHeader className="border-b pb-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1 space-y-1">
-                          <CardTitle>Capabilities</CardTitle>
+                          <CardTitle>{t("capabilities")}</CardTitle>
                           <p className="text-xs text-muted-foreground">
                             {selectedPersona
-                              ? `${selectedPersona.name} supplies recommended starting capabilities. You can adjust any item.`
-                              : "Add Skills, MCP Servers, Vector Databases, or Durable Memory as needed."}
+                              ? t("suppliesRecommendedStartingCapabilitiesYouCan", { value1: selectedPersona.name })
+                              : t("addSkillsMcpServersVectorDatabases")}
                           </p>
                         </div>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button type="button" variant="outline" size="sm" className="shrink-0">
-                              <Plus className="size-3.5" /> Edit capabilities{" "}
+                              <Plus className="size-3.5" /> {t("editCapabilities")}{" "}
                               <ChevronDown className="size-3.5" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>
-                              <Sparkles className="text-violet-600 dark:text-violet-400" /> Skills
+                              <Sparkles className="text-violet-600 dark:text-violet-400" /> {t("skills2")}
                             </DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setMcpOpen(true)}>
-                              <Plug className="text-amber-600 dark:text-amber-400" /> MCP Servers
+                              <Plug className="text-amber-600 dark:text-amber-400" /> {t("mcpServers2")}
                             </DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setKnowledgeOpen(true)}>
-                              <Database className="text-sky-600 dark:text-sky-400" /> Vector
-                              Databases
+                              <Database className="text-sky-600 dark:text-sky-400" /> {t("vectorDatabases2")}
                             </DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setMemoryOpen(true)}>
-                              <Brain className="text-emerald-600 dark:text-emerald-400" /> Memory
+                              <Brain className="text-emerald-600 dark:text-emerald-400" /> {t("memory")}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -923,8 +931,8 @@ function AgentStudioBuilder() {
                     <CardContent className="space-y-3">
                       <CapabilityRow
                         icon={<Sparkles className="size-4 text-violet-600 dark:text-violet-400" />}
-                        title="Skills"
-                        description="Reusable capability packages available to this Agent."
+                        title={t("skills2")}
+                        description={t("reusableCapabilityPackagesAvailableToThis")}
                         open={skillsOpen}
                         onOpenChange={setSkillsOpen}
                         options={skillOptions}
@@ -933,8 +941,8 @@ function AgentStudioBuilder() {
                       />
                       <CapabilityRow
                         icon={<Plug className="size-4 text-amber-600 dark:text-amber-400" />}
-                        title="MCP Servers"
-                        description="Connected tools and external systems available to this Agent."
+                        title={t("mcpServers2")}
+                        description={t("connectedToolsAndExternalSystemsAvailable")}
                         open={mcpOpen}
                         onOpenChange={setMcpOpen}
                         options={mcpOptions}
@@ -943,8 +951,8 @@ function AgentStudioBuilder() {
                       />
                       <CapabilityRow
                         icon={<Database className="size-4 text-sky-600 dark:text-sky-400" />}
-                        title="Vector Databases"
-                        description="Approved sources the Agent can search for grounded answers."
+                        title={t("vectorDatabases2")}
+                        description={t("approvedSourcesTheAgentCanSearch")}
                         open={knowledgeOpen}
                         onOpenChange={setKnowledgeOpen}
                         options={knowledgeOptions}
@@ -953,8 +961,8 @@ function AgentStudioBuilder() {
                       />
                       <CapabilityRow
                         icon={<Brain className="size-4 text-emerald-600 dark:text-emerald-400" />}
-                        title="Memory"
-                        description="Durable Hindsight memory store bound to instances created from this Card."
+                        title={t("memory")}
+                        description={t("durableHindsightMemoryStoreBoundTo")}
                         open={memoryOpen}
                         onOpenChange={setMemoryOpen}
                         options={memoryOptions}
@@ -981,13 +989,13 @@ function AgentStudioBuilder() {
               {step === 2 ? (
                 <Card>
                   <CardHeader className="border-b pb-4">
-                    <CardTitle>Governance</CardTitle>
+                    <CardTitle>{t("governance")}</CardTitle>
                     <CardDescription>
-                      Configure Access Policies, OpenShell Runtime Policy, Tali Guardrails, and optional Evaluation Suite.
+                      {t("configureAccessPoliciesOpenshellRuntimePolicy")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
-                    <section className="space-y-2" aria-label="Access Policies">
+                    <section className="space-y-2" aria-label={t("accessPolicies")}>
                       <div className="flex items-center justify-between gap-3">
                         <span className="inline-flex items-center gap-1.5">
                           <KeyRound className="size-3.5 text-amber-600 dark:text-amber-400" />
@@ -995,34 +1003,34 @@ function AgentStudioBuilder() {
                             htmlFor="studio-access-policies"
                             className="text-sm font-medium text-foreground"
                           >
-                            Access Policies
+                            {t("accessPolicies")}
                           </Label>
                         </span>
                         <span className="font-mono text-[11px] text-muted-foreground">
-                          {accessPolicyIds.length} selected
+                          {accessPolicyIds.length} {t("selected")}
                         </span>
                       </div>
                       <MultiSelectCombobox
                         id="studio-access-policies"
-                        ariaLabel="Select Access Policies"
+                        ariaLabel={t("selectAccessPolicies")}
                         value={accessPolicyIds}
                         options={accessPolicyOptions}
                         maxSelected={64}
                         disabled={accessPoliciesQuery.isPending || !accessPolicies.length}
                         placeholder={
                           accessPoliciesQuery.isPending
-                            ? "Loading Access Policies…"
-                            : "Select one or more active policies…"
+                            ? t("loadingAccessPolicies")
+                            : t("selectOneOrMoreActivePolicies")
                         }
-                        searchPlaceholder="Search Access Policies…"
-                        emptyMessage="No Access Policies match"
+                        searchPlaceholder={t("searchAccessPolicies")}
+                        emptyMessage={t("noAccessPoliciesMatch")}
                         onValueChange={setAccessPolicyIds}
                       />
                     </section>
 
                     <section
                       className="space-y-2 border-t pt-5"
-                      aria-label="OpenShell Runtime Policy"
+                      aria-label={t("openshellRuntimePolicy")}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <span className="inline-flex items-center gap-1.5">
@@ -1031,7 +1039,7 @@ function AgentStudioBuilder() {
                             htmlFor="studio-runtime-policy"
                             className="text-sm font-medium text-foreground"
                           >
-                            OpenShell Runtime Policy
+                            {t("openshellRuntimePolicy")}
                           </Label>
                         </span>
                       </div>
@@ -1044,10 +1052,10 @@ function AgentStudioBuilder() {
                       >
                         <SelectTrigger
                           id="studio-runtime-policy"
-                          aria-label="OpenShell Runtime Policy"
+                          aria-label={t("openshellRuntimePolicy")}
                           className="h-auto min-h-10 w-full py-2"
                         >
-                          <SelectValue placeholder="Select a Runtime Policy">
+                          <SelectValue placeholder={t("selectARuntimePolicy")}>
                             {selectedRuntimePolicy ? (
                               <span className="flex items-center gap-2">
                                 <span className="font-medium">
@@ -1058,18 +1066,18 @@ function AgentStudioBuilder() {
                                     variant="secondary"
                                     className="h-4 px-1.5 font-mono text-[10px] font-normal"
                                   >
-                                    Default
+                                    {t("default")}
                                   </Badge>
                                 ) : null}
                               </span>
                             ) : (
-                              "Project default runtime policy"
+                              t("projectDefaultRuntimePolicy")
                             )}
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value={DEFAULT_SELECT_VALUE}>
-                            Project default runtime policy
+                            {t("projectDefaultRuntimePolicy")}
                           </SelectItem>
                           {runtimePolicies.map((rp) => (
                             <SelectItem key={rp.id} value={rp.id} className="py-2">
@@ -1081,7 +1089,7 @@ function AgentStudioBuilder() {
                                       variant="secondary"
                                       className="h-4 px-1.5 font-mono text-[10px] font-normal"
                                     >
-                                      Default
+                                      {t("default")}
                                     </Badge>
                                   ) : null}
                                 </span>
@@ -1097,7 +1105,7 @@ function AgentStudioBuilder() {
                       </Select>
                     </section>
 
-                    <section className="border-t pt-5" aria-label="Tali Guardrails">
+                    <section className="border-t pt-5" aria-label={t("taliGuardrails")}>
                       <GuardrailsPolicyPicker
                         id="studio-tali-guardrails"
                         value={guardrailIds}
@@ -1107,7 +1115,7 @@ function AgentStudioBuilder() {
 
                     <section
                       className="space-y-2 border-t pt-5"
-                      aria-label="Evaluation Suite"
+                      aria-label={t("evaluationSuite")}
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <FlaskConical className="size-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -1115,7 +1123,7 @@ function AgentStudioBuilder() {
                           htmlFor="studio-eval-suite"
                           className="text-sm font-medium text-foreground"
                         >
-                          Evaluation Suite
+                          {t("evaluationSuite")}
                         </Label>
                       </span>
                       <Select
@@ -1126,20 +1134,20 @@ function AgentStudioBuilder() {
                       >
                         <SelectTrigger
                           id="studio-eval-suite"
-                          aria-label="Evaluation Suite"
+                          aria-label={t("evaluationSuite")}
                           className="w-full"
                         >
-                          <SelectValue placeholder="None (optional quality gate)" />
+                          <SelectValue placeholder={t("noneOptionalQualityGate")} />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value={NONE_SELECT_VALUE}>
-                            None (optional quality gate)
+                            {t("noneOptionalQualityGate")}
                           </SelectItem>
                           {evalSuites.map((ds) => (
                             <SelectItem key={ds.id} value={ds.id}>
                               {ds.name}
                               {ds.latestRun
-                                ? ` · ${Math.round(ds.latestRun.passRate * 100)}% pass`
+                                ? t("pass", { value1: Math.round(ds.latestRun.passRate * 100) })
                                 : ""}
                             </SelectItem>
                           ))}
@@ -1154,20 +1162,20 @@ function AgentStudioBuilder() {
               {step === 3 ? (
                 <Card>
                   <CardHeader className="border-b pb-4">
-                    <CardTitle>Model &amp; Budget</CardTitle>
+                    <CardTitle>{t("modelBudget")}</CardTitle>
                     <CardDescription>
-                      Select Default Model Routing and configure rolling window and lifetime spend quotas.
+                      {t("selectDefaultModelRoutingAndConfigure")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
-                    <section className="space-y-2" aria-label="Model Routing">
+                    <section className="space-y-2" aria-label={t("modelRouting")}>
                       <span className="inline-flex items-center gap-1.5">
                         <RouteIcon className="size-3.5 text-sky-600 dark:text-sky-400" />
                         <Label
                           htmlFor="studio-model-routing"
                           className="text-sm font-medium text-foreground"
                         >
-                          Default Model Routing
+                          {t("defaultModelRouting")}
                         </Label>
                       </span>
                       <Select
@@ -1179,10 +1187,10 @@ function AgentStudioBuilder() {
                       >
                         <SelectTrigger
                           id="studio-model-routing"
-                          aria-label="Default Model Routing"
+                          aria-label={t("defaultModelRouting")}
                           className="h-auto min-h-10 w-full py-2"
                         >
-                          <SelectValue placeholder="Select a ready routing">
+                          <SelectValue placeholder={t("selectAReadyRouting")}>
                             {selectedRouting ? (
                               <span className="flex items-center gap-2">
                                 <span className="font-medium">
@@ -1196,13 +1204,13 @@ function AgentStudioBuilder() {
                                 </Badge>
                               </span>
                             ) : (
-                              "Project default"
+                              t("projectDefault")
                             )}
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value={DEFAULT_SELECT_VALUE}>
-                            Project default
+                            {t("projectDefault")}
                           </SelectItem>
                           {readyRoutings.map((r) => (
                             <SelectItem key={r.id} value={r.id} className="py-2">
@@ -1221,7 +1229,7 @@ function AgentStudioBuilder() {
                       </Select>
                     </section>
 
-                    <section className="border-t pt-5" aria-label="Budget & Quotas">
+                    <section className="border-t pt-5" aria-label={t("budgetQuotas")}>
                       <AgentBudgetFields value={budget} onChange={setBudget} />
                     </section>
                   </CardContent>
@@ -1238,11 +1246,11 @@ function AgentStudioBuilder() {
                       onClick={() => setStep((s) => Math.max(0, s - 1))}
                     >
                       <ArrowLeft className="size-4" />
-                      Back
+                      {t("back")}
                     </Button>
                   ) : null}
                   <span className="font-mono text-xs text-muted-foreground">
-                    Step {step + 1} of {STUDIO_STEPS.length}
+                    {t("stepProgress", { step: step + 1, total: steps.length })}
                   </span>
                 </div>
 
@@ -1251,10 +1259,10 @@ function AgentStudioBuilder() {
                     <Button
                       type="button"
                       onClick={() =>
-                        setStep((s) => Math.min(STUDIO_STEPS.length - 1, s + 1))
+                        setStep((s) => Math.min(steps.length - 1, s + 1))
                       }
                     >
-                      Next: {nextStepMeta.label}
+                      {t("next")} {nextStepMeta.label}
                       <ArrowRight className="size-4" />
                     </Button>
                   ) : (
@@ -1266,14 +1274,14 @@ function AgentStudioBuilder() {
                         onClick={() => saveCardMutation.mutate("save")}
                       >
                         <Save className="size-4" />
-                        Save Card
+                        {t("saveCard")}
                       </Button>
                       <Button
                         type="button"
                         disabled={!canSave}
                         onClick={() => saveCardMutation.mutate("instantiate")}
                       >
-                        Save &amp; Create Instance
+                        {t("saveCreateInstance")}
                         <ArrowRight className="size-4" />
                       </Button>
                     </>
@@ -1289,10 +1297,10 @@ function AgentStudioBuilder() {
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                Live Agent Card Preview
+                {t("liveAgentCardPreview")}
               </span>
               <Badge variant="outline" className="font-mono text-[10px]">
-                READY
+                {t("ready")}
               </Badge>
             </div>
 
@@ -1305,22 +1313,22 @@ function AgentStudioBuilder() {
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-foreground">
-                    {name.trim() || "Untitled Agent Card"}
+                    {name.trim() || t("untitledAgentCard")}
                   </div>
                   <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    Developer Card · {selectedPlatformDef.name}
+                    {t("developerCard")} {selectedPlatformDef.name}
                   </div>
                 </div>
               </div>
 
               <p className="mt-3 line-clamp-3 text-xs leading-5 text-muted-foreground">
                 {description.trim() ||
-                  "Add a clear description of what this Agent diagnoses, builds, or automates."}
+                  t("addAClearDescriptionOfWhat")}
               </p>
 
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary" className="bg-primary/10 text-link">
-                  Service
+                  {t("service")}
                 </Badge>
                 <Badge variant="outline" className="font-mono text-[10px] font-normal">
                   <Waypoints className="size-3" />
@@ -1332,7 +1340,7 @@ function AgentStudioBuilder() {
                     className="border-emerald-500/30 bg-emerald-500/10 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
                   >
                     <FlaskConical className="size-3" />
-                    Eval {Math.round(selectedEvalSuite.latestRun.passRate * 100)}%
+                    {t("eval")} {Math.round(selectedEvalSuite.latestRun.passRate * 100)}%
                   </Badge>
                 ) : null}
               </div>
@@ -1340,35 +1348,35 @@ function AgentStudioBuilder() {
 
             <dl className="mt-4 divide-y divide-border/60 text-xs">
               <div className="flex items-center justify-between py-2">
-                <dt className="text-muted-foreground">Harness</dt>
+                <dt className="text-muted-foreground">{t("harness")}</dt>
                 <dd className="font-mono font-medium text-foreground">
                   {selectedPlatformDef.name}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-2">
-                <dt className="text-muted-foreground">Capabilities</dt>
+                <dt className="text-muted-foreground">{t("capabilities")}</dt>
                 <dd className="font-mono font-medium text-foreground">
-                  {mcpServerIds.length} MCP · {skillIds.length} Skill · {knowledgeSourceIds.length}{" "}
-                  KB · {durableMemoryId ? 1 : 0} Mem
+                  {mcpServerIds.length} {t("mcp")} {skillIds.length} {t("skill")} {knowledgeSourceIds.length}{" "}
+                  {t("kb")} {durableMemoryId ? 1 : 0} {t("mem")}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-2">
-                <dt className="text-muted-foreground">Governance</dt>
+                <dt className="text-muted-foreground">{t("governance")}</dt>
                 <dd className="font-mono font-medium text-foreground">
-                  {accessPolicyIds.length} access · {policyId ? 1 : 0} runtime ·{" "}
-                  {guardrailIds.length} guard
+                  {accessPolicyIds.length} {t("access")} {policyId ? 1 : 0} {t("runtime")}{" "}
+                  {guardrailIds.length} {t("guard")}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-2">
-                <dt className="text-muted-foreground">Model Routing</dt>
+                <dt className="text-muted-foreground">{t("modelRouting")}</dt>
                 <dd className="truncate pl-4 font-mono font-medium text-foreground">
-                  {selectedRouting?.name ?? "Project default"}
+                  {selectedRouting?.name ?? t("projectDefault")}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-2">
-                <dt className="text-muted-foreground">Budget</dt>
+                <dt className="text-muted-foreground">{t("budget")}</dt>
                 <dd className="truncate pl-4 font-mono font-medium text-foreground">
-                  {formatBudgetSummary(budget)}
+                  {formatBudgetSummary(budget, t, formatting)}
                 </dd>
               </div>
             </dl>
@@ -1376,7 +1384,7 @@ function AgentStudioBuilder() {
 
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-              Readiness
+              {t("readiness")}
             </div>
             <ul className="space-y-1 text-xs">
               {readiness.map((item) => (
@@ -1412,10 +1420,10 @@ function AgentStudioBuilder() {
             >
               <span className="inline-flex items-center gap-1.5">
                 <Code2 className="size-3.5 text-primary" />
-                A2A agent-card.json preview
+                {t("a2aAgentCardJsonPreview")}
               </span>
               <span className="font-mono text-[10px] text-muted-foreground">
-                {showCardJson ? "Hide" : "Show"}
+                {showCardJson ? t("hide") : t("show")}
               </span>
             </button>
             {showCardJson ? (

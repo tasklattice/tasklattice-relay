@@ -1,3 +1,4 @@
+import { useMemoryFormatting } from "./use-memory-formatting";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type {
@@ -31,12 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import {
-  errorMessage,
-  formatMemoryDate,
-  MemoryConflictNotice,
-  MemoryNotice,
-} from "./memory-ui";
+import { errorMessage, MemoryConflictNotice, MemoryNotice } from "./memory-ui";
 
 export function ConversationSheet({
   canCurate,
@@ -57,6 +53,7 @@ export function ConversationSheet({
   onOpenChange: (open: boolean) => void;
   onUpdated: () => Promise<unknown> | void;
 }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const [mode, setMode] = useState<"view" | "redact" | "delete">("view");
   const [selectedMessages, setSelectedMessages] = useState<string[]>([]);
   const [replacement, setReplacement] = useState("[Redacted]");
@@ -190,6 +187,7 @@ export function FactSheet({
   onOpenChange: (open: boolean) => void;
   onUpdated: (fact: MemoryFact) => Promise<unknown> | void;
 }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const [current, setCurrent] = useState<MemoryFact | null>(fact);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(fact?.text ?? "");
@@ -258,6 +256,7 @@ export function ExperienceSheet({
   onOpenChange: (open: boolean) => void;
   onUpdated: (experience: MemoryExperience) => Promise<unknown> | void;
 }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const [current, setCurrent] = useState<MemoryExperience | null>(experience);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ExperienceDraft>(() => experienceDraft(experience));
@@ -363,6 +362,7 @@ function MemoryField({ label, value }: { label: string; value: string }) {
 }
 
 function EvidenceList({ evidence, sourceIds = [] }: { evidence: MemoryItem["evidence"]; sourceIds?: string[] }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   if (!evidence.length && !sourceIds.length) return <p className="text-sm text-muted-foreground">No source evidence is available.</p>;
   return <div className="space-y-3">
     {evidence.map((item, index) => <article key={`${item.sourceDocumentId}-${item.sourceItemId ?? index}`} className="rounded-xl border p-4"><div className="flex flex-wrap justify-between gap-2"><strong className="font-mono text-xs">{item.sourceDocumentId}</strong>{item.occurredAt ? <time className="text-[11px] text-muted-foreground">{formatMemoryDate(item.occurredAt)}</time> : null}</div>{item.excerpt ? <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.excerpt}</p> : null}</article>)}

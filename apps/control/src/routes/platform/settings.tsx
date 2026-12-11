@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -548,13 +549,14 @@ function InfrastructureValidationSummary({
 }: {
   validation: PlatformInfrastructureValidationView;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   return (
     <div className="mt-6 border-l-2 border-emerald-500 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200" role="status">
       <p className="flex items-center gap-2 font-medium">
         <CheckCircle2 className="size-4" />Configuration validated
       </p>
       <p className="mt-1 text-xs leading-5">
-        Control is healthy, Runner responded in {validation.runner.mode} mode, LiteLLM is reachable{validation.litellm.version ? ` (${validation.litellm.version})` : ""}, and {validation.runtimeNamespaces.existingTargetCount} existing Runtime Target{validation.runtimeNamespaces.existingTargetCount === 1 ? "" : "s"} match the cluster identity. Save before {new Date(validation.expiresAt).toLocaleTimeString()}.
+        Control is healthy, Runner responded in {validation.runner.mode} mode, LiteLLM is reachable{validation.litellm.version ? ` (${validation.litellm.version})` : ""}, and {validation.runtimeNamespaces.existingTargetCount} existing Runtime Target{validation.runtimeNamespaces.existingTargetCount === 1 ? "" : "s"} match the cluster identity. Save before {new Date(validation.expiresAt).toLocaleTimeString(locale, { timeZone })}.
       </p>
     </div>
   );
@@ -1480,6 +1482,7 @@ function CreateDepartmentSheet({ onCreated, onOpenChange, open, people }: { onCr
 }
 
 function SecuritySettings({ settings }: { settings: PlatformSettingsView }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const { security } = settings;
   const queryClient = useQueryClient();
   const [localAuthenticationEnabled, setLocalAuthenticationEnabled] = useState(
@@ -1715,7 +1718,7 @@ function SecuritySettings({ settings }: { settings: PlatformSettingsView }) {
         {validateSso.data ? (
           <div className="mt-4 border-l-2 border-emerald-500 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200" role="status">
             <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="size-4" />Authentication configuration validated</p>
-            <p className="mt-1 text-xs leading-5">{validateSso.data.localCredentialReady ? "The local recovery credential is ready. " : ""}{enabled ? `Discovery issuer matched and ${validateSso.data.signingKeyCount} JWKS signing ${validateSso.data.signingKeyCount === 1 ? "key was" : "keys were"} found. ` : ""}Save before {new Date(validateSso.data.expiresAt).toLocaleTimeString()}.</p>
+            <p className="mt-1 text-xs leading-5">{validateSso.data.localCredentialReady ? "The local recovery credential is ready. " : ""}{enabled ? `Discovery issuer matched and ${validateSso.data.signingKeyCount} JWKS signing ${validateSso.data.signingKeyCount === 1 ? "key was" : "keys were"} found. ` : ""}Save before {new Date(validateSso.data.expiresAt).toLocaleTimeString(locale, { timeZone })}.</p>
           </div>
         ) : null}
         {validateSso.error ? <p className="mt-4 border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">{validateSso.error.message}</p> : null}
@@ -1753,7 +1756,7 @@ function SecuritySettings({ settings }: { settings: PlatformSettingsView }) {
                   <code className="text-xs font-semibold">{binding.roleId}</code>
                   <div className="text-xs text-muted-foreground">
                     {view?.lastMatchedAt
-                      ? `Last matched ${new Date(view.lastMatchedAt).toLocaleString()}`
+                      ? `Last matched ${new Date(view.lastMatchedAt).toLocaleString(locale, { timeZone })}`
                       : "Not matched yet"}
                   </div>
                   <div className="flex items-center justify-end gap-2">

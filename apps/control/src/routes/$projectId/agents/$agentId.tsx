@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -1383,6 +1384,7 @@ function TestStage({ agent, currentTest, error }: {
 }
 
 function EvaluationHistory({ agent }: { agent: ExpertAgentDetail }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   return (
     <section aria-labelledby="evaluation-history-heading" className="border-t pt-8">
@@ -1421,7 +1423,7 @@ function EvaluationHistory({ agent }: { agent: ExpertAgentDetail }) {
                       </span>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs">r{run.agentRevision}</td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleString(locale, { timeZone })}</td>
                     <td className="px-4 py-3">
                       {traceIds[0] ? (
                         <Link
@@ -1450,6 +1452,7 @@ function EvaluationHistory({ agent }: { agent: ExpertAgentDetail }) {
 }
 
 function VersionsStage({ agent }: { agent: Awaited<ReturnType<typeof api.getExpertAgent>> }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   return (
     <section aria-labelledby="versions-heading">
@@ -1487,7 +1490,7 @@ function VersionsStage({ agent }: { agent: Awaited<ReturnType<typeof api.getExpe
                   <td className="px-4 py-3 font-mono text-xs">r{version.sourceRevision}</td>
                   <td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground"><CheckCircle2 className="size-3.5" /> Passed</span></td>
                   <td className="px-4 py-3 text-xs">{version.publishedBy}</td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(version.publishedAt).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(version.publishedAt).toLocaleString(locale, { timeZone })}</td>
                   <td className="px-4 py-3"><Badge variant="outline">{version.gardenStatus === "PUBLISHED" ? "Available" : "Withdrawn"}</Badge></td>
                 </tr>
               ))}
@@ -1530,6 +1533,7 @@ function PublishVersionSheet({
   publicationNotes: string;
   result: AgentVersion | null;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const assertionCount = currentTest?.evidence.assertions.length ?? 0;
   const passedAssertionCount = currentTest?.evidence.assertions.filter((assertion) => assertion.passed).length ?? 0;
@@ -1563,7 +1567,7 @@ function PublishVersionSheet({
               <Stat label="Version" value={result.label} />
               <Stat label="Source revision" value={`r${result.sourceRevision}`} />
               <Stat label="Artifacts" value={String(result.artifacts.length)} />
-              <Stat label="Published" value={new Date(result.publishedAt).toLocaleString()} />
+              <Stat label="Published" value={new Date(result.publishedAt).toLocaleString(locale, { timeZone })} />
             </dl>
             <div className="mt-6 divide-y border-y">
               {result.artifacts.map((artifact) => (

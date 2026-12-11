@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ModelDeployment, ProviderAccount } from "@tali/contracts";
@@ -27,6 +28,7 @@ export function ProviderDetailsSheet({
   onClose: () => void;
   onRegisterModels: () => void;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const { client, key } = useInferenceManagement();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -121,7 +123,7 @@ export function ProviderDetailsSheet({
             {
               label: "Last successful validation",
               value: current.validatedAt
-                ? new Date(current.validatedAt).toLocaleString()
+                ? new Date(current.validatedAt).toLocaleString(locale, { timeZone })
                 : "Not available",
             },
           ]}

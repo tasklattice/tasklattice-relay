@@ -13,6 +13,7 @@ import { AccessContextGuard } from "@/components/auth/access-context-guard";
 import { AccessContextProvider } from "@/components/auth/access-context-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { ProjectProvider } from "@/components/project/project-provider";
+import { AccountPreferencesSync } from "@/components/providers/account-preferences-sync";
 import { PlatformI18nProvider } from "@/components/providers/platform-i18n-provider";
 import { getInitialLanguage } from "@/i18n/initial-language";
 import appCss from "../styles.css?url";
@@ -55,6 +56,7 @@ function RootApplication() {
           <Outlet />
         ) : (
           <AuthGuard>
+            <AccountPreferencesSync />
             <AccessContextProvider>
               <ProjectProvider>
                 {isStandalone ? (

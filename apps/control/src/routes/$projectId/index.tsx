@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { hermesChatRoute } from "@/features/works/hermes-chat-route";
 import { ProjectRuntimeStatus } from "@/components/project/project-runtime-status";
 import { useState } from "react";
@@ -57,6 +58,7 @@ function ProjectHome() {
 }
 
 function ProjectHomeContent() {
+  const { locale } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const { currentProject } = useProject();
   const { active: activeAccess } = useAccessContext();
@@ -147,7 +149,7 @@ function ProjectHomeContent() {
       <ProjectResourcesSummary projectId={projectId} resources={data.resources} />
 
       <p className="text-right font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-        Overview generated {new Intl.DateTimeFormat("en-US", {
+        Overview generated {new Intl.DateTimeFormat(locale, {
           dateStyle: "medium",
           timeStyle: "short",
           timeZone: data.timezone,

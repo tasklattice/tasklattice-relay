@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -15,7 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 import {
   getNotifications,
@@ -40,6 +40,7 @@ const severityPresentation: Record<
 };
 
 function NotificationsPage() {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const queryClient = useQueryClient();
   const inbox = useQuery({
     queryKey: notificationsQueryKey,

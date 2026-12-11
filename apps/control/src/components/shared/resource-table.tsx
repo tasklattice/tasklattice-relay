@@ -1,8 +1,9 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatPlatformDateTime, getPlatformTimezone } from "@/lib/platform-preferences";
+import { getPlatformTimezone } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 
 export type ResourceSortDirection = "asc" | "desc";
@@ -162,6 +163,7 @@ export function ResourceTimestamp({
   value: string | null | undefined;
   emptyLabel?: string;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   if (!value) {
     return <span className="text-xs text-muted-foreground">{emptyLabel}</span>;
   }

@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { PageHeader } from "@/components/layout/page-header";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -47,7 +48,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -73,6 +73,7 @@ function parseStringArray(value: string | undefined): string[] {
 }
 
 function AgentMarketplaceDetail() {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const { agentId } = Route.useParams();
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();

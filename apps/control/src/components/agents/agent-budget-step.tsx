@@ -1,3 +1,6 @@
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import type {
   AgentBudgetConfiguration,
   AgentBudgetPresetId,
@@ -91,24 +94,21 @@ const WINDOW_DURATION_OPTIONS: ReadonlyArray<{
   { value: "30d", label: "30 days (monthly)" },
 ];
 
-export function formatBudgetSummary(budget: AgentBudgetConfiguration): string {
-  if (budget.preset === "inherit") {
-    return "Inherit Project Quota";
-  }
+export function formatBudgetSummary(
+  budget: AgentBudgetConfiguration,
+  t: TFunction<"studio">,
+  { formatCurrency, formatNumber }: ReturnType<typeof usePlatformFormatting>,
+): string {
+  if (budget.preset === "inherit") return t("inheritBudget");
   const parts: string[] = [];
+  const budgetAmount = (value: number) => formatCurrency(value, "USD", { minimumFractionDigits: 0 });
   if (budget.windowBudgetUsd && budget.windowDuration) {
-    parts.push(`$${budget.windowBudgetUsd} / ${budget.windowDuration}`);
+    parts.push(t("windowBudget", { amount: budgetAmount(budget.windowBudgetUsd), window: budget.windowDuration }));
   }
-  if (budget.totalBudgetUsd) {
-    parts.push(`$${budget.totalBudgetUsd} total`);
-  }
-  if (budget.rpmLimit) {
-    parts.push(`${budget.rpmLimit} RPM`);
-  }
-  if (budget.tpmLimit) {
-    parts.push(`${budget.tpmLimit.toLocaleString()} TPM`);
-  }
-  return parts.length ? parts.join(" · ") : "No limit";
+  if (budget.totalBudgetUsd) parts.push(t("totalBudget", { amount: budgetAmount(budget.totalBudgetUsd) }));
+  if (budget.rpmLimit) parts.push(`${formatNumber(budget.rpmLimit)} RPM`);
+  if (budget.tpmLimit) parts.push(`${formatNumber(budget.tpmLimit)} TPM`);
+  return parts.length ? parts.join(" · ") : t("noBudgetLimit");
 }
 
 export function validateAgentBudgetDraft(budget: AgentBudgetConfiguration): string {
@@ -159,6 +159,8 @@ export function AgentBudgetFields({
   onChange: (next: AgentBudgetConfiguration) => void;
   value: AgentBudgetConfiguration;
 }) {
+  const { t } = useTranslation("studio");
+  const formatting = usePlatformFormatting();
   const validationError = validateAgentBudgetDraft(value);
 
   return (
@@ -328,7 +330,7 @@ export function AgentBudgetFields({
         </div>
       ) : value.preset !== "inherit" ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3.5 py-2.5 text-xs">
-          <span className="font-mono text-foreground">{formatBudgetSummary(value)}</span>
+          <span className="font-mono text-foreground">{formatBudgetSummary(value, t, formatting)}</span>
           <span className="text-muted-foreground">Enforced on this Agent&apos;s LiteLLM key</span>
         </div>
       ) : null}

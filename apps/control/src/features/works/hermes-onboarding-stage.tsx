@@ -10,59 +10,26 @@ const hermesPlatform = getAgentPlatformPresentation("hermes");
 const ORBIT_PATH =
   "M 58 88 C 58 24, 168 24, 220 88 C 272 152, 382 152, 382 88 C 382 24, 272 24, 220 88 C 168 152, 58 152, 58 88 Z";
 
-const PHRASES_ZH_CN = [
-  "我能吞下玻璃而不伤身体。其实只是在帮你唤醒专属助手……",
-  "正在给你的数字分身泡一杯绝不会洒的咖啡……",
-  "别眨眼，你的专属 Hermes 正在系鞋带……",
-  "正在把散落的灵感按顺手的方式排好队……",
-  "如果它开始默默背诵圆周率，说明马上就好了……",
-  "正在擦亮每一颗像素，顺便把枯燥日志藏起来……",
+const onboardingPhrases = [
+  "onboarding.phase1",
+  "onboarding.phase2",
+  "onboarding.phase3",
+  "onboarding.phase4",
+  "onboarding.phase5",
+  "onboarding.phase6",
 ] as const;
-
-const PHRASES_ZH_TW = [
-  "我能吞下玻璃而不傷身體。其實只是在幫你喚醒專屬助手……",
-  "正在給你的數位分身泡一杯絕不會灑的咖啡……",
-  "別眨眼，你的專屬 Hermes 正在繫鞋帶……",
-  "正在把散落的靈感按順手的方式排好隊……",
-  "如果它開始默默背誦圓周率，說明馬上就好了……",
-  "正在擦亮每一顆像素，順便把枯燥日誌藏起來……",
-] as const;
-
-const PHRASES_EN = [
-  "I can eat glass and it doesn't hurt me. Also waking up your Hermes…",
-  "Brewing a strictly spill-proof coffee for your workspace…",
-  "Don't blink—your assistant is just tying its shoelaces…",
-  "Folding a fresh stack of thoughts into neat little squares…",
-  "If it starts humming digits of pi, we're almost ready…",
-  "Polishing every pixel and hiding all the boring boot logs…",
-] as const;
-
-function pickPhrases(language: string): readonly string[] {
-  const lower = language.toLowerCase();
-  if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.startsWith("zh-hant")) {
-    return PHRASES_ZH_TW;
-  }
-  if (lower.startsWith("zh")) {
-    return PHRASES_ZH_CN;
-  }
-  return PHRASES_EN;
-}
 
 export function HermesOnboardingStage({
   subtitle,
 }: {
   subtitle?: string | undefined;
 }) {
-  const { i18n } = useTranslation("workPortal");
+  const { t } = useTranslation("workPortal");
   const uid = useId().replace(/:/g, "");
   const gradId = `hermes-orbit-grad-${uid}`;
   const glowId = `hermes-orbit-glow-${uid}`;
 
-  const phrases = useMemo(
-    () => pickPhrases(i18n.resolvedLanguage ?? i18n.language ?? "en-US"),
-    [i18n.language, i18n.resolvedLanguage],
-  );
-  const isZh = (i18n.resolvedLanguage ?? i18n.language ?? "").toLowerCase().startsWith("zh");
+  const phrases = useMemo(() => onboardingPhrases.map((key) => t(key)), [t]);
 
   const [phraseIndex, setPhraseIndex] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -195,11 +162,7 @@ export function HermesOnboardingStage({
     };
   }, [phraseIndex, phrases.length]);
 
-  const calmCaption =
-    subtitle
-    ?? (isZh
-      ? "正在为你准备专属工作空间 · 通常只需 20–30 秒"
-      : "Preparing your personal workspace · usually takes 20–30 seconds");
+  const calmCaption = subtitle ?? t("onboarding.caption");
 
   return (
     <div

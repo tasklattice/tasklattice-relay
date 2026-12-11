@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import {
   isServiceServingMode,
   type AgentInstanceRuntimeView,
@@ -401,6 +402,7 @@ export function InstanceOverviewTab({
   modelRoutingName?: string;
   runtimeView?: AgentInstanceRuntimeView;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const scope = useProjectQueryScope();
   const uptime = formatUptime(agent);
@@ -420,11 +422,11 @@ export function InstanceOverviewTab({
   const showStorage = Boolean(data?.storage.attached || isCodingAgent);
 
   const collectedTime = data?.collectedAt
-    ? new Date(data.collectedAt).toLocaleTimeString([], {
+    ? new Date(data.collectedAt).toLocaleTimeString(locale, { timeZone, ...{
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-      })
+      } })
     : null;
 
   return (

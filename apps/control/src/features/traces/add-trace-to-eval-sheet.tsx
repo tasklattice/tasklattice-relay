@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -55,6 +56,7 @@ export function AddTraceToEvalSheet({
   projectId: string;
   trace: TraceDetail;
 }) {
+  const { t } = useTranslation("evaluations");
   const queryClient = useQueryClient();
   const apiBase = `/api/v1/projects/${encodeURIComponent(projectId)}/evaluations`;
 
@@ -135,9 +137,9 @@ export function AddTraceToEvalSheet({
       }}
       pending={saveCase.isPending}
       width="lg"
-      eyebrow="Trace → Regression Case"
-      title="Add Trace to Evaluation Suite"
-      description="Turn this production execution trace into a permanent regression row in your Evaluation matrix."
+      eyebrow={t("traceRegressionCase")}
+      title={t("addTraceToEvaluationSuite")}
+      description={t("turnThisProductionExecutionTraceInto")}
       footer={
         savedSuiteName ? (
           <>
@@ -174,7 +176,7 @@ export function AddTraceToEvalSheet({
       {savedSuiteName ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-foreground">
-            Added regression case <strong>{title}</strong> to <strong>{savedSuiteName}</strong>.
+            {t("addedRegressionCase")} <strong>{title}</strong> {t("to")} <strong>{savedSuiteName}</strong>.
           </div>
           <EntityDetailList
             items={[
@@ -201,10 +203,10 @@ export function AddTraceToEvalSheet({
           />
 
           <div className="space-y-1.5">
-            <Label htmlFor="trace-eval-suite">Target Evaluation Suite</Label>
+            <Label htmlFor="trace-eval-suite">{t("targetEvaluationSuite")}</Label>
             {datasets.length === 0 ? (
               <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-                No Evaluation Suites exist yet. Create one under Evaluations first.
+                {t("noEvaluationSuitesExistYetCreate")}
               </p>
             ) : (
               <select
@@ -216,7 +218,7 @@ export function AddTraceToEvalSheet({
               >
                 {datasets.map((ds) => (
                   <option key={ds.id} value={ds.id}>
-                    {ds.name} ({ds.cases.length} cases)
+                    {ds.name} ({ds.cases.length} {t("cases2")}
                   </option>
                 ))}
               </select>
@@ -224,7 +226,7 @@ export function AddTraceToEvalSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="trace-eval-title">Case title</Label>
+            <Label htmlFor="trace-eval-title">{t("caseTitle")}</Label>
             <Input
               id="trace-eval-title"
               value={title}
@@ -234,7 +236,7 @@ export function AddTraceToEvalSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="trace-eval-prompt">Input prompt</Label>
+            <Label htmlFor="trace-eval-prompt">{t("inputPrompt2")}</Label>
             <Textarea
               id="trace-eval-prompt"
               rows={4}
@@ -245,7 +247,7 @@ export function AddTraceToEvalSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="trace-eval-criteria">AI Judge rubric</Label>
+            <Label htmlFor="trace-eval-criteria">{t("aiJudgeRubric")}</Label>
             <Textarea
               id="trace-eval-criteria"
               rows={3}
@@ -256,21 +258,21 @@ export function AddTraceToEvalSheet({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="trace-eval-in">Must include (comma-separated)</Label>
+              <Label htmlFor="trace-eval-in">{t("mustIncludeCommaSeparated")}</Label>
               <Input
                 id="trace-eval-in"
                 value={mustInclude}
                 onChange={(e) => setMustInclude(e.target.value)}
-                placeholder="OOMKilled, limits"
+                placeholder={t("oomkilledLimits")}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="trace-eval-out">Must not include (comma-separated)</Label>
+              <Label htmlFor="trace-eval-out">{t("mustNotIncludeCommaSeparated")}</Label>
               <Input
                 id="trace-eval-out"
                 value={mustNotInclude}
                 onChange={(e) => setMustNotInclude(e.target.value)}
-                placeholder="sk-proj-, Bearer"
+                placeholder={t("skProjBearer")}
               />
             </div>
           </div>

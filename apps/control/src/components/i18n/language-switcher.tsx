@@ -1,6 +1,6 @@
 import { Languages } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { applyPlatformLanguage } from "@/lib/platform-preferences";
+import { resolvedPlatformLanguage, setPlatformLanguage } from "@/i18n/platform-language";
 import {
   Select,
   SelectContent,
@@ -9,9 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  defaultLanguage,
   normalizeLanguage,
-  type SupportedLanguage,
 } from "@/i18n/config";
 import { cn } from "@/lib/utils";
 
@@ -25,16 +23,15 @@ export function LanguageSwitcher({
   size?: "default" | "lg";
 }) {
   const { i18n, t } = useTranslation("common");
-  const language =
-    normalizeLanguage(i18n.resolvedLanguage ?? i18n.language) ??
-    defaultLanguage;
+  const language = resolvedPlatformLanguage(i18n);
 
   return (
     <Select
       value={language}
-      onValueChange={(value) =>
-        applyPlatformLanguage(value as SupportedLanguage)
-      }
+      onValueChange={(value) => {
+        const nextLanguage = normalizeLanguage(value);
+        if (nextLanguage) void setPlatformLanguage(i18n, nextLanguage);
+      }}
     >
       <SelectTrigger
         aria-label={t("language.label")}

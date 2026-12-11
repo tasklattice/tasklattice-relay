@@ -114,6 +114,7 @@ import {
 import { api } from "@/lib/api";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 
@@ -324,6 +325,8 @@ export function CreateInstanceSheet({
   const durableMemoryFeatureEnabled = currentProject?.features?.durableMemory !== false;
   const scope = useProjectQueryScope();
   const { t } = useTranslation("createInstance");
+  const { t: tBudget } = useTranslation("studio");
+  const formatting = usePlatformFormatting();
   const draftStorageKey = createInstanceDraftStorageKey(
     projectId,
     initialAgentPlatform,
@@ -2159,7 +2162,7 @@ export function CreateInstanceSheet({
                         runtimePolicyName: policyName(values.policyId),
                         accessPolicyNames: selectedAccessPolicyNames,
                         modelRoutingName: selectedRoutingName,
-                        budgetSummary: formatBudgetSummary(budget),
+                        budgetSummary: formatBudgetSummary(budget, tBudget, formatting),
                         skillNames: [
                           ...(bundledMemorySkill
                             ? ["Hindsight Coding Agent Memory"]

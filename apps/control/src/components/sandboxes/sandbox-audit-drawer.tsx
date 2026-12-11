@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useState, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Instance as Agent, SandboxAuditEvent } from "@tali/contracts";
@@ -27,7 +28,6 @@ import {
   type CsvColumn,
 } from "@/lib/csv";
 import { cn } from "@/lib/utils";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 
 const auditColumns = [
@@ -47,11 +47,9 @@ const blockedDecisions = new Set<SandboxAuditEvent["decision"]>([
   "DENIED",
   "REJECTED",
 ]);
-function formatEventTime(timestamp: string): string {
-  return formatPlatformDateTime(timestamp, { timeStyle: "medium" });
-}
 
 function AuditEvent({ event }: { event: SandboxAuditEvent }) {
+  const { formatDateTime } = usePlatformFormatting();
   const blocked = blockedDecisions.has(event.decision);
 
   return (
@@ -86,7 +84,7 @@ function AuditEvent({ event }: { event: SandboxAuditEvent }) {
             dateTime={event.timestamp}
             className="text-[11px] tabular-nums text-muted-foreground"
           >
-            {formatEventTime(event.timestamp)}
+            {formatDateTime(event.timestamp, { timeStyle: "medium" })}
           </time>
         </div>
         <p className="mt-3 break-words font-mono text-[11px] leading-5 text-muted-foreground">

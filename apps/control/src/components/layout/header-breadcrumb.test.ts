@@ -13,9 +13,10 @@ const chineseT = createPlatformI18n("zh-CN").getFixedT(
 
 describe("getHeaderBreadcrumbItems", () => {
   it.each([
-    ["instances", "Runtime Instances"],
-    ["agents", "Agents"],
+    ["instances", "Agents"],
+    ["agents", "Agent Studio"],
     ["memory", "Memory"],
+    ["evaluations", "Evaluations"],
     ["agent-garden", "Agent Garden"],
     ["skills", "Skills"],
     ["mcp-servers", "MCP Servers"],
@@ -41,16 +42,21 @@ describe("getHeaderBreadcrumbItems", () => {
 
   it("keeps only the real resource hierarchy for Instance details", () => {
     expect(getHeaderBreadcrumbItems("/web3/instances/devops", englishT)).toEqual([
-      { href: "/web3/instances", label: "Runtime Instances" },
-      { href: "/web3/instances/devops", label: "Instance details" },
+      { href: "/web3/instances", label: "Agents" },
+      { href: "/web3/instances/devops", label: "Agent details" },
     ]);
   });
 
   it("keeps Agent development routes in the Agent hierarchy", () => {
     expect(getHeaderBreadcrumbItems("/web3/agents/agent-1", englishT)).toEqual([
-      { href: "/web3/agents", label: "Agents" },
-      { href: "/web3/agents/agent-1", label: "Agent details" },
+      { href: "/web3/agents", label: "Agent Studio" },
+      { href: "/web3/agents/agent-1", label: "Studio Agent details" },
     ]);
+  });
+
+  it("translates the Studio builder and Evaluations route instead of falling back to path segments", () => {
+    expect(getHeaderBreadcrumbItems("/web3/agents/builder", englishT).at(-1)?.label).toBe("Agent Card Builder");
+    expect(getHeaderBreadcrumbItems("/web3/evaluations", chineseT).at(-1)?.label).toBe("评测中心");
   });
 
   it("uses canonical request language", () => {
@@ -112,10 +118,10 @@ describe("getHeaderBreadcrumbItems", () => {
 
   it("does not mistake a dynamic resource id for a route label", () => {
     expect(getHeaderBreadcrumbItems("/individual/instances/memory", englishT)).toEqual([
-      { href: "/individual/instances", label: "Runtime Instances" },
+      { href: "/individual/instances", label: "Agents" },
       {
         href: "/individual/instances/memory",
-        label: "Instance details",
+        label: "Agent details",
       },
     ]);
   });

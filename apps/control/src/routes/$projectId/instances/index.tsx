@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useMemo, useState } from "react";
 import {
   agentPlatformIds,
@@ -79,7 +80,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { cn } from "@/lib/utils";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
@@ -193,6 +193,7 @@ function RuntimeInventoryDetail({
   onOpenChange: (open: boolean) => void;
   projectId: string;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   if (!item) return null;
   const ownerNames = item.ownership.owners.map((owner) => owner.displayName).join(", ") || "Unassigned";
   const maintainerNames = item.ownership.maintainers.map((member) => member.displayName).join(", ") || "None";

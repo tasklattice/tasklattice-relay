@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -36,7 +37,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/$projectId/setting/model-routings/$routingId")({
@@ -371,6 +371,7 @@ function OverviewTab({
   modelById: Map<string, ModelDeployment>;
   routing: ModelRouting;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const capabilities = [
     ["Automatic model selection", routing.capabilities.automaticRouting],
     ["Provider failover", routing.capabilities.failover],
@@ -645,6 +646,7 @@ function DetailRow({
 }
 
 function ConsumersTab({ routingId }: { routingId: string }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const scope = useProjectQueryScope();
   const query = useQuery({
     queryKey: scope.key("model-routing-consumers", routingId),
@@ -704,6 +706,7 @@ function ConsumersTab({ routingId }: { routingId: string }) {
 }
 
 function AuditTab({ routingId }: { routingId: string }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const scope = useProjectQueryScope();
   const query = useQuery({
     queryKey: scope.key("model-routing-audit", routingId),

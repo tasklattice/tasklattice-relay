@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { VectorDatabaseDefinition, VectorDocument, VectorFolder } from "@tali/contracts";
 import {
@@ -46,7 +47,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatPlatformDate } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 import {
   childDocuments,
@@ -481,6 +481,7 @@ function FileSection({ builtIn, canManage, documents, searching, selection, sort
   onSortOrderChange: (sortOrder: SortOrder) => void;
   onUpload: () => void;
 }) {
+  const { formatDate: formatPlatformDate } = usePlatformFormatting();
   return (
     <section aria-labelledby="knowledge-files-title">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useMemo, useState } from "react";
 import type { PlatformAuditLogEvent } from "@tali/contracts";
 import { Link } from "@tanstack/react-router";
@@ -17,7 +18,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { auditActionLabel, titleCase } from "./audit-log-utils";
 
 function OutcomeIcon({ outcome }: { outcome: PlatformAuditLogEvent["outcome"] }) {
@@ -131,6 +131,7 @@ export function AuditLogDetailPanel({
   id: string;
   onClose: () => void;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const externalTraceUrl = event.trace
     ? tempoTraceUrl(event.trace.traceId)
     : undefined;

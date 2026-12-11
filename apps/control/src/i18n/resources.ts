@@ -1,3 +1,11 @@
+import { account } from "./locales/account";
+import { studio } from "./locales/studio";
+import { evaluations } from "./locales/evaluations";
+import { traces } from "./locales/traces";
+import { cost } from "./locales/cost";
+import { memory } from "./locales/memory";
+import { contextualHelp } from "./locales/contextualHelp";
+
 const enUS = {
   skills: {
     assurance: {
@@ -19,6 +27,13 @@ const enUS = {
     },
   },
   common: {
+    request: {
+      failed: "Request failed. Try again.",
+      failedStatus: "Request failed (HTTP {{status}}).",
+      forbidden: "You do not have access to perform this action.",
+      notFound: "The requested resource could not be found.",
+      invalid: "Check the information you entered and try again.",
+    },
     actions: {
       cancel: "Cancel",
       reload: "Reload",
@@ -335,10 +350,20 @@ const enUS = {
       skills: "Skills",
       traces: "Traces",
       evaluations: "Evaluations",
+      agentBuilder: "Agent Card Builder",
       works: "Works",
     },
   },
   workPortal: {
+    onboarding: {
+      caption: "Preparing your personal workspace · usually takes 20–30 seconds",
+      phase1: "I can eat glass and it doesn't hurt me. Also waking up your Hermes…",
+      phase2: "Brewing a strictly spill-proof coffee for your workspace…",
+      phase3: "Don't blink—your assistant is just tying its shoelaces…",
+      phase4: "Folding a fresh stack of thoughts into neat little squares…",
+      phase5: "If it starts humming digits of pi, we're almost ready…",
+      phase6: "Polishing every pixel and hiding all the boring boot logs…",
+    },
     createDescription: "Give the group a name and a goal.",
     createGroup: "Create work group",
     createWithTeam: "The coordinator and specialist will join automatically.",
@@ -433,6 +458,22 @@ const enUS = {
     usage: "Usage & cost",
   },
   help: {
+    document: {
+      document: "Documentation",
+      backToPortal: "Back to Portal",
+      contents: "Contents",
+      onThisPage: "On this page",
+      searchPlaceholder: "Search documentation…",
+      searchResults: "Search results",
+      noResults: "No matching documentation found",
+      previous: "Previous",
+      next: "Next",
+      clearSearch: "Clear search",
+      articleNavigation: "Article navigation",
+      shell: "Shell",
+      copy: "Copy",
+      copied: "Copied",
+    },
     browse: "Browse documentation",
     currentRole: "Current role",
     description:
@@ -479,6 +520,13 @@ const zhCN = {
     },
   },
   common: {
+    request: {
+      failed: "请求失败，请重试。",
+      failedStatus: "请求失败（HTTP {{status}}）。",
+      forbidden: "你没有执行此操作的权限。",
+      notFound: "找不到请求的资源。",
+      invalid: "请检查输入的信息，然后重试。",
+    },
     actions: {
       cancel: "取消",
       reload: "重新加载",
@@ -671,15 +719,15 @@ const zhCN = {
       items: {
         accessPolicies: "访问策略",
         agentCatalog: "Agent 目录",
-        agentGarden: "Agent Garden",
-        agents: "Agent Studio",
+        agentGarden: "智能体目录",
+        agents: "智能体工作室",
         auditLogs: "审计日志",
         cost: "成本",
         deployments: "部署",
-        instances: "Agents",
+        instances: "智能体",
         vectorDatabases: "向量数据库",
         mcpConnections: "MCP 服务",
-        personas: "Personas",
+        personas: "角色设定",
         memory: "记忆",
         myAgents: "我的 Agents",
         overview: "概览",
@@ -728,7 +776,7 @@ const zhCN = {
       description:
         "选择与所选 Persona 兼容的 Harness 平台，并配置 Memory 连续性。",
       stepDescription: "选择兼容的 Harness 与 Memory",
-      title: "Harness 与 Memory",
+      title: "执行环境与记忆",
     },
     progressLabel: "创建 Agent 进度",
     review: {
@@ -769,15 +817,15 @@ const zhCN = {
       agentGarden: "Agent 广场",
       agentEvaluations: "测试与评估",
       agentReleases: "发布请求",
-      agents: "Agent Studio",
+      agents: "智能体工作室",
       auditLogs: "审计日志",
       cost: "成本",
       help: "帮助与文档",
-      instances: "Agents",
+      instances: "智能体",
       vectorDatabases: "向量数据库",
       memory: "记忆",
       mcpServers: "MCP 服务器",
-      personas: "Personas",
+      personas: "角色设定",
       modelRoutings: "路由",
       notifications: "通知",
       account: "账户",
@@ -790,10 +838,20 @@ const zhCN = {
       skills: "技能",
       traces: "追踪记录",
       evaluations: "评测中心",
+      agentBuilder: "智能体卡片构建器",
       works: "工作台",
     },
   },
   workPortal: {
+    onboarding: {
+      caption: "正在为你准备专属工作空间 · 通常只需 20–30 秒",
+      phase1: "我能吞下玻璃而不伤身体。其实只是在帮你唤醒专属助手……",
+      phase2: "正在给你的数字分身泡一杯绝不会洒的咖啡……",
+      phase3: "别眨眼，你的专属 Hermes 正在系鞋带……",
+      phase4: "正在把散落的灵感按顺手的方式排好队……",
+      phase5: "如果它开始默默背诵圆周率，说明马上就好了……",
+      phase6: "正在擦亮每一颗像素，顺便把枯燥日志藏起来……",
+    },
     createDescription: "填写工作群名称和目标。",
     createGroup: "创建工作群",
     createWithTeam: "协调者和专家会自动加入。",
@@ -887,6 +945,22 @@ const zhCN = {
     usage: "用量与费用",
   },
   help: {
+    document: {
+      document: "文档中心",
+      backToPortal: "返回控制台",
+      contents: "目录",
+      onThisPage: "本页目录",
+      searchPlaceholder: "搜索文档…",
+      searchResults: "搜索结果",
+      noResults: "未找到匹配的文档内容",
+      previous: "上一篇",
+      next: "下一篇",
+      clearSearch: "清除搜索",
+      articleNavigation: "文章导航",
+      shell: "命令行",
+      copy: "复制",
+      copied: "已复制",
+    },
     browse: "浏览文档",
     currentRole: "当前角色",
     description: "面向不同项目角色的使用指南，以及 TaskLattice Relay 运维手册。",
@@ -932,6 +1006,13 @@ const zhTW = {
     },
   },
   common: {
+    request: {
+      failed: "請求失敗，請重試。",
+      failedStatus: "請求失敗（HTTP {{status}}）。",
+      forbidden: "你沒有執行此操作的權限。",
+      notFound: "找不到要求的資源。",
+      invalid: "請檢查輸入的資訊後重試。",
+    },
     actions: {
       cancel: "取消",
       reload: "重新載入",
@@ -1124,15 +1205,15 @@ const zhTW = {
       items: {
         accessPolicies: "存取原則",
         agentCatalog: "Agent 目錄",
-        agentGarden: "Agent Garden",
-        agents: "Agent Studio",
+        agentGarden: "智能體目錄",
+        agents: "智能體工作室",
         auditLogs: "稽核日誌",
         cost: "成本",
         deployments: "部署",
-        instances: "Agents",
+        instances: "智能體",
         vectorDatabases: "向量資料庫",
         mcpConnections: "MCP 伺服器",
-        personas: "Personas",
+        personas: "角色設定",
         memory: "記憶",
         myAgents: "我的 Agents",
         overview: "概覽",
@@ -1181,7 +1262,7 @@ const zhTW = {
       description:
         "為 Agent 命名、選擇與所選 Persona 相容的 Harness 平台，並設定 Memory 連續性。",
       stepDescription: "選擇相容的 Harness、名稱與 Memory",
-      title: "Harness 與識別",
+      title: "執行環境與記憶",
     },
     progressLabel: "建立 Agent 進度",
     review: {
@@ -1222,15 +1303,15 @@ const zhTW = {
       agentGarden: "Agent 廣場",
       agentEvaluations: "測試與評估",
       agentReleases: "發布請求",
-      agents: "Agent Studio",
+      agents: "智能體工作室",
       auditLogs: "稽核日誌",
       cost: "成本",
       help: "說明與文件",
-      instances: "Agents",
+      instances: "智能體",
       vectorDatabases: "向量資料庫",
       memory: "記憶",
       mcpServers: "MCP 伺服器",
-      personas: "Personas",
+      personas: "角色設定",
       modelRoutings: "路由",
       notifications: "通知",
       account: "帳戶",
@@ -1243,10 +1324,20 @@ const zhTW = {
       skills: "技能",
       traces: "追蹤記錄",
       evaluations: "評測中心",
+      agentBuilder: "智能體卡片建構器",
       works: "工作台",
     },
   },
   workPortal: {
+    onboarding: {
+      caption: "正在為你準備專屬工作空間 · 通常只需 20–30 秒",
+      phase1: "我能吞下玻璃而不傷身體。其實只是在幫你喚醒專屬助手……",
+      phase2: "正在給你的數位分身泡一杯絕不會灑的咖啡……",
+      phase3: "別眨眼，你的專屬 Hermes 正在繫鞋帶……",
+      phase4: "正在把散落的靈感按順手的方式排好隊……",
+      phase5: "如果它開始默默背誦圓周率，說明馬上就好了……",
+      phase6: "正在擦亮每一顆像素，順便把枯燥日誌藏起來……",
+    },
     createDescription: "填寫工作群組名稱和目標。",
     createGroup: "建立工作群組",
     createWithTeam: "協調者和專家會自動加入。",
@@ -1340,6 +1431,22 @@ const zhTW = {
     usage: "用量與費用",
   },
   help: {
+    document: {
+      document: "文件中心",
+      backToPortal: "返回控制台",
+      contents: "目錄",
+      onThisPage: "本頁目錄",
+      searchPlaceholder: "搜尋文件…",
+      searchResults: "搜尋結果",
+      noResults: "找不到符合條件的文件內容",
+      previous: "上一篇",
+      next: "下一篇",
+      clearSearch: "清除搜尋",
+      articleNavigation: "文章導覽",
+      shell: "命令列",
+      copy: "複製",
+      copied: "已複製",
+    },
     browse: "瀏覽文件",
     currentRole: "目前角色",
     description:
@@ -1366,7 +1473,34 @@ const zhTW = {
 } as const;
 
 export const i18nResources = {
-  "en-US": enUS,
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
+  "en-US": {
+    ...enUS,
+    account: account["en-US"],
+    studio: studio["en-US"],
+    evaluations: evaluations["en-US"],
+    traces: traces["en-US"],
+    cost: cost["en-US"],
+    memory: memory["en-US"],
+    contextualHelp: contextualHelp["en-US"],
+  },
+  "zh-CN": {
+    ...zhCN,
+    account: account["zh-CN"],
+    studio: studio["zh-CN"],
+    evaluations: evaluations["zh-CN"],
+    traces: traces["zh-CN"],
+    cost: cost["zh-CN"],
+    memory: memory["zh-CN"],
+    contextualHelp: contextualHelp["zh-CN"],
+  },
+  "zh-TW": {
+    ...zhTW,
+    account: account["zh-TW"],
+    studio: studio["zh-TW"],
+    evaluations: evaluations["zh-TW"],
+    traces: traces["zh-TW"],
+    cost: cost["zh-TW"],
+    memory: memory["zh-TW"],
+    contextualHelp: contextualHelp["zh-TW"],
+  },
 } as const;

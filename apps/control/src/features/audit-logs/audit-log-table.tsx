@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { Fragment, useMemo } from "react";
 import type {
   PlatformAuditLogEvent,
@@ -19,7 +20,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatConsoleTimestamp } from "@/components/shared/resource-table";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { AuditLogDetailPanel } from "./audit-log-detail-panel";
 import { AuditLogOutcomeMark } from "./audit-log-outcome-mark";
 import { titleCase } from "./audit-log-utils";
@@ -39,6 +39,7 @@ export function AuditLogTable({
   onSelect: (event: PlatformAuditLogEvent) => void;
   selectedEventId: string | undefined;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const columns = useMemo<ColumnDef<PlatformAuditLogEvent>[]>(
     () => [
       {
@@ -147,7 +148,7 @@ export function AuditLogTable({
         },
       },
     ],
-    [onSelect, selectedEventId],
+    [formatPlatformDateTime, onSelect, selectedEventId],
   );
   const sorting = useMemo<SortingState>(
     () => [{ id: "occurredAt", desc: direction === "desc" }],

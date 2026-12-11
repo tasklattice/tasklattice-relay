@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { PageHeader } from "@/components/layout/page-header";
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -33,6 +34,7 @@ const emptyForm: FormState = {
 };
 
 export function ProjectQuotaSettings({ project }: { project: Project }) {
+  const { locale } = usePlatformFormatting();
   const canEdit = useProjectPermissions().canManageProject;
   const quota = useQuery({
     queryKey: ["project-quota", project.id],
@@ -95,7 +97,7 @@ export function ProjectQuotaSettings({ project }: { project: Project }) {
           <UsageCard
             icon={Gauge}
             label="Cumulative tokens"
-            value={formatNumber(quota.data.usage.totalTokens)}
+            value={formatNumber(quota.data.usage.totalTokens, locale)}
             current={quota.data.usage.totalTokens}
             limit={null}
             limitLabel="Statistics only"
@@ -103,14 +105,14 @@ export function ProjectQuotaSettings({ project }: { project: Project }) {
           <UsageCard
             icon={Bot}
             label="Instances"
-            value={formatNumber(quota.data.usage.instances)}
+            value={formatNumber(quota.data.usage.instances, locale)}
             current={quota.data.usage.instances}
             limit={quota.data.maxInstances}
           />
           <UsageCard
             icon={Plug}
             label="Integrations"
-            value={formatNumber(quota.data.usage.mcpIntegrations + quota.data.usage.knowledgeBaseIntegrations)}
+            value={formatNumber(quota.data.usage.mcpIntegrations + quota.data.usage.knowledgeBaseIntegrations, locale)}
             current={quota.data.usage.mcpIntegrations + quota.data.usage.knowledgeBaseIntegrations}
             limit={sumLimits(quota.data.maxMcpIntegrations, quota.data.maxKnowledgeBaseIntegrations)}
           />
@@ -257,12 +259,13 @@ function UsageCard({
   limit: number | null;
   limitLabel?: string;
 }) {
+  const { locale } = usePlatformFormatting();
   const percentage = limit && limit > 0 ? Math.min(100, current / limit * 100) : 0;
   return (
     <div className="rounded-lg border bg-muted/20 p-4">
       <div className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4" />{label}</div>
       <p className="mt-3 font-sans text-2xl font-medium tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{limitLabel ?? (limit === null ? "Unlimited" : `of ${formatNumber(limit)}`)}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{limitLabel ?? (limit === null ? "Unlimited" : `of ${formatNumber(limit, locale)}`)}</p>
       {limit !== null ? <Progress className="mt-3" value={percentage} /> : null}
     </div>
   );
@@ -286,8 +289,8 @@ function field(value: number | null): string {
   return value === null ? "" : String(value);
 }
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("en-US", { notation: value >= 1_000_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
+function formatNumber(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { notation: value >= 1_000_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
 }
 
 function sumLimits(left: number | null, right: number | null): number | null {

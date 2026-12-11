@@ -1,3 +1,5 @@
+import type { i18nResources } from "@/i18n/resources";
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -16,16 +18,16 @@ import { getProjectRuntime } from "@/services/project";
 
 interface ContextualDocSuggestion {
   topic: HelpTopicId;
-  label: string;
+  label: keyof (typeof i18nResources)["en-US"]["contextualHelp"];
 }
 
 function resolveContextualDoc(pathname: string): ContextualDocSuggestion {
   const path = pathname.toLowerCase();
   if (path.includes("/audit-logs")) {
-    return { topic: "auditor", label: "Audit Logs & Evidence Guide" };
+    return { topic: "auditor", label: "auditLogsEvidenceGuide" };
   }
   if (path.includes("/requests")) {
-    return { topic: "reviewer", label: "Approval & Review Guide" };
+    return { topic: "reviewer", label: "approvalReviewGuide" };
   }
   if (
     path.includes("/instances")
@@ -38,10 +40,10 @@ function resolveContextualDoc(pathname: string): ContextualDocSuggestion {
     || path.includes("/evaluations")
     || path.includes("/agent-garden")
   ) {
-    return { topic: "developer", label: "Agent & Runtime Developer Guide" };
+    return { topic: "developer", label: "agentRuntimeDeveloperGuide" };
   }
   if (path.includes("/platform/settings") || path.includes("/departments/")) {
-    return { topic: "maintenance", label: "Platform Operations & Maintenance" };
+    return { topic: "maintenance", label: "platformOperationsMaintenance" };
   }
   if (
     path.includes("/cost")
@@ -50,9 +52,9 @@ function resolveContextualDoc(pathname: string): ContextualDocSuggestion {
     || path.includes("/runtime-policies")
     || path.includes("/workload-identity")
   ) {
-    return { topic: "admin", label: "Project Admin, Quotas & Governance" };
+    return { topic: "admin", label: "projectAdminQuotasGovernance" };
   }
-  return { topic: "admin", label: "Getting Started Guide" };
+  return { topic: "admin", label: "gettingStartedGuide" };
 }
 
 export function ContextualHelpLauncher({
@@ -64,6 +66,7 @@ export function ContextualHelpLauncher({
   projectId: string | null;
   projectName?: string | null;
 }) {
+  const { t } = useTranslation("contextualHelp");
   const [open, setOpen] = useState(false);
   const suggestion = resolveContextualDoc(pathname);
 
@@ -86,12 +89,12 @@ export function ContextualHelpLauncher({
           : "bg-muted-foreground/50";
   const runtimeLabel =
     runtimeStatus === "READY"
-      ? "Runtime Ready"
+      ? t("runtimeReady")
       : runtimeStatus === "FAILED" || runtimeStatus === "DEGRADED"
-        ? "Runtime Attention"
+        ? t("runtimeAttention")
         : runtimeStatus
-          ? `Runtime ${runtimeStatus.toLowerCase()}`
-          : "Checking runtime…";
+          ? t("runtimeState", { status: runtimeStatus })
+          : t("runtimeChecking");
 
   return (
     <div className="fixed right-5 bottom-5 z-30 hidden sm:block">
@@ -99,8 +102,8 @@ export function ContextualHelpLauncher({
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label="Help and documentation"
-            title="Help & documentation"
+            aria-label={t("helpAndDocumentation")}
+            title={t("helpDocumentation")}
             className={cn(
               "grid size-9 place-items-center rounded-full border border-border/80 bg-card/95 text-muted-foreground shadow-sm backdrop-blur-xs transition-colors",
               "hover:border-foreground/25 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
@@ -126,7 +129,7 @@ export function ContextualHelpLauncher({
               className="flex items-center gap-2.5 rounded-xl bg-primary/[0.06] px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-primary/[0.12]"
             >
               <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{suggestion.label}</span>
+              <span className="min-w-0 flex-1 truncate">{t(suggestion.label)}</span>
               <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </Link>
 
@@ -138,7 +141,7 @@ export function ContextualHelpLauncher({
               className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground"
             >
               <BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">All Documentation</span>
+              <span className="min-w-0 flex-1 truncate">{t("allDocumentation")}</span>
               <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </Link>
 
@@ -151,7 +154,7 @@ export function ContextualHelpLauncher({
               className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground"
             >
               <LifeBuoy className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">Troubleshooting</span>
+              <span className="min-w-0 flex-1 truncate">{t("troubleshooting")}</span>
               <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </Link>
           </div>
@@ -161,7 +164,7 @@ export function ContextualHelpLauncher({
           <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-2">
               <Keyboard className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Toggle sidebar</span>
+              <span>{t("toggleSidebar")}</span>
             </span>
             <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
               ⌘B

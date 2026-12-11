@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -29,13 +30,6 @@ import type {
   Project,
   ProjectDeletionSchedule,
 } from "@/types/project";
-
-function scheduledTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
 
 function statusVariant(status: string): "secondary" | "outline" | "destructive" {
   if (["READY", "REGISTERED", "VALIDATED", "HEALTHY"].includes(status)) {
@@ -324,6 +318,7 @@ function DeletionScheduled({
   projectName: string;
   schedule: ProjectDeletionSchedule;
 }) {
+  const { formatDateTime: scheduledTime } = usePlatformFormatting();
   return (
     <>
       <div className="grid flex-1 place-items-center px-6 py-10 text-center">

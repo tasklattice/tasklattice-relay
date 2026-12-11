@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { ListToolbar } from "@/components/layout/list-toolbar";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,7 +42,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
 export const Route = createFileRoute("/$projectId/mcp-servers")({
   validateSearch: z.object({
@@ -141,6 +141,7 @@ function draftFromRegistryServer(entry: McpRegistryServer): CreateMcpServerDefin
 }
 
 function McpServers() {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const searchParams = Route.useSearch();
   const navigate = useNavigate();

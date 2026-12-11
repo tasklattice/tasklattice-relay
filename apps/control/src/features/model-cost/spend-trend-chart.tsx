@@ -1,3 +1,5 @@
+import { useCostFormatting } from "./use-cost-formatting";
+import { useTranslation } from "react-i18next";
 import { useMemo } from "react";
 import {
   ResponsiveBar,
@@ -11,7 +13,6 @@ import {
 } from "@nivo/line";
 import type { CostTrendPoint } from "@tali/contracts";
 import { nivoChartTheme } from "@/components/shared/nivo-theme";
-import { compactNumber, usd } from "./cost-utils";
 import { CostEmptyState } from "./cost-states";
 
 export type SpendTrendMode = "line" | "stacked";
@@ -30,11 +31,11 @@ type SpendBarDatum = BarDatum & {
   date: string;
 };
 
-function dateLabel(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
+function dateLabel(value: string, locale: string, compact = false) {
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
-    month: "long",
-    year: "numeric",
+    month: compact ? "short" : "long",
+    ...(compact ? {} : { year: "numeric" }),
     timeZone: "UTC",
   }).format(new Date(`${value}T00:00:00.000Z`));
 }
@@ -59,6 +60,8 @@ function SpendTooltip({
   point: CostTrendPoint | undefined;
   series: SpendTrendSeries[];
 }) {
+  const { t } = useTranslation("cost");
+  const { locale, usd, compactNumber, formatNumber } = useCostFormatting();
   if (!point) return null;
   const colorById = new Map(series.map((item, index) => [item.id, colors[index % colors.length]]));
   const active = point.series.filter((item) => item.spend > 0 || item.tokens > 0 || item.requests > 0);
@@ -66,7 +69,7 @@ function SpendTooltip({
   return (
     <div className="w-64 rounded-md border bg-popover p-3 text-xs text-popover-foreground shadow-md">
       <div className="mb-2 flex items-center justify-between gap-4">
-        <p className="font-medium">{dateLabel(point.date)}</p>
+        <p className="font-medium">{dateLabel(point.date, locale)}</p>
         <strong>{usd(total)}</strong>
       </div>
       <div className="max-h-52 space-y-2 overflow-y-auto">
@@ -83,10 +86,10 @@ function SpendTooltip({
               <strong>{usd(item.spend)}</strong>
             </div>
             <p className="mt-0.5 pl-4 text-[10px] text-muted-foreground">
-              {compactNumber(item.tokens)} tokens · {item.requests.toLocaleString()} requests
+              {compactNumber(item.tokens)} {t("tokens")} {formatNumber(item.requests)} {t("requests2")}
             </p>
           </div>
-        )) : <p className="text-muted-foreground">No spend</p>}
+        )) : <p className="text-muted-foreground">{t("noSpend")}</p>}
       </div>
     </div>
   );
@@ -105,6 +108,8 @@ export function SpendTrendChart({
   series: SpendTrendSeries[];
   trend: CostTrendPoint[];
 }) {
+  const { t } = useTranslation("cost");
+  const { locale, usd } = useCostFormatting();
   const trendByDate = useMemo(
     () => new Map(trend.map((point) => [point.date, point])),
     [trend],
@@ -141,7 +146,7 @@ export function SpendTrendChart({
     [series, trend],
   );
   const axisBottom = {
-    format: (value: string | number) => String(value).slice(5),
+    format: (value: string | number) => dateLabel(String(value), locale, true),
     tickPadding: 8,
     tickRotation: 0,
     tickSize: 0,
@@ -153,7 +158,7 @@ export function SpendTrendChart({
     tickSize: 0,
     tickValues: 5,
   };
-  const ariaLabel = `Daily USD spend ${mode === "line" ? "line" : "stacked bar"} chart`;
+  const ariaLabel = t(mode === "line" ? "dailyLineChart" : "dailyBarChart");
 
   return (
     <div className="overflow-x-auto overscroll-x-contain">

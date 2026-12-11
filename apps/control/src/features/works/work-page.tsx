@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -84,6 +85,7 @@ const columns = [
 ];
 
 export function WorkPage() {
+  const { locale, timeZone } = usePlatformFormatting();
   const { currentProject } = useProject();
   const { user } = useAuth();
   const { active } = useAccessContext();
@@ -473,10 +475,10 @@ export function WorkPage() {
                       <div className="work-message-author">
                         <strong>{message.name}</strong>
                         <time>
-                          {new Date(message.createdAt).toLocaleTimeString([], {
+                          {new Date(message.createdAt).toLocaleTimeString(locale, { timeZone, ...{
                             hour: "2-digit",
                             minute: "2-digit",
-                          })}
+                          } })}
                         </time>
                         {message.kind === "agent" && <small>Agent</small>}
                       </div>

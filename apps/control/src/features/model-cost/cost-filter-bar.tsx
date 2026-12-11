@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type {
   CostFilterKey,
@@ -7,7 +8,6 @@ import type {
 import { Filter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MultiSelectCombobox } from "@/components/ui/multi-select-combobox";
-import { costFilterLabels } from "./cost-utils";
 
 const filterKeys: CostFilterKey[] = [
   "work", "task",
@@ -32,6 +32,7 @@ export function CostFilterBar({
   options: Record<CostFilterKey, CostFilterOption[]>;
   onChange: (filters: CostFilters) => void;
 }) {
+  const { t } = useTranslation("cost");
   const [open, setOpen] = useState(false);
   const count = selectedCount(filters);
   const labelFor = (key: CostFilterKey, value: string) =>
@@ -63,13 +64,13 @@ export function CostFilterBar({
           <div className="grid gap-3 sm:grid-cols-2">
             {filterKeys.map((key) => (
               <label key={key} className="grid gap-1.5 text-xs font-medium">
-                {costFilterLabels[key]}
+                {t(`groups.${key}`)}
                 <MultiSelectCombobox
-                  ariaLabel={`Filter by ${costFilterLabels[key]}`}
+                  ariaLabel={t("filterBy", { group: t(`groups.${key}`) })}
                   className="min-h-10 bg-background py-1"
                   emptyMessage="No matching options"
                   options={options[key]}
-                  placeholder={`All ${costFilterLabels[key].toLowerCase()}s`}
+                  placeholder={t("allOf", { group: t(`groups.${key}`) })}
                   value={filters[key] ?? []}
                   onValueChange={(values) => setFilter(key, values)}
                 />
@@ -84,9 +85,9 @@ export function CostFilterBar({
           key={`${chip.key}-${chip.value}`}
           className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 text-xs transition-colors hover:bg-muted focus-visible:outline-2"
           onClick={() => setFilter(chip.key, (filters[chip.key] ?? []).filter((value) => value !== chip.value))}
-          aria-label={`Remove ${costFilterLabels[chip.key]} filter ${chip.label}`}
+          aria-label={t("removeFilter", { group: t(`groups.${chip.key}`), label: chip.label })}
         >
-          <span className="text-muted-foreground">{costFilterLabels[chip.key]}:</span>
+          <span className="text-muted-foreground">{t(`groups.${chip.key}`)}:</span>
           <span className="truncate font-medium">{chip.label}</span>
           <X className="size-3 shrink-0 text-muted-foreground" />
         </button>

@@ -60,3 +60,11 @@ export function resolveAcceptLanguage(
       )[0]?.language ?? null
   );
 }
+
+export function resolveRequestLanguage(cookie: string | undefined, header: string | undefined): SupportedLanguage {
+  return normalizeLanguage(cookie) ?? resolveAcceptLanguage(header) ?? defaultLanguage;
+}
+
+export function resolveHydrationLanguage(htmlLanguage: string, browserLanguages: readonly string[]): SupportedLanguage {
+  return normalizeLanguage(htmlLanguage) ?? resolveAcceptLanguage(browserLanguages.join(",")) ?? defaultLanguage;
+}

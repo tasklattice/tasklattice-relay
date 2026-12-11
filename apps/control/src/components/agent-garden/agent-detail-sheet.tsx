@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import type {
   AgentGardenEntry,
   AgentGardenRuntimeInstance,
@@ -23,7 +24,6 @@ import { StatusDot } from "@/components/shared/status-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCurrentProjectId } from "@/hooks/use-project";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { AgentGardenIcon } from "./agent-garden-icon";
 import {
   agentStatusLabel,
@@ -61,6 +61,7 @@ export function AgentDetailSheet({
   open: boolean;
   refreshing: boolean;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   const projectId = useCurrentProjectId();
   const preview = agent ? isPreviewAgent(agent) : false;
   const live = agent ? isLiveAgent(agent) : false;

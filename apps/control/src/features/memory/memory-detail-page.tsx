@@ -1,3 +1,4 @@
+import { useMemoryFormatting } from "./use-memory-formatting";
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -67,17 +68,7 @@ import {
   PlaygroundTab,
   RetainMemorySheet,
 } from "./memory-hindsight-tabs";
-import {
-  CursorPagination,
-  errorMessage,
-  formatMemoryDate,
-  formatRelativeMemoryDate,
-  humanizeMemoryAction,
-  MemoryErrorState,
-  MemoryNotice,
-  MemoryStatus,
-  saveDownloadedFile,
-} from "./memory-ui";
+import { CursorPagination, errorMessage, humanizeMemoryAction, MemoryErrorState, MemoryNotice, MemoryStatus, saveDownloadedFile } from "./memory-ui";
 
 export type MemoryDetailTab =
   | "overview"
@@ -101,6 +92,7 @@ export function MemoryDetailPage({
   libraryView?: MemoryLibraryView;
   onTabChange: (tab: MemoryDetailTab, view?: MemoryLibraryView) => void;
 }) {
+  const { formatRelativeMemoryDate } = useMemoryFormatting();
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
@@ -366,6 +358,7 @@ function OverviewTab({
   onOpenRetain: () => void;
   onOpenTab: (tab: MemoryDetailTab, view?: MemoryLibraryView) => void;
 }) {
+  const { formatRelativeMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const [quickQuery, setQuickQuery] = useState("");
   const query = useQuery({
@@ -737,6 +730,7 @@ function ObservationsTab({ active, canView, memoryId }: { active: boolean; canVi
 }
 
 function ConversationsTab({ active, canCurate, canDelete, canReextract, canView, memoryId, onNotice }: { active: boolean; canCurate: boolean; canDelete: boolean; canReextract: boolean; canView: boolean; memoryId: string; onNotice: (message: string) => void }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const [queryDraft, setQueryDraft] = useState("");
   const [queryText, setQueryText] = useState("");
@@ -777,6 +771,7 @@ function FactsTab({ active, canCurate, canView, memoryId }: { active: boolean; c
 }
 
 function ExperiencesTab({ active, canCurate, canView, memoryId }: { active: boolean; canCurate: boolean; canView: boolean; memoryId: string }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const [queryDraft, setQueryDraft] = useState("");
   const [queryText, setQueryText] = useState("");
@@ -794,6 +789,7 @@ function ExperiencesTab({ active, canCurate, canView, memoryId }: { active: bool
 }
 
 function SettingsTab({ active, agents, embeddingModelReady, embeddingModelsPending, memory, onDelete, onNotice, onRefresh, permissions }: { active: boolean; agents: Instance[]; embeddingModelReady: boolean; embeddingModelsPending: boolean; memory: MemoryResourceDetailView; onDelete: () => void; onNotice: (message: string) => void; onRefresh: () => Promise<unknown>; permissions: ReturnType<typeof useProjectPermissions> }) {
+  const { formatMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const [instanceId, setInstanceId] = useState("");
   const [operation, setOperation] = useState<"bind" | "unbind" | "retry" | { replayId: string } | null>(null);
@@ -876,8 +872,10 @@ function DetailSkeleton() { return <div className="space-y-5"><Skeleton classNam
 function TabSkeleton() { return <div className="space-y-3" aria-label="Loading Memory content"><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></div>; }
 function RestrictedContent() { return <MemoryNotice tone="warning">Your active Project role can view the Memory resource but cannot read retained content.</MemoryNotice>; }
 function Metric({ description, label, value }: { description: string; label: string; value: number }) { return <Card><CardContent className="p-5"><span className="text-xs text-muted-foreground">{label}</span><strong className="mt-2 block text-3xl font-medium tabular-nums">{value}</strong><span className="mt-2 block text-xs text-muted-foreground">{description}</span></CardContent></Card>; }
-function InsightRow({ insight }: { insight: MemoryInsight }) { return <article className="border-b p-5 last:border-b-0"><div className="flex items-start gap-3"><BrainCircuit className="mt-0.5 size-4 shrink-0 text-link" /><div><p className="text-sm leading-6">{insight.text}</p><p className="mt-2 text-xs text-muted-foreground">{insight.evidence.length} source{insight.evidence.length === 1 ? "" : "s"} · updated {formatRelativeMemoryDate(insight.updatedAt)}</p></div></div></article>; }
-function ActivityRow({ event }: { event: MemoryActivityView }) { return <article className="border-b px-5 py-4 last:border-b-0"><strong className="text-xs">{humanizeMemoryAction(event.action)}</strong><p className="mt-1 truncate text-xs text-muted-foreground">{formatRelativeMemoryDate(event.occurredAt)} · actor {event.actorId}</p></article>; }
+function InsightRow({ insight }: { insight: MemoryInsight }) {
+  const { formatRelativeMemoryDate } = useMemoryFormatting(); return <article className="border-b p-5 last:border-b-0"><div className="flex items-start gap-3"><BrainCircuit className="mt-0.5 size-4 shrink-0 text-link" /><div><p className="text-sm leading-6">{insight.text}</p><p className="mt-2 text-xs text-muted-foreground">{insight.evidence.length} source{insight.evidence.length === 1 ? "" : "s"} · updated {formatRelativeMemoryDate(insight.updatedAt)}</p></div></div></article>; }
+function ActivityRow({ event }: { event: MemoryActivityView }) {
+  const { formatRelativeMemoryDate } = useMemoryFormatting(); return <article className="border-b px-5 py-4 last:border-b-0"><strong className="text-xs">{humanizeMemoryAction(event.action)}</strong><p className="mt-1 truncate text-xs text-muted-foreground">{formatRelativeMemoryDate(event.occurredAt)} · actor {event.actorId}</p></article>; }
 function EmptyPanel({ description, icon: Icon, title }: { description: string; icon: typeof Activity; title: string }) { return <div className="px-6 py-12 text-center"><Icon className="mx-auto size-7 text-muted-foreground" /><strong className="mt-3 block text-sm">{title}</strong><p className="mx-auto mt-1 max-w-md text-xs leading-5 text-muted-foreground">{description}</p></div>; }
 function FilterBar({ children, onSubmit }: { children: ReactNode; onSubmit: () => void }) { return <form className="flex flex-col gap-3 rounded-xl border bg-card p-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>{children}</form>; }
 function StatusSelect({ onChange, value }: { onChange: (value: "all" | MemoryItemStatus) => void; value: "all" | MemoryItemStatus }) { return <Select value={value} onValueChange={(next) => onChange(next as "all" | MemoryItemStatus)}><SelectTrigger aria-label="Filter Memory item status" className="h-11 w-full sm:w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="invalidated">Invalidated</SelectItem></SelectContent></Select>; }

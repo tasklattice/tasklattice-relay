@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ export function AccessPolicyDetail({
   policyId: string;
   projectId: string;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const scope = useProjectQueryScope();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -156,7 +158,7 @@ export function AccessPolicyDetail({
         <div className="border-l-2 border-emerald-600 bg-emerald-600/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
           This revision is active and reconciled to every referencing Instance.
           {current.lastReconciledAt
-            ? ` Last synchronized ${new Date(current.lastReconciledAt).toLocaleString()}.`
+            ? ` Last synchronized ${new Date(current.lastReconciledAt).toLocaleString(locale, { timeZone })}.`
             : ""}
         </div>
       ) : null}
@@ -213,11 +215,11 @@ export function AccessPolicyDetail({
                 <Definition label="Created by" value={current.createdBy} />
                 <Definition
                   label="Created"
-                  value={new Date(current.createdAt).toLocaleString()}
+                  value={new Date(current.createdAt).toLocaleString(locale, { timeZone })}
                 />
                 <Definition
                   label="Updated"
-                  value={new Date(current.updatedAt).toLocaleString()}
+                  value={new Date(current.updatedAt).toLocaleString(locale, { timeZone })}
                 />
                 <Definition
                   label="Runtime state"
@@ -416,7 +418,7 @@ export function AccessPolicyDetail({
                       </span>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Clock3 className="size-3.5" />{" "}
-                        {new Date(version.createdAt).toLocaleString()}
+                        {new Date(version.createdAt).toLocaleString(locale, { timeZone })}
                       </span>
                     </div>
                   ))}

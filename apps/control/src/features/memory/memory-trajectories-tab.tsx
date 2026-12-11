@@ -1,3 +1,6 @@
+import { RequestProblem, requireSuccessfulResponse, translateRequestProblem } from "@/i18n/request-problem";
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,7 +19,6 @@ import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
 export interface MemoryTrajectoryItem {
   id: string;
@@ -62,17 +64,7 @@ interface MemoryTrajectoriesResponse {
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: "include", ...init });
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    let message = `Request failed (${response.status}).`;
-    try {
-      const parsed = JSON.parse(text) as { detail?: string; error?: string };
-      message = parsed.detail || parsed.error || message;
-    } catch {
-      if (text.trim()) message = text.slice(0, 200);
-    }
-    throw new Error(message);
-  }
+  await requireSuccessfulResponse(response);
   return (await response.json()) as T;
 }
 
@@ -91,6 +83,13 @@ export function MemoryTrajectoriesTab({
   canPurge: boolean;
   onNotice: (message: string) => void;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
+  const { t } = useTranslation("memory");
+  const { t: tRequest } = useTranslation("common");
+  const errorText = (error: unknown) =>
+    error instanceof RequestProblem && error.code === "trajectory_not_found"
+      ? t("notFound")
+      : translateRequestProblem(error, tRequest);
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "excluded">("all");
   const [ratingFilter, setRatingFilter] = useState<"all" | "up" | "down">("all");
@@ -132,12 +131,12 @@ export function MemoryTrajectoriesTab({
       if (inspectItem?.id === updated.id) setInspectItem(updated);
       onNotice(
         updated.curationStatus === "approved"
-          ? "Trajectory approved for Evaluation & RL export."
+          ? t("approved")
           : updated.curationStatus === "excluded"
-            ? "Trajectory excluded from export."
+            ? t("excluded")
             : updated.redacted
-              ? "Sensitive tokens and emails were redacted."
-              : "Trajectory updated.",
+              ? t("redactedNotice")
+              : t("updated"),
       );
     },
   });
@@ -149,7 +148,7 @@ export function MemoryTrajectoriesTab({
       setInspectItem(null);
       setDeleteTarget(null);
       invalidate();
-      onNotice("Trajectory deleted.");
+      onNotice(t("removed"));
     },
   });
 
@@ -162,7 +161,7 @@ export function MemoryTrajectoriesTab({
         body: JSON.stringify({ format, includePending: false }),
       });
       if (!response.ok) {
-        throw new Error(`Export failed (${response.status}).`);
+        await requireSuccessfulResponse(response);
       }
       const count = Number(response.headers.get("x-trajectory-count") ?? "0");
       const disposition = response.headers.get("content-disposition") ?? "";
@@ -172,8 +171,8 @@ export function MemoryTrajectoriesTab({
       if (count === 0) {
         onNotice(
           format === "dpo-pairs"
-            ? "No approved negative trajectories with human corrections to export yet."
-            : "No approved trajectories to export yet. Approve at least one record first.",
+            ? t("noPairsToExport")
+            : t("noneToExport"),
         );
         return;
       }
@@ -183,7 +182,7 @@ export function MemoryTrajectoriesTab({
       link.download = filename;
       link.click();
       URL.revokeObjectURL(url);
-      onNotice(`Exported ${count} compliant ${format === "dpo-pairs" ? "DPO pair(s)" : "ATIF v1.2 record(s)"} to ${filename}.`);
+      onNotice(t(format === "dpo-pairs" ? "exportedPairs" : "exportedRecords", { count, filename }));
     },
   });
 
@@ -235,7 +234,7 @@ export function MemoryTrajectoriesTab({
                 ) : rating === "down" ? (
                   <ThumbsDown className="size-3 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <span>All ratings</span>
+                  <span>{t("allRatings")}</span>
                 )}
                 {summary && rating !== "all" ? (
                   <span className="font-mono text-[10px] text-muted-foreground">{summary[rating]}</span>
@@ -256,7 +255,7 @@ export function MemoryTrajectoriesTab({
               onClick={() => exportMutation.mutate("atif-jsonl")}
             >
               <Download className="size-3.5" />
-              Export ATIF v1.2
+              {t("exportAtifV12")}
             </Button>
             <Button
               type="button"
@@ -267,7 +266,7 @@ export function MemoryTrajectoriesTab({
               onClick={() => exportMutation.mutate("dpo-pairs")}
             >
               <Download className="size-3.5" />
-              Export DPO Pairs
+              {t("exportDpoPairs")}
             </Button>
           </div>
         ) : null}
@@ -276,27 +275,27 @@ export function MemoryTrajectoriesTab({
       {summary ? (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <div className="text-[11px] text-muted-foreground">Captured turns</div>
+            <div className="text-[11px] text-muted-foreground">{t("capturedTurns")}</div>
             <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums">{summary.total}</div>
           </div>
           <div className="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <div className="text-[11px] text-muted-foreground">Approved for Eval / RL</div>
+            <div className="text-[11px] text-muted-foreground">{t("approvedForEvalRl")}</div>
             <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
               {summary.approved}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <div className="text-[11px] text-muted-foreground">Synced to Memory</div>
+            <div className="text-[11px] text-muted-foreground">{t("syncedToMemory")}</div>
             <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary">
               {summary.syncedToMemory}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <div className="text-[11px] text-muted-foreground">Feedback split</div>
+            <div className="text-[11px] text-muted-foreground">{t("feedbackSplit")}</div>
             <div className="mt-0.5 font-mono text-sm font-medium tabular-nums">
-              <span className="text-emerald-600 dark:text-emerald-400">{summary.up} up</span>
+              <span className="text-emerald-600 dark:text-emerald-400">{summary.up} {t("up")}</span>
               {" · "}
-              <span className="text-amber-600 dark:text-amber-400">{summary.down} down</span>
+              <span className="text-amber-600 dark:text-amber-400">{summary.down} {t("down")}</span>
             </div>
           </div>
         </div>
@@ -305,17 +304,17 @@ export function MemoryTrajectoriesTab({
       {query.isPending ? (
         <div className="flex items-center justify-center py-12 text-xs text-muted-foreground">
           <LoaderCircle className="mr-2 size-4 animate-spin" />
-          Loading ATIF trajectories…
+          {t("loadingAtifTrajectories")}
         </div>
       ) : query.isError ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-          {query.error instanceof Error ? query.error.message : "Failed to load trajectories."}
+          {errorText(query.error)}
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border py-12 text-center">
-          <p className="text-sm font-medium text-foreground">No rated trajectories yet</p>
+          <p className="text-sm font-medium text-foreground">{t("noRatedTrajectoriesYet")}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Rate Personal Hermes replies with thumbs up or down in Chat to capture ATIF v1.2 trajectories and corrective lessons.
+            {t("ratePersonalHermesRepliesWithThumbs")}
           </p>
         </div>
       ) : (
@@ -327,12 +326,12 @@ export function MemoryTrajectoriesTab({
                   {item.feedbackRating === "up" ? (
                     <Badge variant="outline" className="h-5 gap-1 border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">
                       <ThumbsUp className="size-2.5" />
-                      Positive
+                      {t("positive")}
                     </Badge>
                   ) : item.feedbackRating === "down" ? (
                     <Badge variant="outline" className="h-5 gap-1 border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300">
                       <ThumbsDown className="size-2.5" />
-                      Correction
+                      {t("correction")}
                     </Badge>
                   ) : null}
 
@@ -350,14 +349,14 @@ export function MemoryTrajectoriesTab({
                   {item.syncedToMemory ? (
                     <Badge variant="secondary" className="h-5 gap-1 text-[10px]">
                       <Brain className="size-2.5 text-primary" />
-                      Synced to Memory
+                      {t("syncedToMemory")}
                     </Badge>
                   ) : null}
 
                   {item.redacted ? (
                     <Badge variant="secondary" className="h-5 gap-1 text-[10px]">
                       <ShieldCheck className="size-2.5 text-emerald-600" />
-                      Redacted
+                      {t("redacted")}
                     </Badge>
                   ) : null}
 
@@ -376,7 +375,7 @@ export function MemoryTrajectoriesTab({
               <div className="mt-2.5 grid gap-2 md:grid-cols-2">
                 <div className="rounded-lg bg-muted/40 p-2.5">
                   <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    User prompt
+                    {t("userPrompt")}
                   </div>
                   <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-foreground">
                     {item.userPrompt}
@@ -384,7 +383,7 @@ export function MemoryTrajectoriesTab({
                 </div>
                 <div className="rounded-lg bg-muted/40 p-2.5">
                   <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Assistant reply
+                    {t("assistantReply")}
                   </div>
                   <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">
                     {item.assistantReply}
@@ -394,14 +393,14 @@ export function MemoryTrajectoriesTab({
 
               {item.feedbackNote ? (
                 <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-foreground">
-                  <span className="font-medium text-amber-700 dark:text-amber-300">Correction: </span>
+                  <span className="font-medium text-amber-700 dark:text-amber-300">{t("correction2")} </span>
                   {item.feedbackNote}
                 </div>
               ) : null}
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                 <span className="font-mono text-[11px] text-muted-foreground">
-                  {item.id.slice(0, 14)} · {item.recalledMemories.length} recalled mem · {item.steps.length} ATIF steps
+                  {item.id.slice(0, 14)} · {item.recalledMemories.length} {t("recalledMem")} {item.steps.length} {t("atifSteps")}
                 </span>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -428,7 +427,7 @@ export function MemoryTrajectoriesTab({
                           onClick={() => curateMutation.mutate({ trajectoryId: item.id, patch: { redact: true } })}
                         >
                           <ShieldCheck className="size-3.5" />
-                          Redact
+                          {t("redact")}
                         </Button>
                       ) : null}
                       {item.curationStatus !== "approved" ? (
@@ -446,7 +445,7 @@ export function MemoryTrajectoriesTab({
                           }
                         >
                           <Check className="size-3.5 text-emerald-600" />
-                          Approve
+                          {t("approve")}
                         </Button>
                       ) : null}
                       {item.curationStatus !== "excluded" ? (
@@ -464,7 +463,7 @@ export function MemoryTrajectoriesTab({
                           }
                         >
                           <X className="size-3.5" />
-                          Exclude
+                          {t("exclude")}
                         </Button>
                       ) : null}
                     </>
@@ -476,7 +475,7 @@ export function MemoryTrajectoriesTab({
                       size="icon"
                       variant="ghost"
                       className="size-7 text-muted-foreground hover:text-destructive"
-                      aria-label={`Delete trajectory ${item.id}`}
+                      aria-label={t("deleteTrajectory", { value1: item.id })}
                       disabled={deleteMutation.isPending}
                       onClick={() => {
                         deleteMutation.reset();
@@ -499,9 +498,9 @@ export function MemoryTrajectoriesTab({
           if (!open) setInspectItem(null);
         }}
         width="lg"
-        eyebrow="ATIF v1.2 Snapshot"
-        title={inspectItem ? `Trajectory · ${inspectItem.id}` : "Trajectory"}
-        description="Structured Agent Trajectory Interchange Format payload with recalled Memory evidence and human feedback."
+        eyebrow={t("atifV12Snapshot")}
+        title={inspectItem ? t("trajectory", { value1: inspectItem.id }) : t("trajectory2")}
+        description={t("structuredAgentTrajectoryInterchangeFormatPayload")}
         footer={
           <Button type="button" variant="outline" onClick={() => setInspectItem(null)}>
             Close
@@ -556,9 +555,9 @@ export function MemoryTrajectoriesTab({
         }}
         pending={deleteMutation.isPending}
         width="md"
-        eyebrow="Destructive Action"
-        title="Delete Trajectory Record"
-        description="Permanently deletes this ATIF trajectory snapshot. Approved exports already downloaded are not affected."
+        eyebrow={t("destructiveAction")}
+        title={t("deleteTrajectoryRecord")}
+        description={t("permanentlyDeletesThisAtifTrajectorySnapshot")}
         footer={
           <>
             <Button
@@ -577,7 +576,7 @@ export function MemoryTrajectoriesTab({
                 if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
               }}
             >
-              {deleteMutation.isPending ? "Deleting…" : "Delete Trajectory"}
+              {deleteMutation.isPending ? t("deleting") : t("deleteTrajectory")}
             </Button>
           </>
         }
@@ -586,14 +585,14 @@ export function MemoryTrajectoriesTab({
           <div className="space-y-4">
             <EntityDetailList
               items={[
-                { label: "Trajectory ID", value: deleteTarget.id, mono: true },
+                { label: t("trajectoryId"), value: deleteTarget.id, mono: true },
                 { label: "Session", value: deleteTarget.sessionId, mono: true },
                 { label: "Status", value: deleteTarget.curationStatus.toUpperCase(), mono: true },
               ]}
             />
             {deleteMutation.error instanceof Error ? (
               <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {deleteMutation.error.message}
+                {errorText(deleteMutation.error)}
               </p>
             ) : null}
           </div>

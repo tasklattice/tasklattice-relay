@@ -1,3 +1,4 @@
+import { useMemoryFormatting } from "./use-memory-formatting";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -44,13 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
-import {
-  errorMessage,
-  formatMemoryDate,
-  formatRelativeMemoryDate,
-  MemoryErrorState,
-  MemoryNotice,
-} from "./memory-ui";
+import { errorMessage, MemoryErrorState, MemoryNotice } from "./memory-ui";
 
 function kindBadge(kind: string) {
   switch (kind) {
@@ -190,6 +185,7 @@ export function PlaygroundTab({
   initialQuery?: string;
   memoryId: string;
 }) {
+  const { formatMemoryDate, formatRelativeMemoryDate } = useMemoryFormatting();
   const [mode, setMode] = useState<"recall" | "reflect">("reflect");
   const [budget, setBudget] = useState<"low" | "mid" | "high">("mid");
   const [query, setQuery] = useState(initialQuery);
@@ -477,6 +473,7 @@ export function MentalModelsTab({
   memoryId: string;
   onNotice: (message: string) => void;
 }) {
+  const { formatRelativeMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -817,6 +814,7 @@ export function EntitiesTab({
   canView: boolean;
   memoryId: string;
 }) {
+  const { formatMemoryDate, formatRelativeMemoryDate } = useMemoryFormatting();
   const scope = useProjectQueryScope();
   const [search, setSearch] = useState("");
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);

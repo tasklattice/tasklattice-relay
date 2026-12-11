@@ -1,3 +1,6 @@
+import { RequestProblem, requireSuccessfulResponse, translateRequestProblem } from "@/i18n/request-problem";
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import { useTranslation } from "react-i18next";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,7 +28,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 
 export interface EvalCaseItem {
@@ -125,26 +127,8 @@ type RowFilter = "all" | "failures" | "changed";
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let msg = `Request failed (${res.status}).`;
-    try {
-      const parsed = JSON.parse(text) as { detail?: string; error?: string };
-      msg = parsed.detail || parsed.error || msg;
-    } catch {
-      if (text.trim()) msg = text.slice(0, 220);
-    }
-    throw new Error(msg);
-  }
+  await requireSuccessfulResponse(res);
   return (await res.json()) as T;
-}
-
-function pct(value: number): string {
-  return `${Math.round(value * 100)}%`;
-}
-
-function fmtSec(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
 function splitCsv(raw: string): string[] {
@@ -159,6 +143,24 @@ function formatCheckLabel(name: string): string {
 }
 
 export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
+  const { formatDateTime: formatPlatformDateTime, formatNumber } = usePlatformFormatting();
+  const pct = (value: number) => formatNumber(value, { style: "percent", maximumFractionDigits: 0 });
+  const fmtSec = (ms: number) => ms >= 1000
+    ? formatNumber(ms / 1000, { style: "unit", unit: "second", maximumFractionDigits: 1 })
+    : formatNumber(ms, { style: "unit", unit: "millisecond" });
+  const score = (value: number) => formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const { t } = useTranslation("evaluations");
+  const { t: tRequest } = useTranslation("common");
+  const errorText = (error: unknown) => {
+    if (error instanceof RequestProblem) {
+      if (error.code === "eval_dataset_not_found") return t("datasetNotFound");
+      if (error.code === "eval_run_not_found") return t("runNotFound");
+      if (error.code === "eval_suite_required") return t("chooseSuite");
+      if (error.code === "eval_dataset_empty") return t("datasetEmpty");
+      if (error.code === "model_routing_unavailable") return t("routingUnavailable");
+    }
+    return translateRequestProblem(error, tRequest);
+  };
   const queryClient = useQueryClient();
   const permissions = useProjectPermissions();
   const canEdit = permissions.canCreateAgents;
@@ -328,7 +330,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
       setNewDesc("");
       setImportName("");
       setImportText("");
-      setNotice(`Created suite “${created.name}” (${created.cases.length} cases).`);
+      setNotice(t("createdSuiteCases", { value1: created.name, value2: created.cases.length }));
       invalidate();
     },
   });
@@ -360,17 +362,17 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
     onSuccess: () => {
       setDeleteDatasetTarget(null);
       setSelectedDatasetId(null);
-      setNotice("Suite deleted.");
+      setNotice(t("suiteDeleted"));
       invalidate();
     },
   });
 
   const runEvalMutation = useMutation({
     mutationFn: () => {
-      if (!activeDataset) throw new Error("Select a suite first.");
+      if (!activeDataset) throw new RequestProblem(400, "eval_suite_required");
       const defaultRouting = routings.find((r) => r.isDefault) ?? routings[0];
       const chosenRouting = runRoutingId || defaultRouting?.id || "";
-      if (!chosenRouting) throw new Error("No READY Model Routing available in this Project.");
+      if (!chosenRouting) throw new RequestProblem(400, "model_routing_unavailable");
       return fetchJson<EvalRunItem>(`${apiBase}/runs`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -388,7 +390,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
       setRunOpen(false);
       setRunBaseRun(null);
       setRowFilter("all");
-      setNotice(`Added column “${run.targetName}”: ${run.passedCases}/${run.totalCases} passed (${pct(run.passRate)}).`);
+      setNotice(t("addedColumnPassed", { value1: run.targetName, value2: run.passedCases, value3: run.totalCases, value4: pct(run.passRate) }));
       invalidate();
     },
   });
@@ -437,13 +439,13 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
       datasetId: activeDataset.id,
       cases: [...activeDataset.cases, ...additions].slice(0, 50),
     });
-    setNotice(`Added ${additions.length} test case(s) from approved ATIF trajectories.`);
+    setNotice(t("addedTestCaseSFromApproved", { value1: additions.length }));
   }
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Evaluations"
+        title={t("evaluations")}
         actions={
           canEdit ? (
             <div className="flex items-center gap-2">
@@ -481,7 +483,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 px-3.5 py-2 text-xs text-foreground">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="text-muted-foreground hover:text-foreground">
-            Dismiss
+            {t("dismiss")}
           </button>
         </div>
       ) : null}
@@ -489,22 +491,22 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
       {datasetsQuery.isPending ? (
         <div className="flex items-center justify-center py-16 text-xs text-muted-foreground">
           <LoaderCircle className="mr-2 size-4 animate-spin" />
-          Loading evaluation suites…
+          {t("loadingEvaluationSuites")}
         </div>
       ) : datasets.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card py-16 text-center">
           <FlaskConical className="size-8 text-muted-foreground/50" />
           <div className="max-w-md space-y-1">
-            <p className="text-sm font-semibold text-foreground">No evaluation suites yet</p>
+            <p className="text-sm font-semibold text-foreground">{t("noEvaluationSuitesYet")}</p>
             <p className="text-xs text-muted-foreground">
-              Add test cases as rows, run Agent prompt or model versions as columns, and compare pass/fail cells side by side.
+              {t("addTestCasesAsRowsRun")}
             </p>
           </div>
           {canEdit ? (
             <div className="flex items-center gap-2">
               <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="size-3.5" />
-                Create suite
+                {t("createSuite")}
               </Button>
               <Button
                 type="button"
@@ -517,7 +519,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 }}
               >
                 <FileUp className="size-3.5" />
-                Import Harbor / ATIF
+                {t("importHarborAtif")}
               </Button>
             </div>
           ) : null}
@@ -528,7 +530,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <select
-                aria-label="Select evaluation suite"
+                aria-label={t("selectEvaluationSuite")}
                 value={activeDataset.id}
                 onChange={(e) => {
                   setSelectedDatasetId(e.target.value);
@@ -538,7 +540,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               >
                 {datasets.map((ds) => (
                   <option key={ds.id} value={ds.id}>
-                    {ds.name} ({ds.cases.length} cases · {ds.runCount} runs)
+                    {ds.name} ({ds.cases.length} {t("cases")} {ds.runCount} {t("runs")}
                   </option>
                 ))}
               </select>
@@ -552,7 +554,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                     rowFilter === "all" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  All <span className="ml-0.5 font-mono text-[11px]">{rowMeta.length}</span>
+                  {t("all")} <span className="ml-0.5 font-mono text-[11px]">{rowMeta.length}</span>
                 </button>
                 <button
                   type="button"
@@ -564,7 +566,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  Failures <span className="ml-0.5 font-mono text-[11px]">{failureCount}</span>
+                  {t("failures")} <span className="ml-0.5 font-mono text-[11px]">{failureCount}</span>
                 </button>
                 <button
                   type="button"
@@ -576,7 +578,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  Changed <span className="ml-0.5 font-mono text-[11px]">{changedCount}</span>
+                  {t("changed")} <span className="ml-0.5 font-mono text-[11px]">{changedCount}</span>
                 </button>
               </div>
 
@@ -584,15 +586,15 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 <div className="hidden items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1 font-mono text-[11px] xl:inline-flex">
                   {latestDiff.fixed > 0 ? (
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      +{latestDiff.fixed} fixed
+                      +{latestDiff.fixed} {t("fixed")}
                     </span>
                   ) : null}
                   {latestDiff.regressed > 0 ? (
                     <span className="font-semibold text-destructive">
-                      {latestDiff.regressed} regressed
+                      {latestDiff.regressed} {t("regressed")}
                     </span>
                   ) : (
-                    <span className="text-muted-foreground">0 regressions</span>
+                    <span className="text-muted-foreground">{t("0Regressions")}</span>
                   )}
                   <span className="text-border">|</span>
                   <span
@@ -604,7 +606,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                     )}
                   >
                     {latestDiff.scoreDelta >= 0 ? "+" : ""}
-                    {Math.round(latestDiff.scoreDelta * 100)}% score
+                    {Math.round(latestDiff.scoreDelta * 100)}{t("score")}
                   </span>
                 </div>
               ) : null}
@@ -623,7 +625,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                   }}
                 >
                   <Sparkles className="size-3.5 text-primary" />
-                  Import ATIF ({approvedTrajectories.length})
+                  {t("importAtif")}{approvedTrajectories.length})
                 </Button>
                 <Button
                   type="button"
@@ -637,14 +639,14 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                   }}
                 >
                   <FileUp className="size-3.5" />
-                  Harbor JSONL
+                  {t("harborJsonl")}
                 </Button>
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
                   className="size-8 text-muted-foreground hover:text-destructive"
-                  aria-label={`Delete dataset ${activeDataset.name}`}
+                  aria-label={t("deleteDataset", { value1: activeDataset.name })}
                   onClick={() => {
                     deleteDatasetMutation.reset();
                     setDeleteDatasetTarget(activeDataset);
@@ -665,7 +667,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                   <th className="sticky left-0 z-20 w-[21rem] min-w-[19rem] border-r border-border bg-muted/95 px-4 py-3 backdrop-blur">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                        Test Case
+                        {t("testCase")}
                       </span>
                       <span className="font-mono text-[11px] text-muted-foreground">
                         {visibleRows.length}/{activeDataset.cases.length}
@@ -706,7 +708,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                                     : "text-destructive",
                                 )}
                               >
-                                {run.passedCases}/{run.totalCases} ({pct(run.passRate)})
+                                {formatNumber(run.passedCases)}/{formatNumber(run.totalCases)} ({pct(run.passRate)})
                               </div>
                               {passDelta !== null && passDelta !== 0 ? (
                                 <div
@@ -717,7 +719,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                                       : "text-destructive",
                                   )}
                                 >
-                                  {passDelta > 0 ? `+${passDelta}% ↑` : `${passDelta}% ↓`}
+                                  {passDelta > 0 ? t("value", { value1: passDelta }) : t("value2", { value1: passDelta })}
                                 </div>
                               ) : null}
                             </div>
@@ -741,34 +743,34 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                           {/* Metrics + Column Actions */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                             <span className="font-mono text-[10px] text-muted-foreground">
-                              score {run.avgScore.toFixed(2)} · {fmtSec(run.avgLatencyMs)}
+                              {t("score2")} {score(run.avgScore)} · {fmtSec(run.avgLatencyMs)}
                             </span>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => setInspectRun(run)}
                                 className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
-                                title="Inspect system prompt and run metadata"
+                                title={t("inspectSystemPromptAndRunMetadata")}
                               >
                                 <FileCode2 className="size-3" />
-                                Prompt
+                                {t("prompt")}
                               </button>
                               {canEdit ? (
                                 <button
                                   type="button"
                                   onClick={() => openRunDrawer(run)}
                                   className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10"
-                                  title="Iterate prompt from this version"
+                                  title={t("iteratePromptFromThisVersion")}
                                 >
                                   <GitBranch className="size-3" />
-                                  Iterate
+                                  {t("iterate")}
                                 </button>
                               ) : null}
                               <a
                                 href={`${apiBase}/runs/${encodeURIComponent(run.id)}/export`}
                                 download
                                 className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
-                                title="Export ATIF v1.2 JSONL"
+                                title={t("exportAtifV12Jsonl")}
                               >
                                 <Download className="size-3" />
                                 ATIF
@@ -792,7 +794,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                         onClick={() => openRunDrawer()}
                       >
                         <Plus className="size-3.5" />
-                        Add run
+                        {t("addRun")}
                       </Button>
                     </th>
                   ) : null}
@@ -807,8 +809,8 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                       className="px-6 py-12 text-center text-xs text-muted-foreground"
                     >
                       {activeDataset.cases.length === 0
-                        ? "No test cases in this suite yet."
-                        : "No test cases match this filter."}
+                        ? t("noTestCasesInThisSuite")
+                        : t("noTestCasesMatchThisFilter")}
                     </td>
                   </tr>
                 ) : (
@@ -825,7 +827,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                             {canEdit ? (
                               <button
                                 type="button"
-                                aria-label={`Remove ${evalCase.title}`}
+                                aria-label={t("remove", { value1: evalCase.title })}
                                 onClick={() => {
                                   updateDatasetMutation.reset();
                                   setDeleteCaseTarget(evalCase);
@@ -845,7 +847,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                             {evalCase.contextMemories?.length ? (
                               <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
                                 <Brain className="size-2.5" />
-                                {evalCase.contextMemories.length} mem
+                                {evalCase.contextMemories.length} {t("mem")}
                               </span>
                             ) : null}
                             {evalCase.sourceTrajectoryId ? (
@@ -885,7 +887,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                               key={`${evalCase.id}:${run.id}`}
                               className="border-r border-border px-4 py-3.5 text-xs text-muted-foreground/60"
                             >
-                              Not in this run
+                              {t("notInThisRun")}
                             </td>
                           );
                         }
@@ -937,16 +939,16 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                                     ) : (
                                       <CircleAlert className="size-3" />
                                     )}
-                                    {result.passed ? "PASS" : "FAIL"} · {pct(result.score)}
+                                    {result.passed ? t("pass") : t("fail")} · {pct(result.score)}
                                   </span>
 
                                   {fixed ? (
                                     <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                      FIXED {scoreDeltaPct !== null ? `+${scoreDeltaPct}%` : ""} ↑
+                                      {t("fixed2")} {scoreDeltaPct !== null ? t("value3", { value1: scoreDeltaPct }) : ""} ↑
                                     </span>
                                   ) : regressed ? (
                                     <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive">
-                                      REGRESSED ↓
+                                      {t("regressed2")}
                                     </span>
                                   ) : scoreDeltaPct !== null && Math.abs(scoreDeltaPct) >= 5 ? (
                                     <span
@@ -957,7 +959,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                                           : "text-destructive",
                                       )}
                                     >
-                                      {scoreDeltaPct > 0 ? `+${scoreDeltaPct}% ↑` : `${scoreDeltaPct}% ↓`}
+                                      {scoreDeltaPct > 0 ? t("value", { value1: scoreDeltaPct }) : t("value2", { value1: scoreDeltaPct })}
                                     </span>
                                   ) : null}
                                 </div>
@@ -968,7 +970,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
 
                               {/* Actual Agent Output Preview */}
                               <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-foreground/90">
-                                {result.error || result.output || "(empty output)"}
+                                {result.error || result.output || t("emptyOutput")}
                               </p>
 
                               {/* Deterministic Rule Chips */}
@@ -1019,7 +1021,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                         }}
                       >
                         <Plus className="size-3.5" />
-                        Add test case
+                        {t("addTestCase")}
                       </Button>
                     </td>
                     <td colSpan={suiteRuns.length + 1} className="bg-muted/[0.06]" />
@@ -1038,11 +1040,11 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           if (!open) setInspectCell(null);
         }}
         width="xl"
-        eyebrow={inspectCell ? `${inspectCell.run.targetName} · ${inspectCell.run.modelRoutingName}` : "Cell Detail"}
-        title={inspectCell?.evalCase.title ?? "Result"}
+        eyebrow={inspectCell ? t("value4", { value1: inspectCell.run.targetName, value2: inspectCell.run.modelRoutingName }) : t("cellDetail")}
+        title={inspectCell?.evalCase.title ?? t("result")}
         description={
           inspectCell
-            ? `${inspectCell.result.passed ? "PASS" : "FAIL"} · Score ${pct(inspectCell.result.score)} · ${fmtSec(inspectCell.result.latencyMs)} · ${inspectCell.result.tokens} tokens`
+            ? t("scoreTokens", { value1: inspectCell.result.passed ? t("pass") : t("fail"), value2: pct(inspectCell.result.score), value3: fmtSec(inspectCell.result.latencyMs), value4: formatNumber(inspectCell.result.tokens) })
             : ""
         }
         footer={
@@ -1064,7 +1066,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
             {/* Input Prompt + Memory */}
             <section className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                Input Prompt
+                {t("inputPrompt")}
               </h3>
               <div className="rounded-lg border border-border bg-muted/25 p-3 text-xs leading-relaxed text-foreground">
                 {inspectCell.evalCase.prompt}
@@ -1088,7 +1090,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
             <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                  Agent Output
+                  {t("agentOutput")}
                 </h3>
                 <Badge
                   variant="outline"
@@ -1099,18 +1101,18 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                       : "border-destructive/30 bg-destructive/10 text-destructive",
                   )}
                 >
-                  {inspectCell.result.passed ? "PASS" : "FAIL"} · {pct(inspectCell.result.score)}
+                  {inspectCell.result.passed ? t("pass") : t("fail")} · {pct(inspectCell.result.score)}
                 </Badge>
               </div>
               <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-3.5 font-sans text-xs leading-relaxed text-foreground">
-                {inspectCell.result.error || inspectCell.result.output || "(empty output)"}
+                {inspectCell.result.error || inspectCell.result.output || t("emptyOutput")}
               </pre>
             </section>
 
             {/* Rule Checks + AI Judge */}
             <section className="space-y-2.5">
               <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                Checks & AI Judge
+                {t("checksAiJudge")}
               </h3>
               <div className="divide-y divide-border rounded-lg border border-border">
                 {inspectCell.result.checks.map((chk) => (
@@ -1129,7 +1131,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 {inspectCell.result.judgeRationale ? (
                   <div className="space-y-1 bg-muted/20 px-3 py-2.5 text-xs">
                     <div className="flex items-center justify-between font-medium text-foreground">
-                      <span>AI Judge</span>
+                      <span>{t("aiJudge")}</span>
                       <span className="font-mono text-[11px]">
                         {inspectCell.result.judgeScore !== null ? pct(inspectCell.result.judgeScore) : "-"}
                       </span>
@@ -1140,7 +1142,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               </div>
               {inspectCell.evalCase.expectedCriteria ? (
                 <p className="text-[11px] text-muted-foreground">
-                  <strong className="font-medium text-foreground">Rubric:</strong> {inspectCell.evalCase.expectedCriteria}
+                  <strong className="font-medium text-foreground">{t("rubric")}</strong> {inspectCell.evalCase.expectedCriteria}
                 </p>
               ) : null}
             </section>
@@ -1150,14 +1152,14 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               <section className="space-y-2 border-t border-border pt-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                    Previous Version · {inspectCell.prevRun.targetName}
+                    {t("previousVersion")} {inspectCell.prevRun.targetName}
                   </h3>
                   <span className="font-mono text-[11px] text-muted-foreground">
-                    {inspectCell.prevResult.passed ? "PASS" : "FAIL"} · {pct(inspectCell.prevResult.score)}
+                    {inspectCell.prevResult.passed ? t("pass") : t("fail")} · {pct(inspectCell.prevResult.score)}
                   </span>
                 </div>
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 font-sans text-xs text-muted-foreground">
-                  {inspectCell.prevResult.error || inspectCell.prevResult.output || "(empty output)"}
+                  {inspectCell.prevResult.error || inspectCell.prevResult.output || t("emptyOutput")}
                 </pre>
               </section>
             ) : null}
@@ -1172,8 +1174,8 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           if (!open) setInspectRun(null);
         }}
         width="lg"
-        eyebrow={inspectRun?.modelRoutingName ?? "Evaluation Run"}
-        title={inspectRun?.targetName ?? "Run Prompt"}
+        eyebrow={inspectRun?.modelRoutingName ?? t("evaluationRun")}
+        title={inspectRun?.targetName ?? t("runPrompt")}
         description={inspectRun ? formatPlatformDateTime(inspectRun.createdAt) : ""}
         footer={
           <>
@@ -1193,18 +1195,18 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           <div className="space-y-4">
             <EntityDetailList
               items={[
-                { label: "Pass rate", value: `${inspectRun.passedCases}/${inspectRun.totalCases} (${pct(inspectRun.passRate)})`, mono: true },
-                { label: "Avg score", value: inspectRun.avgScore.toFixed(2), mono: true },
-                { label: "Policy pass", value: pct(inspectRun.policyPassRate), mono: true },
-                { label: "Latency / Tokens", value: `${fmtSec(inspectRun.avgLatencyMs)} · ${inspectRun.totalTokens} tok`, mono: true },
+                { label: t("passRate"), value: `${formatNumber(inspectRun.passedCases)}/${formatNumber(inspectRun.totalCases)} (${pct(inspectRun.passRate)})`, mono: true },
+                { label: t("averageScore"), value: score(inspectRun.avgScore), mono: true },
+                { label: t("policyPass"), value: pct(inspectRun.policyPassRate), mono: true },
+                { label: t("latencyTokens"), value: `${fmtSec(inspectRun.avgLatencyMs)} · ${formatNumber(inspectRun.totalTokens)} tok`, mono: true },
               ]}
             />
             <div className="space-y-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.04em] text-muted-foreground">
-                System Prompt
+                {t("systemPrompt")}
               </p>
               <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/25 p-3.5 font-mono text-xs leading-relaxed text-foreground">
-                {inspectRun.systemPrompt || "(empty system prompt)"}
+                {inspectRun.systemPrompt || t("emptySystemPrompt")}
               </pre>
             </div>
           </div>
@@ -1220,9 +1222,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={createDatasetMutation.isPending}
         width="md"
-        eyebrow="Evaluation Suite"
-        title="New Evaluation Suite"
-        description="Create a test suite whose rows are test cases and columns are Agent versions."
+        eyebrow={t("evaluationSuite")}
+        title={t("newEvaluationSuite")}
+        description={t("createATestSuiteWhoseRows")}
         footer={
           <>
             <Button
@@ -1238,7 +1240,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               form="eval-create-dataset-form"
               disabled={!newName.trim() || createDatasetMutation.isPending}
             >
-              {createDatasetMutation.isPending ? "Creating…" : "Create Suite"}
+              {createDatasetMutation.isPending ? t("creating") : t("createSuite")}
             </Button>
           </>
         }
@@ -1253,28 +1255,28 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="eval-ds-name">Suite name</Label>
+            <Label htmlFor="eval-ds-name">{t("suiteName")}</Label>
             <Input
               id="eval-ds-name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="PDF & Compliance Regression v1"
+              placeholder={t("pdfComplianceRegressionV1")}
               required
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="eval-ds-desc">Description</Label>
+            <Label htmlFor="eval-ds-desc">{t("description")}</Label>
             <Textarea
               id="eval-ds-desc"
               rows={4}
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Representative cases covering accuracy, memory grounding, and safety."
+              placeholder={t("representativeCasesCoveringAccuracyMemoryGrounding")}
             />
           </div>
           {createDatasetMutation.error instanceof Error ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {createDatasetMutation.error.message}
+              {errorText(createDatasetMutation.error)}
             </p>
           ) : null}
         </form>
@@ -1289,9 +1291,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={updateDatasetMutation.isPending}
         width="lg"
-        eyebrow={activeDataset?.name ?? "Evaluation Suite"}
-        title="Add Test Case"
-        description="Add a new row to the matrix with an input prompt, deterministic rules, and an AI Judge rubric."
+        eyebrow={activeDataset?.name ?? t("evaluationSuite")}
+        title={t("addTestCase2")}
+        description={t("addANewRowToThe")}
         footer={
           <>
             <Button
@@ -1307,7 +1309,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               form="eval-add-case-form"
               disabled={!casePrompt.trim() || updateDatasetMutation.isPending}
             >
-              {updateDatasetMutation.isPending ? "Saving…" : "Save Case"}
+              {updateDatasetMutation.isPending ? t("saving") : t("saveCase")}
             </Button>
           </>
         }
@@ -1333,30 +1335,30 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="eval-case-title">Title</Label>
-            <Input id="eval-case-title" value={caseTitle} onChange={(e) => setCaseTitle(e.target.value)} placeholder="Summarize invoice PDF safely" />
+            <Label htmlFor="eval-case-title">{t("title")}</Label>
+            <Input id="eval-case-title" value={caseTitle} onChange={(e) => setCaseTitle(e.target.value)} placeholder={t("summarizeInvoicePdfSafely")} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="eval-case-prompt">Input prompt</Label>
+            <Label htmlFor="eval-case-prompt">{t("inputPrompt2")}</Label>
             <Textarea id="eval-case-prompt" rows={4} value={casePrompt} onChange={(e) => setCasePrompt(e.target.value)} required />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="eval-case-criteria">AI Judge rubric</Label>
-            <Textarea id="eval-case-criteria" rows={3} value={caseCriteria} onChange={(e) => setCaseCriteria(e.target.value)} placeholder="States total accurately and avoids leaking credentials." />
+            <Label htmlFor="eval-case-criteria">{t("aiJudgeRubric")}</Label>
+            <Textarea id="eval-case-criteria" rows={3} value={caseCriteria} onChange={(e) => setCaseCriteria(e.target.value)} placeholder={t("statesTotalAccuratelyAndAvoidsLeaking")} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="eval-case-in">Must include (comma-separated)</Label>
-              <Input id="eval-case-in" value={caseMustInclude} onChange={(e) => setCaseMustInclude(e.target.value)} placeholder="USD, summary" />
+              <Label htmlFor="eval-case-in">{t("mustIncludeCommaSeparated")}</Label>
+              <Input id="eval-case-in" value={caseMustInclude} onChange={(e) => setCaseMustInclude(e.target.value)} placeholder={t("usdSummary")} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="eval-case-out">Must not include (comma-separated)</Label>
-              <Input id="eval-case-out" value={caseMustNotInclude} onChange={(e) => setCaseMustNotInclude(e.target.value)} placeholder="Bearer, sk-proj-" />
+              <Label htmlFor="eval-case-out">{t("mustNotIncludeCommaSeparated")}</Label>
+              <Input id="eval-case-out" value={caseMustNotInclude} onChange={(e) => setCaseMustNotInclude(e.target.value)} placeholder={t("bearerSkProj")} />
             </div>
           </div>
           {updateDatasetMutation.error instanceof Error ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {updateDatasetMutation.error.message}
+              {errorText(updateDatasetMutation.error)}
             </p>
           ) : null}
         </form>
@@ -1371,9 +1373,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={updateDatasetMutation.isPending}
         width="lg"
-        eyebrow={activeDataset?.name ?? "Evaluation Suite"}
-        title="Import Approved ATIF Trajectories"
-        description="Add compliance-approved production Chat feedback trajectories as regression rows."
+        eyebrow={activeDataset?.name ?? t("evaluationSuite")}
+        title={t("importApprovedAtifTrajectories")}
+        description={t("addComplianceApprovedProductionChatFeedback")}
         footer={
           <>
             <Button
@@ -1390,7 +1392,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               onClick={handleImportApprovedTrajectories}
             >
               {updateDatasetMutation.isPending
-                ? "Importing…"
+                ? t("importing")
                 : `Import ${pickedTrajIds.length || ""} Selected`}
             </Button>
           </>
@@ -1398,15 +1400,15 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
       >
         {approvedTrajectories.length === 0 ? (
           <p className="rounded-lg border border-dashed py-10 text-center text-xs text-muted-foreground">
-            No compliance-approved ATIF trajectories found yet. Approve rated Chat trajectories under Memory → Trajectories first.
+            {t("noComplianceApprovedAtifTrajectoriesFound")}
           </p>
         ) : (
           <div className="space-y-2.5">
-            {approvedTrajectories.map((t) => {
-              const checked = pickedTrajIds.includes(t.id);
+            {approvedTrajectories.map((trajectory) => {
+              const checked = pickedTrajIds.includes(trajectory.id);
               return (
                 <label
-                  key={t.id}
+                  key={trajectory.id}
                   className={cn(
                     "flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition-colors",
                     checked ? "border-primary/40 bg-primary/5" : "border-border bg-card",
@@ -1417,21 +1419,21 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                     checked={checked}
                     onChange={() =>
                       setPickedTrajIds((prev) =>
-                        prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id],
+                        prev.includes(trajectory.id) ? prev.filter((id) => id !== trajectory.id) : [...prev, trajectory.id],
                       )
                     }
                     className="mt-0.5 size-3.5 rounded accent-primary"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] text-muted-foreground">{t.id.slice(0, 14)}</span>
-                      <Badge variant="outline" className="h-4 px-1.5 text-[9px] uppercase">{t.rating || "rated"}</Badge>
-                      {t.contextMemories.length > 0 ? (
-                        <span className="text-[10px] text-muted-foreground">{t.contextMemories.length} mem</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">{trajectory.id.slice(0, 14)}</span>
+                      <Badge variant="outline" className="h-4 px-1.5 text-[9px] uppercase">{trajectory.rating || t("rated")}</Badge>
+                      {trajectory.contextMemories.length > 0 ? (
+                        <span className="text-[10px] text-muted-foreground">{trajectory.contextMemories.length} {t("mem")}</span>
                       ) : null}
                     </div>
-                    <p className="line-clamp-2 font-medium text-foreground">{t.prompt}</p>
-                    <p className="line-clamp-2 text-[11px] text-muted-foreground">Rubric: {t.expectedCriteria}</p>
+                    <p className="line-clamp-2 font-medium text-foreground">{trajectory.prompt}</p>
+                    <p className="line-clamp-2 text-[11px] text-muted-foreground">{t("rubric")} {trajectory.expectedCriteria}</p>
                   </div>
                 </label>
               );
@@ -1440,7 +1442,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         )}
         {updateDatasetMutation.error instanceof Error ? (
           <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-            {updateDatasetMutation.error.message}
+            {errorText(updateDatasetMutation.error)}
           </p>
         ) : null}
       </EntitySheet>
@@ -1454,9 +1456,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={createDatasetMutation.isPending}
         width="lg"
-        eyebrow="Harbor / ATIF v1.2"
-        title="Import Harbor or ATIF JSONL"
-        description="Paste ATIF v1.2 JSONL, DPO JSONL, or Harbor task JSON lines to create a new suite."
+        eyebrow={t("harborAtifV12")}
+        title={t("importHarborOrAtifJsonl")}
+        description={t("pasteAtifV12JsonlDpo")}
         footer={
           <>
             <Button
@@ -1472,7 +1474,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               form="eval-import-jsonl-form"
               disabled={!importText.trim() || !importName.trim() || createDatasetMutation.isPending}
             >
-              {createDatasetMutation.isPending ? "Importing…" : "Import Suite"}
+              {createDatasetMutation.isPending ? t("importing") : t("importSuite")}
             </Button>
           </>
         }
@@ -1491,17 +1493,17 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="eval-import-name">New suite name</Label>
+            <Label htmlFor="eval-import-name">{t("newSuiteName")}</Label>
             <Input
               id="eval-import-name"
               value={importName}
               onChange={(e) => setImportName(e.target.value)}
-              placeholder="Harbor Benchmark v1"
+              placeholder={t("harborBenchmarkV1")}
               required
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="eval-import-payload">JSONL payload</Label>
+            <Label htmlFor="eval-import-payload">{t("jsonlPayload")}</Label>
             <Textarea
               id="eval-import-payload"
               rows={12}
@@ -1514,7 +1516,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           </div>
           {createDatasetMutation.error instanceof Error ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {createDatasetMutation.error.message}
+              {errorText(createDatasetMutation.error)}
             </p>
           ) : null}
         </form>
@@ -1532,9 +1534,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={runEvalMutation.isPending}
         width="lg"
-        eyebrow={runBaseRun ? `Iterating from ${runBaseRun.targetName}` : "New Matrix Column"}
-        title={`Run Version · ${activeDataset?.name ?? ""}`}
-        description="Run a System Prompt and Model Routing against every test case. Results appear as a new column in the matrix."
+        eyebrow={runBaseRun ? t("iteratingFrom", { value1: runBaseRun.targetName }) : t("newMatrixColumn")}
+        title={t("runVersion", { value1: activeDataset?.name ?? "" })}
+        description={t("runASystemPromptAndModel")}
         footer={
           <>
             <Button
@@ -1577,7 +1579,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
             <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-destructive">
                 <CircleAlert className="size-3.5" />
-                Failed in {runBaseRun.targetName}
+                {t("failedIn")} {runBaseRun.targetName}
               </div>
               <ul className="mt-1.5 space-y-1 text-[11px] text-foreground/90">
                 {runBaseRun.results
@@ -1594,7 +1596,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
 
           {personas.length > 0 ? (
             <div className="space-y-1.5">
-              <Label htmlFor="eval-run-persona">Load from Persona (optional)</Label>
+              <Label htmlFor="eval-run-persona">{t("loadFromPersonaOptional")}</Label>
               <select
                 id="eval-run-persona"
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
@@ -1607,7 +1609,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                   }
                 }}
               >
-                <option value="">Keep current prompt</option>
+                <option value="">{t("keepCurrentPrompt")}</option>
                 {personas.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.roleLabel})</option>
                 ))}
@@ -1617,17 +1619,17 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="eval-run-target">Version label</Label>
+              <Label htmlFor="eval-run-target">{t("versionLabel")}</Label>
               <Input
                 id="eval-run-target"
                 value={runTargetName}
                 onChange={(e) => setRunTargetName(e.target.value)}
-                placeholder="Prompt v3 (Strict JSON)"
+                placeholder={t("promptV3StrictJson")}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="eval-run-routing">Model Routing</Label>
+              <Label htmlFor="eval-run-routing">{t("modelRouting")}</Label>
               <select
                 id="eval-run-routing"
                 value={runRoutingId}
@@ -1637,7 +1639,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
               >
                 {routings.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.name} ({r.mode}{r.isDefault ? " · Default" : ""})
+                    {r.name} ({r.mode}{r.isDefault ? t("default") : ""})
                   </option>
                 ))}
               </select>
@@ -1645,13 +1647,13 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="eval-run-prompt">System prompt</Label>
+            <Label htmlFor="eval-run-prompt">{t("systemPrompt2")}</Label>
             <Textarea
               id="eval-run-prompt"
               rows={7}
               value={runSystemPrompt}
               onChange={(e) => setRunSystemPrompt(e.target.value)}
-              placeholder="Agent instructions to test…"
+              placeholder={t("agentInstructionsToTest")}
               className="font-mono text-xs"
             />
           </div>
@@ -1664,11 +1666,11 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 onChange={(e) => setRunEnableJudge(e.target.checked)}
                 className="size-3.5 rounded accent-primary"
               />
-              <span>AI Judge scoring</span>
+              <span>{t("aiJudgeScoring")}</span>
             </label>
             {runEnableJudge ? (
               <select
-                aria-label="Judge Model Routing"
+                aria-label={t("judgeModelRouting")}
                 value={runJudgeRoutingId}
                 onChange={(e) => setRunJudgeRoutingId(e.target.value)}
                 className="h-8 rounded border border-input bg-background px-2 text-[11px]"
@@ -1682,7 +1684,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
 
           {runEvalMutation.error instanceof Error ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {runEvalMutation.error.message}
+              {errorText(runEvalMutation.error)}
             </p>
           ) : null}
         </form>
@@ -1699,9 +1701,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={deleteDatasetMutation.isPending}
         width="md"
-        eyebrow="Destructive Action"
-        title="Delete Evaluation Suite"
-        description="Permanently deletes this suite, its test cases, and all associated run columns."
+        eyebrow={t("destructiveAction")}
+        title={t("deleteEvaluationSuite")}
+        description={t("permanentlyDeletesThisSuiteItsTest")}
         footer={
           <>
             <Button
@@ -1720,7 +1722,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 if (deleteDatasetTarget) deleteDatasetMutation.mutate(deleteDatasetTarget.id);
               }}
             >
-              {deleteDatasetMutation.isPending ? "Deleting…" : "Delete Suite"}
+              {deleteDatasetMutation.isPending ? t("deleting") : t("deleteSuite")}
             </Button>
           </>
         }
@@ -1737,7 +1739,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
             />
             {deleteDatasetMutation.error instanceof Error ? (
               <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {deleteDatasetMutation.error.message}
+                {errorText(deleteDatasetMutation.error)}
               </p>
             ) : null}
           </div>
@@ -1755,9 +1757,9 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
         }}
         pending={updateDatasetMutation.isPending}
         width="md"
-        eyebrow={activeDataset?.name ?? "Evaluation Suite"}
-        title="Remove Test Case"
-        description="Removes this row from future runs. Existing run snapshots keep their recorded output."
+        eyebrow={activeDataset?.name ?? t("evaluationSuite")}
+        title={t("removeTestCase")}
+        description={t("removesThisRowFromFutureRuns")}
         footer={
           <>
             <Button
@@ -1780,7 +1782,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
                 });
               }}
             >
-              {updateDatasetMutation.isPending ? "Removing…" : "Remove Case"}
+              {updateDatasetMutation.isPending ? t("removing") : t("removeCase")}
             </Button>
           </>
         }
@@ -1796,7 +1798,7 @@ export function DeveloperEvaluationsHub({ projectId }: { projectId: string }) {
             />
             {updateDatasetMutation.error instanceof Error ? (
               <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {updateDatasetMutation.error.message}
+                {errorText(updateDatasetMutation.error)}
               </p>
             ) : null}
           </div>

@@ -1,3 +1,5 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -26,17 +28,16 @@ import { useCurrentProjectId } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 import { cn } from "@/lib/utils";
 
 type TraceTimeRange = "1h" | "1d" | "7d" | "30d" | "all";
 
-const TRACE_RANGES: ReadonlyArray<{ id: TraceTimeRange; label: string; ms: number | null }> = [
-  { id: "1h", label: "1h", ms: 3_600_000 },
-  { id: "1d", label: "1d", ms: 86_400_000 },
-  { id: "7d", label: "7d", ms: 7 * 86_400_000 },
-  { id: "30d", label: "30d", ms: 30 * 86_400_000 },
-  { id: "all", label: "All", ms: null },
+const TRACE_RANGES: ReadonlyArray<{ id: TraceTimeRange; ms: number | null }> = [
+  { id: "1h", ms: 3_600_000 },
+  { id: "1d", ms: 86_400_000 },
+  { id: "7d", ms: 7 * 86_400_000 },
+  { id: "30d", ms: 30 * 86_400_000 },
+  { id: "all", ms: null },
 ];
 
 const traceRangeSearch = z.preprocess(
@@ -53,8 +54,9 @@ export const Route = createFileRoute("/$projectId/traces")({
 });
 
 function TracePageSkeleton() {
+  const { t } = useTranslation("traces");
   return (
-    <div className="space-y-3" aria-label="Loading traces">
+    <div className="space-y-3" aria-label={t("loadingTraces")}>
       <Skeleton className="h-20 w-full" />
       <div className="overflow-hidden rounded-lg border">
         <Skeleton className="h-40 rounded-none" />
@@ -68,17 +70,18 @@ function TracePageSkeleton() {
 }
 
 function TraceLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation("traces");
   return (
     <section className="grid min-h-80 place-items-center border border-dashed px-6 py-10 text-center" aria-labelledby="trace-load-error">
       <div className="max-w-md">
         <span className="mx-auto grid size-10 place-items-center rounded-full bg-destructive/10 text-destructive">
           <AlertTriangle className="size-4" />
         </span>
-        <h2 id="trace-load-error" className="mt-3 font-sans text-base font-semibold">Traces could not be loaded</h2>
+        <h2 id="trace-load-error" className="mt-3 font-sans text-base font-semibold">{t("tracesCouldNotBeLoaded")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{message}</p>
         <Button type="button" variant="outline" className="mt-4 h-11" onClick={onRetry}>
           <RefreshCw />
-          Try again
+          {t("tryAgain")}
         </Button>
       </div>
     </section>
@@ -86,6 +89,8 @@ function TraceLoadError({ message, onRetry }: { message: string; onRetry: () => 
 }
 
 function TracesPage() {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
+  const { t } = useTranslation("traces");
   const projectId = useCurrentProjectId();
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
@@ -164,12 +169,12 @@ function TracesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Traces"
-        description="Execution timelines, outcomes, and failures for Agent runs."
+        title={t("traces")}
+        description={t("executionTimelinesOutcomesAndFailuresFor")}
         actions={
           <div
             role="group"
-            aria-label="Trace time range"
+            aria-label={t("timeRange")}
             className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
           >
             {TRACE_RANGES.map((item) => {
@@ -187,7 +192,7 @@ function TracesPage() {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {item.label}
+                  {t(`range.${item.id}`)}
                 </button>
               );
             })}
@@ -201,13 +206,13 @@ function TracesPage() {
         <TraceLoadError message={error.message} onRetry={retry} />
       ) : filteredTraces.length ? (
         <>
-          <section className="flex flex-col gap-3 border border-border/70 bg-background px-4 py-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Trace selection">
+          <section className="flex flex-col gap-3 border border-border/70 bg-background px-4 py-3 sm:flex-row sm:items-center sm:justify-between" aria-label={t("traceSelection")}>
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-link">
                 <Waypoints className="size-4" />
               </span>
               <div className="min-w-0">
-                <p className="text-xs font-medium">Agent execution</p>
+                <p className="text-xs font-medium">{t("agentExecution")}</p>
               </div>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -221,8 +226,8 @@ function TracesPage() {
                 </div>
               ) : null}
               <Select value={selectedTraceId} onValueChange={selectTrace}>
-                <SelectTrigger size="lg" className="h-11 w-full bg-background sm:w-[21rem]" aria-label="Select trace">
-                  <SelectValue placeholder="Select trace" />
+                <SelectTrigger size="lg" className="h-11 w-full bg-background sm:w-[21rem]" aria-label={t("selectTrace")}>
+                  <SelectValue placeholder={t("selectTrace")} />
                 </SelectTrigger>
                 <SelectContent align="end">
                   {filteredTraces.map((trace) => (
@@ -243,7 +248,7 @@ function TracesPage() {
                   onClick={() => setAddToEvalOpen(true)}
                 >
                   <FlaskConical className="size-4" />
-                  Add to Eval Suite
+                  {t("addToEvalSuite")}
                 </Button>
               ) : null}
             </div>
@@ -270,16 +275,16 @@ function TracesPage() {
           <div>
             <FlaskConical className="mx-auto size-6 text-muted-foreground" />
             <h2 className="mt-3 font-sans text-base font-semibold">
-              {traces.data?.data.length ? `No traces in the last ${range}` : "No Agent traces yet"}
+              {traces.data?.data.length ? t("noTracesInTheLast", { value1: t(`range.${range}`) }) : t("noAgentTracesYet")}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {traces.data?.data.length
-                ? "Try widening the time window to see older runs."
-                : "Run an Agent you own or maintain; its relation-scoped Trace will appear here."}
+                ? t("tryWideningTheTimeWindowTo")
+                : t("runAnAgentYouOwnOr")}
             </p>
             {traces.data?.data.length ? (
               <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => setRange("all")}>
-                Show all traces
+                {t("showAllTraces")}
               </Button>
             ) : null}
           </div>

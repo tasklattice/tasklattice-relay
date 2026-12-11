@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { type ReactNode, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -59,7 +60,6 @@ import {
 } from "simple-icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { agentPlatformBrandAssets } from "@/lib/agent-platforms";
-import { formatPlatformDate } from "@/lib/platform-preferences";
 import {
   CATALOG_CARD_CLASS,
   CATALOG_CARD_GRID,
@@ -1173,6 +1173,7 @@ function SkillDetailBody({
   projectId: string;
   skill: SkillDefinition;
 }) {
+  const { formatDate: formatPlatformDate } = usePlatformFormatting();
   const { t } = useTranslation("skills");
   const provenance = resolveSkillProvenance(skill);
   const assurance = getSkillAssurance(skill.trustLevel);

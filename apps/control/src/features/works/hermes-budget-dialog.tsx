@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { Activity, CreditCard, MessageSquare, RefreshCw, Sparkles, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,17 +10,6 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { PersonalHermesOverview } from "./personal-hermes-api";
-
-function formatUsd(value: number): string {
-  if (!Number.isFinite(value) || value === 0) return "$0.00";
-  if (value < 0.01) return "<$0.01";
-  return `$${value.toFixed(2)}`;
-}
-
-function formatNumber(value: number): string {
-  if (!Number.isFinite(value)) return "0";
-  return Math.round(value).toLocaleString();
-}
 
 function formatDaysRemaining(iso: string | null): string | null {
   if (!iso) return null;
@@ -58,6 +48,7 @@ export function HermesBudgetDialog({
   loading?: boolean;
   onRefresh: () => void;
 }) {
+  const { formatCurrency, formatNumber } = usePlatformFormatting();
   const budget = overview?.budget;
   const analytics = overview?.analytics;
   const pct = budget?.percentUsed ?? null;
@@ -148,18 +139,18 @@ export function HermesBudgetDialog({
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-semibold tabular-nums text-foreground">
-                {formatUsd(budget?.projectSpendUsd ?? 0)}
+                {formatCurrency(budget?.projectSpendUsd ?? 0)}
               </span>
               {budget?.hardBudgetUsd !== null && budget?.hardBudgetUsd !== undefined ? (
                 <span className="text-sm tabular-nums text-muted-foreground">
-                  / {formatUsd(budget.hardBudgetUsd)}
+                  / {formatCurrency(budget.hardBudgetUsd)}
                 </span>
               ) : (
                 <span className="text-xs text-muted-foreground">no hard cap configured</span>
               )}
             </div>
             <span className="text-xs tabular-nums text-muted-foreground">
-              Personal spend: <strong className="font-medium text-foreground">{formatUsd(budget?.instanceSpendUsd ?? 0)}</strong>
+              Personal spend: <strong className="font-medium text-foreground">{formatCurrency(budget?.instanceSpendUsd ?? 0)}</strong>
             </span>
           </div>
 
@@ -243,7 +234,7 @@ export function HermesBudgetDialog({
                 return (
                   <div
                     key={point.day}
-                    title={`${point.day}: ${formatNumber(point.tokens)} tokens · ${formatUsd(point.cost)}`}
+                    title={`${point.day}: ${formatNumber(point.tokens)} tokens · ${formatCurrency(point.cost)}`}
                     className="flex flex-1 flex-col items-center justify-end gap-1"
                     style={{ height: "100%" }}
                   >
@@ -291,7 +282,7 @@ export function HermesBudgetDialog({
                       <td className="px-3 py-2 text-right text-muted-foreground">{formatNumber(row.calls)}</td>
                       <td className="px-3 py-2 text-right text-muted-foreground">{formatNumber(row.input)}</td>
                       <td className="px-3 py-2 text-right text-muted-foreground">{formatNumber(row.output)}</td>
-                      <td className="px-3 py-2 text-right font-medium text-foreground">{formatUsd(row.cost)}</td>
+                      <td className="px-3 py-2 text-right font-medium text-foreground">{formatCurrency(row.cost)}</td>
                     </tr>
                   ))}
                 </tbody>

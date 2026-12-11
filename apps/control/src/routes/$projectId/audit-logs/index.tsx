@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import {
   useCallback,
   useEffect,
@@ -64,7 +65,6 @@ import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { downloadBlob } from "@/lib/csv";
-import { formatPlatformDateTime } from "@/lib/platform-preferences";
 
 export const Route = createFileRoute("/$projectId/audit-logs/")({
   validateSearch: z.object({
@@ -241,6 +241,7 @@ function MobileAuditLogList({
   onSelect: (event: PlatformAuditLogEvent) => void;
   selectedEventId: string | undefined;
 }) {
+  const { formatDateTime: formatPlatformDateTime } = usePlatformFormatting();
   return (
     <ol className="divide-y lg:hidden">
       {events.map((event) => {

@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw } from "lucide-react";
@@ -13,6 +14,7 @@ const statusLabels: Record<string, string> = {
 };
 
 export function ProjectInitializationSettings({ project }: { project: Project }) {
+  const { locale, timeZone } = usePlatformFormatting();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [namespaceCheckOpen, setNamespaceCheckOpen] = useState(false);
@@ -73,11 +75,11 @@ export function ProjectInitializationSettings({ project }: { project: Project })
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="flex items-center gap-2">Recorded initialization <Badge variant="outline">{recordedStatus}</Badge></span>
-        {runtime.data?.updatedAt ? <span className="text-xs text-muted-foreground">Updated {new Date(runtime.data.updatedAt).toLocaleString()}</span> : null}
+        {runtime.data?.updatedAt ? <span className="text-xs text-muted-foreground">Updated {new Date(runtime.data.updatedAt).toLocaleString(locale, { timeZone })}</span> : null}
       </div>
       <div className="space-y-1 rounded-md border bg-card px-4 py-3">
         <p className="text-sm font-semibold" role="status">{checkStatus}</p>
-        {check.data ? <p className="text-xs text-muted-foreground">Last checked {new Date(check.data.checkedAt).toLocaleString()}</p> : null}
+        {check.data ? <p className="text-xs text-muted-foreground">Last checked {new Date(check.data.checkedAt).toLocaleString(locale, { timeZone })}</p> : null}
       </div>
 
       <Sheet open={namespaceCheckOpen} onOpenChange={setNamespaceCheckOpen}>
@@ -89,7 +91,7 @@ export function ProjectInitializationSettings({ project }: { project: Project })
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5" aria-busy={check.isFetching || runtime.isFetching}>
             <div className="space-y-1">
               <p className="text-sm font-semibold" role="status">{checkStatus}</p>
-              {check.data ? <p className="text-xs text-muted-foreground">Last checked {new Date(check.data.checkedAt).toLocaleString()}</p> : null}
+              {check.data ? <p className="text-xs text-muted-foreground">Last checked {new Date(check.data.checkedAt).toLocaleString(locale, { timeZone })}</p> : null}
             </div>
             {runtime.error ? <p role="alert" className="text-sm text-destructive">{runtime.error.message}</p> : null}
             {runtime.data?.lastError ? <p role="alert" className="whitespace-pre-wrap break-words border-l-2 border-destructive pl-3 text-sm text-destructive">{runtime.data.lastError}</p> : null}

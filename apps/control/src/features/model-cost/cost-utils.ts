@@ -4,6 +4,7 @@ import type {
   CostFilters,
   CostGroupBy,
 } from "@tali/contracts";
+import { defaultLanguage } from "@/i18n/config";
 
 export type CostRange =
   | "1d"
@@ -107,16 +108,16 @@ export function groupByValue<T extends Record<CostGroupBy, unknown>>(
   return values[groupBy];
 }
 
-export function compactNumber(value: number): string {
-  return new Intl.NumberFormat("en-US", {
+export function compactNumber(value: number, locale: string = defaultLanguage): string {
+  return new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: value >= 1_000_000_000 ? 2 : 1,
   }).format(value);
 }
 
-export function usd(value: number): string {
+export function usd(value: number, locale: string = defaultLanguage): string {
   const fourDecimals = Math.abs(value) < 1;
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: fourDecimals ? 4 : 2,

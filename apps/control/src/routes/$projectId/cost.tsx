@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/layout/page-header";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -62,11 +63,11 @@ const QUICK_COST_RANGES: ReadonlyArray<{ id: CostRange; label: string }> = [
   { id: "90d", label: "90d" },
 ];
 
-const EXTRA_RANGE_LABELS: Partial<Record<CostRange, string>> = {
-  current_month: "Current month",
-  previous_month: "Previous month",
-  custom: "Custom range",
-};
+const EXTRA_RANGE_LABELS = {
+  current_month: "currentMonth",
+  previous_month: "previousMonth",
+  custom: "customRange",
+} as const;
 
 function CostRangeSelector({
   value,
@@ -81,6 +82,7 @@ function CostRangeSelector({
   onRangeChange: (range: CostRange) => void;
   onCustomApply: (from: string, to: string) => void;
 }) {
+  const { t } = useTranslation("cost");
   const [open, setOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
@@ -90,7 +92,7 @@ function CostRangeSelector({
     <div className="flex flex-wrap items-center gap-1.5">
       <div
         role="group"
-        aria-label="Cost time range"
+        aria-label={t("costTimeRange")}
         className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
       >
         {QUICK_COST_RANGES.map((item) => {
@@ -133,26 +135,26 @@ function CostRangeSelector({
                   "h-9 w-38 bg-card pl-8 text-xs",
                   isExtra && "border-primary/40 text-foreground",
                 )}
-                aria-label="More cost ranges"
+                aria-label={t("moreCostRanges")}
               >
-                <SelectValue placeholder="More ranges" />
+                <SelectValue placeholder={t("moreRanges")} />
               </SelectTrigger>
               <SelectContent align="end">
-                {(Object.entries(EXTRA_RANGE_LABELS) as Array<[CostRange, string]>).map(([range, label]) => (
-                  <SelectItem key={range} value={range}>{label}</SelectItem>
+                {(Object.entries(EXTRA_RANGE_LABELS) as Array<[CostRange, (typeof EXTRA_RANGE_LABELS)[keyof typeof EXTRA_RANGE_LABELS]]>).map(([range, label]) => (
+                  <SelectItem key={range} value={range}>{t(label)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
         </PopoverAnchor>
         <PopoverContent align="end" className="w-80 p-4">
-          <p className="text-sm font-medium">Custom range</p>
-          <p className="mt-1 text-xs text-muted-foreground">Dates are interpreted in your current timezone.</p>
+          <p className="text-sm font-medium">{t("customRange")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("datesAreInterpretedInYourCurrent")}</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <label className="grid gap-1.5 text-xs font-medium">Start date<Input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} /></label>
-            <label className="grid gap-1.5 text-xs font-medium">End date<Input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} /></label>
+            <label className="grid gap-1.5 text-xs font-medium">{t("startDate")}<Input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} /></label>
+            <label className="grid gap-1.5 text-xs font-medium">{t("endDate")}<Input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} /></label>
           </div>
-          <Button className="mt-4 w-full" disabled={!draftFrom || !draftTo} onClick={() => { onCustomApply(draftFrom, draftTo); setOpen(false); }}>Apply range</Button>
+          <Button className="mt-4 w-full" disabled={!draftFrom || !draftTo} onClick={() => { onCustomApply(draftFrom, draftTo); setOpen(false); }}>{t("applyRange")}</Button>
         </PopoverContent>
       </Popover>
     </div>
@@ -160,6 +162,7 @@ function CostRangeSelector({
 }
 
 function ModelCostPage() {
+  const { t } = useTranslation("cost");
   const { projectId } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -240,7 +243,7 @@ function ModelCostPage() {
 
   return (
     <div className="space-y-3 font-sans">
-      <PageHeader title="Model Cost" />
+      <PageHeader title={t("modelCost")} />
 
       {isPending ? <CostSkeleton /> : error ? (
         <>

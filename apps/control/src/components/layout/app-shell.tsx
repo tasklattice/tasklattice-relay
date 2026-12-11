@@ -51,7 +51,7 @@ import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { applyPlatformPreferences, getPlatformTheme } from "@/lib/platform-preferences";
+import { getPlatformTheme } from "@/lib/platform-preferences";
 import {
   getPersonalProfile,
   personalProfileQueryKey,
@@ -458,12 +458,6 @@ export function AppShell() {
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [nestedSidebarOpen, setNestedSidebarOpen] = useState(false);
-
-  useEffect(() => {
-    if (account.data) {
-      applyPlatformPreferences(account.data);
-    }
-  }, [account.data]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");

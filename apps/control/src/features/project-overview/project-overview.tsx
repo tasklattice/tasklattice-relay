@@ -1,3 +1,4 @@
+import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import {
@@ -56,26 +57,6 @@ const metricLabels: Record<UsageMetric, string> = {
 
 const BUDGET_WARNING_THRESHOLD_PERCENT = 80;
 
-function number(value: number): string {
-  return new Intl.NumberFormat("en-US").format(value);
-}
-
-function compact(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-}
-
-function money(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
 function trendText(value: number | null, unit: "percent" | "points" = "percent") {
   if (value === null) return "No comparable previous period";
   if (value === 0) return "No change vs previous period";
@@ -113,6 +94,7 @@ export function ProjectOverviewHeader({
   range: ProjectOverviewRange;
   onRangeChange: (range: ProjectOverviewRange) => void;
 }) {
+  const { locale, timeZone } = usePlatformFormatting();
   return (
     <PageHeader
       title="Project Overview"
@@ -130,7 +112,7 @@ export function ProjectOverviewHeader({
               {isRefreshing
                 ? "Refreshing overview…"
                 : generatedAt
-                  ? `Updated ${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(generatedAt))}`
+                  ? `Updated ${new Intl.DateTimeFormat(locale, { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(generatedAt))}`
                   : "Auto-refresh every 30 seconds"}
             </span>
             {onRefresh ? (
@@ -210,6 +192,7 @@ export function getRuntimeSummary(
 }
 
 export function OverviewKpiGrid({ data }: { data: ProjectOverviewResponse }) {
+  const { formatNumber: number, formatCurrency: money } = usePlatformFormatting();
   const runtimeSummary = getRuntimeSummary(data.runtime);
   return (
     <MetricStrip aria-label="Project overview metrics">
@@ -313,6 +296,7 @@ export function BudgetCard({
   generatedAt: string;
   projectId: string;
 }) {
+  const { formatCurrency: money } = usePlatformFormatting();
   if (!budget.configured || budget.limitUsd === null) {
     return (
       <SurfacePanel className="flex h-full flex-col">
@@ -598,6 +582,7 @@ export function AgentActivityRanking({
   activity: ProjectOverviewResponse["agentActivity"];
   projectId: string;
 }) {
+  const { formatNumber: number, formatCurrency: money } = usePlatformFormatting();
   const maximumRuns = Math.max(0, ...activity.map((item) => item.runs));
   return (
     <SurfacePanel>
@@ -785,6 +770,7 @@ export function ProjectResourcesSummary({
   projectId: string;
   resources: ProjectOverviewResponse["resources"];
 }) {
+  const { formatNumber } = usePlatformFormatting();
   const entries: Array<{
     description: string;
     label: string;
@@ -792,7 +778,7 @@ export function ProjectResourcesSummary({
     to: ResourceRoute;
   }> = [
     { description: "Persisted compute and Agent execution environments.", label: "Runtime", value: `${resources.runtimeCount} Instances`, to: "/$projectId/instances" },
-    { description: "Reusable capabilities available to configured Agents.", label: "Published skills", value: compact(resources.publishedSkillCount), to: "/$projectId/skills" },
+    { description: "Reusable capabilities available to configured Agents.", label: "Published skills", value: formatNumber(resources.publishedSkillCount, { notation: "compact", maximumFractionDigits: 1 }), to: "/$projectId/skills" },
     { description: "Instances with durable Project Memory enabled.", label: "Memory", value: `${resources.memoryEnabledInstanceCount} enabled`, to: "/$projectId/memory" },
     { description: "Active access rules protecting Project resources.", label: "Policies", value: `${resources.activePolicyCount} active`, to: "/$projectId/access-policies" },
   ];

@@ -1,9 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   normalizeLanguage,
   resolveAcceptLanguage,
+  resolveHydrationLanguage,
+  resolveRequestLanguage,
+  supportedLanguages,
 } from "./config";
 import { createPlatformI18n } from "./create-i18n";
+import { createLocaleFormatters } from "./formatting";
+import {
+  applyAccountLanguage,
+  bindDocumentLanguage,
+  readPlatformLanguageCookie,
+  resolvedPlatformLanguage,
+  setPlatformLanguage,
+} from "./platform-language";
 import { i18nResources } from "./resources";
 
 function resourceKeys(
@@ -19,6 +30,7 @@ function resourceKeys(
 }
 
 describe("platform i18n", () => {
+  afterEach(() => vi.unstubAllGlobals());
   it("distinguishes access configuration, origin, unavailable context and generic denial without exposing deployment settings", () => {
     for (const resources of Object.values(i18nResources)) {
       const messages = resources.access.error.messages;
@@ -67,21 +79,80 @@ describe("platform i18n", () => {
     const traditionalChinese = createPlatformI18n("zh-TW");
 
     expect(english).not.toBe(chinese);
-    expect(english.t("agentFoundation.title", { ns: "createInstance" })).toBe(
-      "Supervisor Definition",
-    );
-    expect(chinese.t("agentFoundation.title", { ns: "createInstance" })).toBe(
-      "Supervisor 定义",
-    );
-    expect(
-      traditionalChinese.t("agentFoundation.title", { ns: "createInstance" }),
-    ).toBe("Supervisor 定義");
+    expect(english.t("document.document", { ns: "help" })).toBe("Documentation");
+    expect(chinese.t("document.document", { ns: "help" })).toBe("文档中心");
+    expect(traditionalChinese.t("document.document", { ns: "help" })).toBe("文件中心");
   });
 
-  it("keeps every supported language resource structurally complete", () => {
-    const englishKeys = resourceKeys(i18nResources["en-US"]).sort();
-    expect(resourceKeys(i18nResources["zh-CN"]).sort()).toEqual(englishKeys);
-    expect(resourceKeys(i18nResources["zh-TW"]).sort()).toEqual(englishKeys);
+  it("checks common message keys and each locale's required plural forms", () => {
+    const pluralSuffix = /_(zero|one|two|few|many|other)$/;
+    const catalogs = supportedLanguages.map((language) => {
+      const keys = resourceKeys(i18nResources[language]);
+      const ordinary = keys.filter((key) => !pluralSuffix.test(key)).sort();
+      const plurals = [...new Set(keys.filter((key) => pluralSuffix.test(key))
+        .map((key) => key.replace(pluralSuffix, "")))].sort();
+      return { language, keys: new Set(keys), ordinary, plurals };
+    });
+    const english = catalogs[0]!;
+    for (const { language, keys, ordinary, plurals } of catalogs) {
+      expect(ordinary, language).toEqual(english.ordinary);
+      expect(plurals, language).toEqual(english.plurals);
+      const forms = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+      for (const key of plurals) {
+        for (const form of forms) expect(keys.has(`${key}_${form}`), `${language}: ${key}_${form}`).toBe(true);
+      }
+    }
+  });
+
+  it("uses the server language during hydration even when the browser prefers English", () => {
+    const serverLanguage = resolveRequestLanguage("zh-TW", "en-US,zh-CN;q=0.9");
+    expect(resolveHydrationLanguage(serverLanguage, ["en-US"])).toBe("zh-TW");
+    expect(resolveRequestLanguage(undefined, "zh-Hant, en-US;q=0.8")).toBe("zh-TW");
+    const instance = createPlatformI18n(serverLanguage);
+    const html = { lang: serverLanguage };
+    const oldStorage = { getItem: vi.fn(() => "en-US") };
+    vi.stubGlobal("window", { localStorage: oldStorage });
+    const dispose = bindDocumentLanguage(instance, html);
+    expect(html.lang).toBe("zh-TW");
+    expect(resolvedPlatformLanguage(instance)).toBe("zh-TW");
+    expect(oldStorage.getItem).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it("uses the saved account language on a new browser and keeps explicit switches on reload", async () => {
+    const html: { lang: string } = { lang: "en-US" };
+    const browserDocument = { documentElement: html, cookie: "" };
+    vi.stubGlobal("document", browserDocument);
+    vi.stubGlobal("window", { location: { protocol: "https:" } });
+    const instance = createPlatformI18n("en-US");
+    const dispose = bindDocumentLanguage(instance, html);
+    applyAccountLanguage(instance, "zh-CN");
+    await vi.waitFor(() => expect(readPlatformLanguageCookie(browserDocument.cookie)).toBe("zh-CN"));
+    expect(html.lang).toBe("zh-CN");
+
+    await setPlatformLanguage(instance, "zh-TW");
+    expect(html.lang).toBe("zh-TW");
+    expect(browserDocument.cookie).toMatch(/; Secure$/);
+    expect(instance.t("document.document", { ns: "help" })).toBe("文件中心");
+    applyAccountLanguage(instance, "zh-CN");
+    const nextSSR = resolveRequestLanguage(readPlatformLanguageCookie(browserDocument.cookie) ?? undefined, "en-US");
+    expect(nextSSR).toBe("zh-TW");
+    expect(resolvedPlatformLanguage(instance)).toBe("zh-TW");
+    dispose();
+  });
+
+  it("formats numbers, currency, and dates in the selected locale and time zone", () => {
+    const english = createLocaleFormatters("en-US", "UTC");
+    const chinese = createLocaleFormatters("zh-TW", "Asia/Taipei");
+    const date = "2026-12-11T19:30:00Z";
+    expect(chinese.formatDateTime(date)).toBe(new Intl.DateTimeFormat("zh-TW", {
+      dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei",
+    }).format(new Date(date)));
+    expect(chinese.formatDateTime(date)).not.toBe(english.formatDateTime(date));
+    expect(chinese.formatNumber(10_000, { notation: "compact" })).toBe("1萬");
+    expect(chinese.formatCurrency(100)).toBe(new Intl.NumberFormat("zh-TW", {
+      style: "currency", currency: "USD",
+    }).format(100));
   });
 
   it("interpolates values through the shared sidebar namespace", () => {

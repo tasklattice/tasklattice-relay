@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
   getPlatformTimezone,
   PREFERENCES_CHANGED_EVENT,
 } from "@/lib/platform-preferences";
 
+function subscribe(update: () => void): () => void {
+  window.addEventListener(PREFERENCES_CHANGED_EVENT, update);
+  return () => window.removeEventListener(PREFERENCES_CHANGED_EVENT, update);
+}
+
 export function usePlatformTimezone(): string {
-  const [timezone, setTimezone] = useState(getPlatformTimezone);
-  useEffect(() => {
-    const update = () => setTimezone(getPlatformTimezone());
-    window.addEventListener(PREFERENCES_CHANGED_EVENT, update);
-    return () => window.removeEventListener(PREFERENCES_CHANGED_EVENT, update);
-  }, []);
-  return timezone;
+  return useSyncExternalStore(subscribe, getPlatformTimezone, () => "UTC");
 }

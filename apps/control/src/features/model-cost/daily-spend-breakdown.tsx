@@ -1,3 +1,5 @@
+import { useCostFormatting } from "./use-cost-formatting";
+import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { ClientOnly } from "@tanstack/react-router";
 import type { CostGroupBy, CostTrendPoint } from "@tali/contracts";
@@ -12,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { costGroupLabels, usd } from "./cost-utils";
+import { costGroupLabels } from "./cost-utils";
 
 type SpendTrendMode = "line" | "stacked";
 
@@ -61,6 +63,8 @@ export function DailySpendBreakdown({
   groupBy: CostGroupBy;
   trend: CostTrendPoint[];
 }) {
+  const { t } = useTranslation("cost");
+  const { usd } = useCostFormatting();
   const [mode, setMode] = useState<SpendTrendMode>("line");
   const series = useMemo(() => {
     const map = new Map<string, string>();
@@ -74,22 +78,22 @@ export function DailySpendBreakdown({
       <CardHeader className="flex min-h-14 flex-col items-stretch justify-between gap-2 border-b px-4 py-2.5 sm:flex-row sm:items-center">
         <div>
           <CardTitle className="font-sans text-sm font-medium">
-            Daily spend breakdown
+            {t("dailySpendBreakdown")}
           </CardTitle>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            Spend by {costGroupLabels[groupBy].toLowerCase()} across the selected period.
+            {t("spendByGroup", { group: t(`groups.${groupBy}`) })}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Tabs value={mode} onValueChange={(value) => setMode(value as SpendTrendMode)}>
             <TabsList className="h-9 gap-1 bg-transparent p-0">
-              <TabsTrigger className="h-8 px-3" value="line">Line</TabsTrigger>
-              <TabsTrigger className="h-8 px-3" value="stacked">Bar</TabsTrigger>
+              <TabsTrigger className="h-8 px-3" value="line">{t("line")}</TabsTrigger>
+              <TabsTrigger className="h-8 px-3" value="stacked">{t("bar")}</TabsTrigger>
             </TabsList>
           </Tabs>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="More chart actions">
+              <Button variant="ghost" size="icon-sm" aria-label={t("moreChartActions")}>
                 <Ellipsis />
               </Button>
             </DropdownMenuTrigger>
@@ -99,7 +103,7 @@ export function DailySpendBreakdown({
                 onSelect={() => downloadTrendCsv(trend)}
               >
                 <FileDown />
-                Download CSV
+                {t("downloadCsv")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
