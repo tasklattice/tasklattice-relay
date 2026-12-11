@@ -30,8 +30,10 @@ which owns the TaskLattice Guard Guardrail Provider, under tags
 `<litellm-version>-guard.<n>`. The chart pins `images.litellm.tag` (currently
 `1.106.4-guard.1`); Relay releases neither rebuild nor re-tag it. To adopt a new Provider
 or LiteLLM release, change that pin after the Provider project publishes it.
-Local development inherits the same published pin.
-`scripts/prepare-litellm-local.mjs` pulls that image into the local Docker store.
+Local development uses the published pin as the source for the local
+`ghcr.io/tasklattice/tali-litellm:dev` tag. The local deployment script reuses the
+pinned image from Docker when available, pulls it when missing, and sets the
+`:dev` tag before deploying the Helm dev profile.
 
 Both Agent images use the immutable NemoClaw v0.1.0-rc.7/Fabric/OpenShell
 cohort in `infra/nemoclaw-release.json`. Image assets are downloaded and checked

@@ -181,18 +181,21 @@ if [[ "$spiffe_mode" == "managed" || "$spiffe_mode" == "external" ]]; then
   )
 fi
 
-# Helm 4 uses server-side apply and can encounter a managed-fields conflict
-# when an existing local release updates a rendered checksum annotation. The
-# local deployment owns these resources, so let Helm reclaim its own fields.
-helm_conflict_args=()
-if helm upgrade --help | grep -q -- "--force-conflicts"; then
-  helm_conflict_args+=(--force-conflicts)
+# Keep local upgrades compatible with client-side Helm releases. Helm 4's
+# server-side update can reject managedFields when switching an existing release.
+helm_apply_args=()
+if helm upgrade --help | grep -q -- "--server-side"; then
+  helm_apply_args+=(--server-side=false)
 fi
+
+prepare_litellm="$repository_root/scripts/prepare-litellm-local.mjs"
+litellm_image="$(node "$prepare_litellm" --print)"
+node "$prepare_litellm" --prefer-local
 
 images=(
   "$image_registry/tali-control:$image_tag"
   "$image_registry/tali-expert-agent-runtime:$image_tag"
-  "$(node scripts/prepare-litellm-local.mjs --print)"
+  "$litellm_image"
   "$image_registry/tali-builtin-agent:$image_tag"
   "$image_registry/tali-agent-hermes:$image_tag"
   "$image_registry/tali-agent-codex:$image_tag"
@@ -317,7 +320,7 @@ helm upgrade --install "$release_name" "$repository_root/charts/tali-relay" \
   ${keycloak_helm_args[@]+"${keycloak_helm_args[@]}"} \
   ${example_mcp_helm_args[@]+"${example_mcp_helm_args[@]}"} \
   ${crd_helm_args[@]+"${crd_helm_args[@]}"} \
-  ${helm_conflict_args[@]+"${helm_conflict_args[@]}"} \
+  ${helm_apply_args[@]+"${helm_apply_args[@]}"} \
   --wait \
   --wait-for-jobs \
   --timeout "$helm_timeout"

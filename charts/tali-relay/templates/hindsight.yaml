@@ -52,6 +52,9 @@ spec:
       annotations:
         checksum/hindsight-secret: {{ include "tali.hindsightSecretChecksum" . }}
         checksum/hindsight-launcher: {{ include (print $.Template.BasePath "/hindsight-config.yaml") . | sha256sum }}
+        {{- with .Values.global.rolloutRevision }}
+        tali.ai/rollout-revision: {{ . | quote }}
+        {{- end }}
     spec:
       serviceAccountName: {{ $serviceAccountName }}
       automountServiceAccountToken: false
@@ -182,6 +185,9 @@ spec:
       annotations:
         checksum/hindsight-secret: {{ include "tali.hindsightSecretChecksum" . }}
         checksum/hindsight-launcher: {{ include (print $.Template.BasePath "/hindsight-config.yaml") . | sha256sum }}
+        {{- with .Values.global.rolloutRevision }}
+        tali.ai/rollout-revision: {{ . | quote }}
+        {{- end }}
     spec:
       serviceAccountName: {{ $serviceAccountName }}
       automountServiceAccountToken: false

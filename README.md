@@ -199,9 +199,10 @@ resolves to that exact value.
 | OpenShell trusted runtime | `quay.io/ai-openshell/sandbox:0.1.10`                           | Injected Sandbox runtime boundary                  |
 | Agent Sandbox controller  | `registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.2` | Sandbox CR, Pod, and workspace PVC lifecycle       |
 
-Local development uses the same published LiteLLM `1.106.4-guard.1` image as
-the release Chart. `npm run images:build:dev:litellm` pulls the pinned image;
-a sibling Provider checkout is not required.
+Local Helm deployments use `:dev` for TaskLattice images. The deployment script
+automatically tags the published LiteLLM image pinned by the release Chart as
+`ghcr.io/tasklattice/tali-litellm:dev` in the local Docker store.
+`npm run images:build:dev:litellm` also pulls and tags that image.
 
 Agent Sandbox v1.0.2 supports an optional bundled controller or an existing
 cluster controller selected with `agentSandbox.enabled`. See the

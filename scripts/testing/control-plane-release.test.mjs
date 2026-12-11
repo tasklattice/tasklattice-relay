@@ -8,16 +8,53 @@ import { parse } from "yaml";
 import { parseControlReleaseTag, pinControlReleaseValues, releaseImages, affectedImages, makePlan, selectPreviousRelease, releaseMatrices, assembleReleaseManifest, releaseImageOutputs } from "../control-plane-release.mjs";
 const registry = "ghcr.io/tasklattice";
 const sha = "a".repeat(40);
-test("development and offline release inventory use the Chart's published LiteLLM image", () => {
+test("development uses :dev for TaskLattice images and releases pin the published LiteLLM image", () => {
   const values = parse(readFileSync("charts/tali-relay/values.yaml", "utf8"));
   const dev = parse(readFileSync("charts/tali-relay/values-dev.yaml", "utf8"));
   assert.match(values.images.litellm.tag, /^\d+\.\d+\.\d+-guard\.\d+$/);
-  assert.equal(dev.images.litellm?.tag ?? values.images.litellm.tag, values.images.litellm.tag);
+  for (const key of [...Object.keys(releaseImages), "litellm"]) {
+    assert.equal(dev.images[key].tag, "dev", key);
+  }
   const workflow = readFileSync(".github/workflows/release.yml", "utf8");
   assert(workflow.includes('${registry}/' + `${values.images.litellm.repository}:${values.images.litellm.tag}`));
   const prepared = spawnSync(process.execPath, ["scripts/prepare-litellm-local.mjs", "--print"], { encoding: "utf8" });
   assert.equal(prepared.status, 0, prepared.stderr);
-  assert.equal(prepared.stdout.trim(), `${values.global.imageRegistry}/${values.images.litellm.repository}:${values.images.litellm.tag}`);
+  assert.equal(prepared.stdout.trim(), `${dev.global.imageRegistry}/${values.images.litellm.repository}:dev`);
+});
+test("local deployment tags the pinned LiteLLM image, pulling only when it is missing", () => {
+  const values = parse(readFileSync("charts/tali-relay/values.yaml", "utf8"));
+  const { repository, tag } = values.images.litellm;
+  const image = `${values.global.imageRegistry}/${repository}`;
+  const directory = mkdtempSync(join(tmpdir(), "relay-prepare-litellm-"));
+  try {
+    const logPath = join(directory, "docker.log");
+    writeFileSync(join(directory, "docker"), `#!/bin/sh
+printf '%s\\n' "$*" >> "$TEST_DOCKER_LOG"
+if [ "$1 $2" = "image inspect" ]; then
+  exit "$TEST_DOCKER_INSPECT_EXIT"
+fi
+`, { mode: 0o755 });
+    for (const cached of [true, false]) {
+      writeFileSync(logPath, "");
+      const result = spawnSync(process.execPath, ["scripts/prepare-litellm-local.mjs", "--prefer-local"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${directory}:${process.env.PATH}`,
+          TEST_DOCKER_LOG: logPath,
+          TEST_DOCKER_INSPECT_EXIT: cached ? "0" : "1",
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(readFileSync(logPath, "utf8").trim().split("\n"), [
+        `image inspect ${image}:${tag}`,
+        ...(cached ? [] : [`pull ${image}:${tag}`]),
+        `image tag ${image}:${tag} ${image}:dev`,
+      ]);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 test("stable release prepares the Worker chart before Gateway and isolation tests", () => {
   const workflow = parse(readFileSync(".github/workflows/release.yml", "utf8"));

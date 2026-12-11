@@ -1,11 +1,21 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
-// The independently released Provider image is shared by development and Helm.
 const values = parse(readFileSync(new URL("../charts/tali-relay/values.yaml", import.meta.url), "utf8"));
+const devValues = parse(readFileSync(new URL("../charts/tali-relay/values-dev.yaml", import.meta.url), "utf8"));
 const { repository, tag } = values.images.litellm;
-const image = `${values.global.imageRegistry}/${repository}:${tag}`;
-if (process.argv.includes("--print")) console.log(image);
-else execFileSync("docker", ["pull", image], { stdio: "inherit" });
+const publishedImage = `${values.global.imageRegistry}/${repository}:${tag}`;
+const devImage = `${devValues.global.imageRegistry}/${repository}:${devValues.images.litellm.tag}`;
+
+if (process.argv.includes("--print")) {
+  console.log(devImage);
+} else {
+  const cached = process.argv.includes("--prefer-local")
+    && spawnSync("docker", ["image", "inspect", publishedImage], { stdio: "ignore" }).status === 0;
+  if (!cached) {
+    execFileSync("docker", ["pull", publishedImage], { stdio: "inherit" });
+  }
+  execFileSync("docker", ["image", "tag", publishedImage, devImage], { stdio: "inherit" });
+}
