@@ -27,7 +27,7 @@ function memory(
 }
 
 describe("Durable Memory selection for Agent creation", () => {
-  it("submits Codex through the existing Instance contract with honest tool capabilities", () => {
+  it("submits Codex through the existing Instance contract with MCP Servers and Vector Databases", () => {
     const draft = {
       name: "codex-project", runtime: "openshell", agentPlatform: "codex",
       accessPolicyIds: ["11111111-1111-4111-8111-111111111111"],
@@ -36,8 +36,8 @@ describe("Durable Memory selection for Agent creation", () => {
     };
     expect(createInstanceSchema.parse(draft).agentPlatform).toBe("codex");
     expect(getAgentPlatformDefinition("codex").interactionSurface).toBe("terminal");
-    expect(createInstanceSchema.safeParse({ ...draft, mcpServerIds: ["external-mcp"] }).success).toBe(false);
-    expect(createInstanceSchema.safeParse({ ...draft, knowledgeSourceIds: ["project-vector-db"] }).success).toBe(false);
+    expect(createInstanceSchema.safeParse({ ...draft, mcpServerIds: ["external-mcp"] }).success).toBe(true);
+    expect(createInstanceSchema.safeParse({ ...draft, knowledgeSourceIds: ["project-vector-db"] }).success).toBe(true);
   });
   it.each(["hermes", "codex", "claude"] as const)(
     "creates %s with Native Memory independently of embedding readiness",

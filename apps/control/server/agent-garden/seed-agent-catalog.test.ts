@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTestStore } from "../test/store";
+import { databaseAgentCatalog } from "./database-agent-catalog";
 import { seedAgentCatalogForExistingProjects } from "./seed-agent-catalog";
 
 describe("seedAgentCatalogForExistingProjects", () => {
@@ -10,7 +11,7 @@ describe("seedAgentCatalogForExistingProjects", () => {
       seedAgentCatalogForExistingProjects(project.database()),
     ).resolves.toMatchObject({
       projects: 1,
-      records: 16,
+      records: databaseAgentCatalog.length,
     });
     await expect(
       seedAgentCatalogForExistingProjects(project.database()),
@@ -22,6 +23,6 @@ describe("seedAgentCatalogForExistingProjects", () => {
       project.database().agentCatalogRecord.count({
         where: { projectId: project.projectId },
       }),
-    ).resolves.toBe(16);
+    ).resolves.toBe(databaseAgentCatalog.length);
   });
 });

@@ -119,7 +119,7 @@ async function saveRoutingModel(
 
 function input(domain: "CN_MAINLAND" | "GLOBAL" = "CN_MAINLAND") {
   return createModelRoutingSchema.parse({
-    name: "Production inference",
+    name: "production-inference",
     description: "Managed production inference access.",
     gatewayId: "litellm-default",
     routingPolicy: {
@@ -157,7 +157,7 @@ describe("Model Routing contracts", () => {
   it("keeps model selection out of Instance creation", () => {
     expect(() =>
       createInstanceSchema.parse({
-        name: "Research Agent",
+        name: "research-agent",
         description: "",
         runtime: "openshell",
         accessPolicyIds: ["11111111-1111-4111-8111-111111111111"],
@@ -172,7 +172,7 @@ describe("Model Routing contracts", () => {
     const accessPolicyIds = ["2f3d37d9-fd85-49ee-80b3-06861b8c44b1"];
     expect(
       createInstanceSchema.parse({
-        name: "Research Agent",
+        name: "research-agent",
         description: "",
         runtime: "openshell",
         systemPrompt: "Research the request and report the evidence.",
@@ -182,7 +182,7 @@ describe("Model Routing contracts", () => {
     ).toEqual(accessPolicyIds);
     expect(() =>
       createInstanceSchema.parse({
-        name: "Research Agent",
+        name: "research-agent",
         description: "",
         runtime: "openshell",
         systemPrompt: "Research the request and report the evidence.",
@@ -202,13 +202,13 @@ describe("Model Routing contracts", () => {
     });
   });
 
-  it("accepts concise region-oriented names such as CN", () => {
+  it("accepts concise region-oriented names such as cn", () => {
     expect(
       createModelRoutingSchema.parse({
         ...input(),
-        name: "CN",
+        name: "cn",
       }).name,
-    ).toBe("CN");
+    ).toBe("cn");
   });
 
   it("versions complexity routing and rejects overlapping tiers or fallback", () => {
@@ -216,7 +216,7 @@ describe("Model Routing contracts", () => {
     const complexId = "22222222-2222-4222-8222-222222222222";
     expect(
       createModelRoutingSchema.parse({
-        name: "Smart route",
+        name: "smart-route",
         gatewayId: "litellm-default",
         complianceDomain: "GLOBAL",
         routingPolicy: {
@@ -235,7 +235,7 @@ describe("Model Routing contracts", () => {
     });
     expect(() =>
       createModelRoutingSchema.parse({
-        name: "Invalid route",
+        name: "invalid-route",
         gatewayId: "litellm-default",
         complianceDomain: "GLOBAL",
         routingPolicy: {
@@ -313,7 +313,7 @@ describe("Model Routing validation", () => {
 
     const routing = await service.create(
       createModelRoutingSchema.parse({
-        name: "Cost-aware production",
+        name: "cost-aware-production",
         gatewayId: "litellm-default",
         complianceDomain: "CN_MAINLAND",
         routingPolicy: {
@@ -379,7 +379,7 @@ describe("Model Routing validation", () => {
     await expect(
       service.create(
         createModelRoutingSchema.parse({
-          name: "Invalid mixed region",
+          name: "invalid-mixed-region",
           gatewayId: "litellm-default",
           complianceDomain: "CN_MAINLAND",
           routingPolicy: {
@@ -426,7 +426,7 @@ describe("Model Routing validation", () => {
 
     const routing = await service.create(
       createModelRoutingSchema.parse({
-        name: "Intent router",
+        name: "intent-router",
         gatewayId: "litellm-default",
         complianceDomain: "CN_MAINLAND",
         routingPolicy: {
@@ -522,7 +522,7 @@ describe("Model Routing validation", () => {
     const first = await service.create(input());
     const second = await service.create({
       ...input(),
-      name: "Interactive inference",
+      name: "interactive-inference",
       isDefault: false,
     });
 
@@ -661,7 +661,7 @@ describe("ModelRoutingResolver", () => {
     await store.saveModelRouting({
       ...ready,
       id: "second",
-      name: "Second default",
+      name: "second-default",
       createdAt: new Date().toISOString(),
     });
     await expect(
@@ -685,7 +685,7 @@ describe("ModelRoutingResolver", () => {
     await service.create(input());
     const selected = await service.create({
       ...input(),
-      name: "Suspendable inference",
+      name: "suspendable-inference",
       isDefault: false,
     });
     await service.update(selected.id, { suspended: true });
@@ -709,7 +709,7 @@ describe("ModelRoutingResolver", () => {
     const selectedRouting = await store.saveModelRouting({
       ...defaultRouting,
       id: "2f3d37d9-fd85-49ee-80b3-06861b8c44b1",
-      name: "Selected inference",
+      name: "selected-inference",
       isDefault: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -745,7 +745,7 @@ describe("Model Routing deletion", () => {
     await service.create(input());
     const routing = await service.create({
       ...input(),
-      name: "Removable inference",
+      name: "removable-inference",
       isDefault: false,
     });
     await service.bindAgent("agent-consumer", routing.id);
