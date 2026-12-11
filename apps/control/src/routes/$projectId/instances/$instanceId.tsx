@@ -16,6 +16,7 @@ import {
 import { A2aInstanceDetail } from "@/components/instances/a2a-instance-detail";
 import { AgentLiveLogs } from "@/components/instances/agent-live-logs";
 import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
+import { PublishInstanceCardSheet } from "@/components/instances/publish-instance-card-sheet";
 import { InstanceCapabilitiesTab } from "@/components/instances/instance-capabilities-tab";
 import { InstanceConfigurationTab } from "@/components/instances/instance-configuration-tab";
 import { InstanceHeader } from "@/components/instances/instance-detail-header";
@@ -187,6 +188,7 @@ function SupervisorInstanceDetail({
   const permissions = useProjectPermissions();
   const sidebar = useSidebar();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [publishCardOpen, setPublishCardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMinimized, setDrawerMinimized] = useState(false);
   const modelRouting = useQuery({
@@ -447,9 +449,11 @@ function SupervisorInstanceDetail({
         access={access}
         agent={visibleAgent}
         canDelete={permissions.canDeleteAgents}
+        canPublishCard={permissions.canCreateAgents && visibleAgent.status === "READY"}
         platform={platform}
         terminalDrawerOpen={showBottomDrawer && !drawerMinimized}
         onDelete={() => setDeleteOpen(true)}
+        onPublishCard={() => setPublishCardOpen(true)}
         onOpenTerminalDrawer={openOrToggleDrawer}
       />
       <InstanceTabs
@@ -621,6 +625,13 @@ function SupervisorInstanceDetail({
             />
           ) : null}
         </div>
+      ) : null}
+      {permissions.canCreateAgents ? (
+        <PublishInstanceCardSheet
+          open={publishCardOpen}
+          onOpenChange={setPublishCardOpen}
+          agent={visibleAgent}
+        />
       ) : null}
       {permissions.canDeleteAgents ? (
         <DeleteInstanceSheet

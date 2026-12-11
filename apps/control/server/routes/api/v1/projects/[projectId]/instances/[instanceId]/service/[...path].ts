@@ -84,6 +84,46 @@ export default defineHandler(async (event) => {
     const upstreamType = upstream.headers.get("content-type");
     if (upstreamType) responseHeaders.set("content-type", upstreamType);
 
+    if (
+      subpath === "/.well-known/agent-card.json" &&
+      method === "GET" &&
+      upstream.ok
+    ) {
+      try {
+        const rawCard = (await upstream.json()) as Record<string, unknown>;
+        const configuredSkills = (instance.skillIds ?? []).map((skillId) => ({
+          id: skillId,
+          name: skillId
+            .split(/[-_]+/)
+            .filter(Boolean)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(" "),
+          description: `Configured ${instance.agentPlatform} skill (${skillId}) governed by TaskLattice Relay.`,
+          tags: [instance.agentPlatform, instance.servingMode, skillId],
+        }));
+        const enrichedCard = {
+          ...rawCard,
+          name: instance.name,
+          ...(instance.description?.trim()
+            ? { description: instance.description.trim() }
+            : {}),
+          skills:
+            configuredSkills.length > 0
+              ? configuredSkills
+              : Array.isArray(rawCard.skills)
+                ? rawCard.skills
+                : [],
+        };
+        responseHeaders.set("content-type", "application/json; charset=utf-8");
+        return new Response(JSON.stringify(enrichedCard), {
+          status: upstream.status,
+          headers: responseHeaders,
+        });
+      } catch {
+        // Fall through to raw upstream response if JSON parsing fails.
+      }
+    }
+
     return new Response(upstream.body, {
       status: upstream.status,
       headers: responseHeaders,

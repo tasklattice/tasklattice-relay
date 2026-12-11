@@ -1266,6 +1266,130 @@ export class AgentGardenService {
     return this.saveAgent(entry, ownerUserId);
   }
 
+  async publishManagedInstanceCard(
+    input: {
+      instanceId: string;
+      id?: string | undefined;
+      name: string;
+      description: string;
+      category?: string | undefined;
+      owner?: string | undefined;
+      tags?: string[] | undefined;
+      icon?: string | undefined;
+      evaluationSuiteId?: string | null | undefined;
+    },
+    ownerUserId?: string,
+  ): Promise<AgentGardenEntry> {
+    const instance = await this.projects.get(input.instanceId);
+    if (!instance) {
+      throw new Error("Source Agent Instance was not found in this Project.");
+    }
+    const platformLabelMap: Record<string, string> = {
+      codex: "Codex",
+      claude: "Claude Code",
+      hermes: "Hermes",
+      openclaw: "OpenClaw",
+    };
+    const now = new Date().toISOString();
+    const slugBase = (input.id?.trim() || input.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80);
+    const id = slugBase || `${instance.agentPlatform}-${instance.id}`;
+    const existing = await this.store.getAgent(id);
+    const isServiceCapable = instance.servingMode === "hybrid" || instance.servingMode === "service";
+    const usageMode: AgentGardenEntry["usageMode"] =
+      instance.servingMode === "hybrid"
+        ? "HYBRID"
+        : instance.servingMode === "service"
+          ? "CALLABLE"
+          : "INTERACTIVE";
+    const internalOrigin = (
+      getControlConfig().server.internal_url || "http://localhost:38080"
+    ).replace(/\/+$/, "");
+    const serviceBase = `${internalOrigin}/api/v1/projects/${encodeURIComponent(this.store.projectId)}/instances/${encodeURIComponent(instance.id)}/service`;
+
+    const configuredSkills = (instance.skillIds ?? []).map((skillId) => ({
+      id: skillId,
+      name: skillId
+        .split(/[-_]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" "),
+      description: `Bound ${platformLabelMap[instance.agentPlatform] ?? instance.agentPlatform} skill (${skillId}).`,
+      tags: [instance.agentPlatform, instance.servingMode, skillId],
+    }));
+
+    const inferredIcon =
+      input.icon?.trim()
+      || (/[k8s|kubernetes]/i.test(`${input.name} ${input.description} ${(input.tags ?? []).join(" ")}`)
+        ? "k8s-iac"
+        : "");
+
+    const entry = agentGardenEntrySchema.parse({
+      id,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      source: "PROJECT_REGISTERED",
+      integrationType: instance.agentPlatform,
+      platformLabel: platformLabelMap[instance.agentPlatform] ?? instance.agentPlatform,
+      category: input.category?.trim() || "Developer Tools",
+      owner: input.owner?.trim() || "Agent Developer",
+      tags: (input.tags?.length ? input.tags : [platformLabelMap[instance.agentPlatform] ?? instance.agentPlatform, usageMode]).slice(0, 32),
+      status: "READY",
+      usageMode,
+      usageCapabilities: {
+        interactive: instance.servingMode !== "service",
+        canDelegate: instance.agentPlatform === "hermes",
+        acceptsDelegation: isServiceCapable,
+      },
+      endpoint: isServiceCapable ? `${serviceBase}/a2a` : null,
+      agentCardUrl: isServiceCapable ? `${serviceBase}/.well-known/agent-card.json` : null,
+      a2a: isServiceCapable
+        ? {
+            protocolBinding: "JSONRPC" as const,
+            protocolVersion: "1.0" as const,
+            tenant: null,
+            streaming: true,
+            pushNotifications: false,
+            extendedAgentCard: false,
+            defaultInputModes: ["text/plain"],
+            defaultOutputModes: ["text/plain"],
+          }
+        : null,
+      authType: "none",
+      authReference: "",
+      internalNetworkOnly: true,
+      distribution: null,
+      configuration: {
+        onboardingSource: "MANAGED_BLUEPRINT",
+        sourceInstanceId: instance.id,
+        sourceInstanceName: instance.name,
+        servingMode: instance.servingMode,
+        ...(inferredIcon ? { icon: inferredIcon } : {}),
+        ...(instance.systemPrompt?.trim() ? { defaultSystemPrompt: instance.systemPrompt.trim() } : {}),
+        ...(instance.skillIds?.length ? { defaultSkillIds: JSON.stringify(instance.skillIds) } : {}),
+        ...(instance.mcpServerIds?.length ? { defaultMcpServerIds: JSON.stringify(instance.mcpServerIds) } : {}),
+        ...(instance.knowledgeSourceIds?.length ? { defaultKnowledgeSourceIds: JSON.stringify(instance.knowledgeSourceIds) } : {}),
+        ...(instance.accessPolicyIds?.length ? { defaultAccessPolicyIds: JSON.stringify(instance.accessPolicyIds) } : {}),
+        ...(instance.policyId ? { defaultPolicyId: instance.policyId } : {}),
+        ...(instance.modelRoutingId ? { defaultModelRoutingId: instance.modelRoutingId } : {}),
+        ...(instance.durableMemoryId ? { defaultDurableMemoryId: instance.durableMemoryId } : {}),
+        ...(instance.budget ? { defaultBudget: JSON.stringify(instance.budget) } : {}),
+        ...(input.evaluationSuiteId ? { evaluationSuiteId: input.evaluationSuiteId } : {}),
+      },
+      skills: configuredSkills,
+      specializationId: instance.specializationId ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastDiscoveredAt: isServiceCapable ? now : null,
+      lastDiscoveryError: null,
+    });
+
+    return this.saveAgent(entry, ownerUserId);
+  }
+
   private async requireProjectRegisteredAgent(
     id: string,
   ): Promise<AgentGardenEntry> {

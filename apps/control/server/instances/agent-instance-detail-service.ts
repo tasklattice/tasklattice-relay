@@ -92,12 +92,23 @@ export class AgentInstanceDetailService {
                 defaultOutputModes: ["text/plain"],
               },
               skills: serviceEnabled
-                ? [{
-                    id: "coding-workspace",
-                    name: "Coding & Workspace Execution",
-                    description: `${platform.name} App-Server thread and turn execution inside an isolated OpenShell sandbox.`,
-                    tags: [platform.id, servingMode],
-                  }]
+                ? (supervisor.skillIds?.length
+                    ? supervisor.skillIds.map((skillId) => ({
+                        id: skillId,
+                        name: skillId
+                          .split(/[-_]+/)
+                          .filter(Boolean)
+                          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+                          .join(" "),
+                        description: `Configured ${platform.name} skill (${skillId}) inside an isolated OpenShell sandbox.`,
+                        tags: [platform.id, servingMode, skillId],
+                      }))
+                    : [{
+                        id: "coding-workspace",
+                        name: "Coding & Workspace Execution",
+                        description: `${platform.name} App-Server thread and turn execution inside an isolated OpenShell sandbox.`,
+                        tags: [platform.id, servingMode],
+                      }])
                 : [],
             }]
           : [],

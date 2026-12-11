@@ -1,6 +1,7 @@
 import { isServiceServingMode, type Instance as Agent } from "@tali/contracts";
 import { Link } from "@tanstack/react-router";
 import {
+  Compass,
   ExternalLink,
   FileText,
   MoreHorizontal,
@@ -52,16 +53,20 @@ export function InstanceHeader({
   access,
   agent,
   canDelete,
+  canPublishCard = false,
   onDelete,
   onOpenTerminalDrawer,
+  onPublishCard,
   platform,
   terminalDrawerOpen = false,
 }: {
   access: InstanceAccessState;
   agent: Agent;
   canDelete: boolean;
+  canPublishCard?: boolean;
   onDelete: () => void;
   onOpenTerminalDrawer?: () => void;
+  onPublishCard?: () => void;
   platform: AgentPlatformPresentation;
   terminalDrawerOpen?: boolean;
 }) {
@@ -184,6 +189,12 @@ export function InstanceHeader({
               </Button>
             </DisabledAction>
           )}
+          {canPublishCard && onPublishCard ? (
+            <Button type="button" variant="outline" onClick={onPublishCard}>
+              <Compass />
+              Publish Card
+            </Button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">

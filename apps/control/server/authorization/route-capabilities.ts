@@ -368,6 +368,11 @@ export function projectRouteAdmissionPolicy(
         requirement("CAP_AGENT_REGISTRATION_DISCOVER", "AgentRegistration"),
       ]);
     }
+    if (tail.length === 2 && tail[1] === "publish-instance" && method === "POST") {
+      return policy("NEW_OWNER", [
+        requirement("CAP_AGENT_INSTANCE_CREATE", "AgentRegistration"),
+      ]);
+    }
     if (tail.length === 2 && tail[1] === "cards" && method === "POST") {
       return policy("NEW_OWNER", [
         requirement("CAP_AGENT_INSTANCE_CREATE", "AgentRegistration"),

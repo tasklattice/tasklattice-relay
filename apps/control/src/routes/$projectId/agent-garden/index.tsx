@@ -20,7 +20,10 @@ import {
   Search,
 } from "lucide-react";
 import { AgentDetailSheet } from "@/components/agent-garden/agent-detail-sheet";
-import { AgentGardenCard } from "@/components/agent-garden/agent-garden-card";
+import {
+  AgentGardenCard,
+  type AgentGardenEvalBadge,
+} from "@/components/agent-garden/agent-garden-card";
 import {
   AGENT_DOMAIN_FACETS,
   AGENT_EXPOSURE_FACETS,
@@ -73,12 +76,17 @@ function toggleItem<T extends string>(items: T[], value: T): T[] {
 }
 
 function recommendedRank(agent: AgentGardenEntry): number {
-  if (agent.source === "BUILT_IN" && agent.usageCapabilities.interactive) return 0;
-  if (agent.source === "BUILT_IN" && isLiveAgent(agent)) return 1;
-  if (agent.source === "PROJECT_REGISTERED" || agent.source === "PROJECT_DEVELOPED") {
-    return 2;
+  if (
+    agent.source === "PROJECT_DEVELOPED" ||
+    (agent.source === "PROJECT_REGISTERED" &&
+      agent.configuration.onboardingSource === "MANAGED_BLUEPRINT")
+  ) {
+    return 0;
   }
-  return 3;
+  if (agent.source === "BUILT_IN" && agent.usageCapabilities.interactive) return 1;
+  if (agent.source === "PROJECT_REGISTERED") return 2;
+  if (agent.source === "BUILT_IN" && isLiveAgent(agent)) return 3;
+  return 4;
 }
 
 function AgentGarden() {
@@ -91,6 +99,62 @@ function AgentGarden() {
     queryKey: scope.key("agent-garden"),
     queryFn: api.getAgentGarden,
   });
+  const managedInstancesQuery = useQuery({
+    queryKey: scope.key("agents"),
+    queryFn: api.listInstances,
+  });
+  const evalDatasetsQuery = useQuery({
+    queryKey: ["developer-eval-datasets", projectId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/v1/projects/${encodeURIComponent(projectId)}/evaluations/datasets`,
+        { credentials: "include" },
+      );
+      if (!res.ok) return { datasets: [] };
+      return (await res.json()) as {
+        datasets: Array<{
+          id: string;
+          name: string;
+          cases: unknown[];
+          latestRun: { passRate: number; avgScore: number } | null;
+        }>;
+      };
+    },
+    retry: false,
+  });
+  const canCreateInstance =
+    permissions.canCreateAgents || permissions.canManageResources;
+
+  const evalSummaryBySuiteId = useMemo(() => {
+    const map = new Map<string, AgentGardenEvalBadge>();
+    for (const ds of evalDatasetsQuery.data?.datasets ?? []) {
+      if (!ds.latestRun) continue;
+      const total = ds.cases.length;
+      const passed = Math.round(ds.latestRun.passRate * total);
+      map.set(ds.id, {
+        suiteId: ds.id,
+        suiteName: ds.name,
+        passRate: ds.latestRun.passRate,
+        passedCases: passed,
+        totalCases: total,
+      });
+    }
+    return map;
+  }, [evalDatasetsQuery.data]);
+
+  const matchingManagedInstances = (agent: AgentGardenEntry | undefined) => {
+    if (!agent || agent.configuration.onboardingSource !== "MANAGED_BLUEPRINT") {
+      return [];
+    }
+    const sourceId = agent.configuration.sourceInstanceId;
+    return (managedInstancesQuery.data ?? []).filter(
+      (inst) =>
+        (sourceId && inst.id === sourceId) ||
+        (agent.specializationId &&
+          inst.specializationId === agent.specializationId &&
+          inst.agentPlatform === agent.integrationType),
+    );
+  };
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortMode>("recommended");
   const [modes, setModes] = useState<AgentModeFacet[]>([]);
@@ -230,6 +294,9 @@ function AgentGarden() {
         create: "instance",
         platform: agent.integrationType,
         specialization: agent.specializationId ?? undefined,
+        ...(agent.configuration.onboardingSource === "MANAGED_BLUEPRINT"
+          ? { blueprint: agent.id }
+          : {}),
       },
     });
   };
@@ -397,21 +464,28 @@ function AgentGarden() {
             </div>
           ) : visibleAgents.length ? (
             <div className={CATALOG_CARD_GRID}>
-              {visibleAgents.map((agent) => (
-                <AgentGardenCard
-                  key={agent.id}
-                  agent={agent}
-                  canManage={permissions.canManageResources}
-                  instanceCount={
-                    (garden.data?.instances ?? []).filter(
-                      (instance) => instance.agentId === agent.id,
-                    ).length
-                  }
-                  onDetails={() => openDetails(agent)}
-                  onCreateInstance={() => createInstance(agent)}
-                  onTry={() => setTryId(agent.id)}
-                />
-              ))}
+              {visibleAgents.map((agent) => {
+                const evalSuiteId = agent.configuration.evaluationSuiteId;
+                const managedCount = matchingManagedInstances(agent).length;
+                const gardenCount = (garden.data?.instances ?? []).filter(
+                  (instance) => instance.agentId === agent.id,
+                ).length;
+                return (
+                  <AgentGardenCard
+                    key={agent.id}
+                    agent={agent}
+                    canCreateInstance={canCreateInstance}
+                    canManage={permissions.canManageResources}
+                    evalSummary={
+                      evalSuiteId ? evalSummaryBySuiteId.get(evalSuiteId) : undefined
+                    }
+                    instanceCount={managedCount || gardenCount}
+                    onDetails={() => openDetails(agent)}
+                    onCreateInstance={() => createInstance(agent)}
+                    onTry={() => setTryId(agent.id)}
+                  />
+                );
+              })}
             </div>
           ) : (
             <EmptyState
@@ -442,10 +516,19 @@ function AgentGarden() {
           if (!open) setDetailId("");
         }}
         agent={selectedAgent}
+        canCreateInstance={canCreateInstance}
         canManage={permissions.canManageResources}
-        instance={(garden.data?.instances ?? []).find(
-          (instance) => instance.agentId === selectedAgent?.id,
-        )}
+        evalSummary={
+          selectedAgent?.configuration.evaluationSuiteId
+            ? evalSummaryBySuiteId.get(selectedAgent.configuration.evaluationSuiteId)
+            : undefined
+        }
+        instance={
+          matchingManagedInstances(selectedAgent)[0] ??
+          (garden.data?.instances ?? []).find(
+            (instance) => instance.agentId === selectedAgent?.id,
+          )
+        }
         refreshing={refresh.isPending}
         onRefresh={() =>
           selectedAgent && refresh.mutate(selectedAgent.id)
