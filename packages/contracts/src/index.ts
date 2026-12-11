@@ -3332,7 +3332,7 @@ export interface Instance extends Omit<CreateInstanceInput, "policyId"> {
   modelRoutingCapabilities: ModelRoutingCapabilities;
   modelRoutingKeyFingerprint: string;
   modelRoutingLastSynchronizedAt?: string;
-  budget?: AgentBudgetConfiguration;
+  budget?: AgentBudgetConfiguration | undefined;
   costKeyAlias: string;
   liteLLMTokenId?: string;
   liteLLMKeyBlockedAt?: string;

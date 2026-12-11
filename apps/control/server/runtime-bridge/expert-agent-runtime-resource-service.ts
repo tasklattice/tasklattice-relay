@@ -243,7 +243,7 @@ export class ExpertAgentRuntimeResourceService {
     return callUpstreamMcpTool(
       server,
       createSecretStore(),
-      this.projectId,
+      this.identity.projectId,
       input.toolName,
       input.arguments,
     );

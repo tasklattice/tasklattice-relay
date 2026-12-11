@@ -142,7 +142,13 @@ async function readPodAndPvc(namespace: string, podNames: string[]): Promise<{
         // Control ClusterRole may not include PVC read; fall back gracefully.
       }
     }
-    return { pod, pvcCapacityBytes, pvcStorageClass, pvcAccessMode, pvcPhase };
+    return {
+      pod,
+      ...(pvcCapacityBytes !== undefined ? { pvcCapacityBytes } : {}),
+      ...(pvcStorageClass !== undefined ? { pvcStorageClass } : {}),
+      ...(pvcAccessMode !== undefined ? { pvcAccessMode } : {}),
+      ...(pvcPhase !== undefined ? { pvcPhase } : {}),
+    };
   } catch {
     return {};
   }
@@ -215,7 +221,7 @@ export async function collectInstanceResources(
   const isCodingAgent = CODING_PLATFORMS.has(agent.agentPlatform);
 
   const k8s = await readPodAndPvc(namespace, [
-    ...(agent.podName ? [agent.podName] : []),
+    ...("podName" in agent && typeof agent.podName === "string" ? [agent.podName] : []),
     `${namespace}--${agent.sandboxName}`,
     agent.sandboxName,
   ]);

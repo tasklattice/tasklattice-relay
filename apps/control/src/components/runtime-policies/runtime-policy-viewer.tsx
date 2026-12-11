@@ -193,7 +193,7 @@ function YamlHighlightedLine({ line }: { line: string }) {
 
   const listItem = line.match(/^(\s*)(-\s+)(.*)$/);
   if (listItem) {
-    const [, indent, dash, rest] = listItem;
+    const [, indent, dash, rest = ""] = listItem;
     return (
       <>
         <span>{indent}</span>

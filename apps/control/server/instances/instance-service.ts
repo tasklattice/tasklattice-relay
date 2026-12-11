@@ -680,7 +680,7 @@ export class InstanceService {
         },
         objectPermissions: {
           mcpServers: [],
-          vectorStores: objectPermissions.vectorStores,
+          ...(objectPermissions.vectorStores ? { vectorStores: objectPermissions.vectorStores } : {}),
         },
       });
       instanceKey = created.key;
@@ -1062,12 +1062,7 @@ export class InstanceService {
         await this.memories.detachFromAgent(id, actor);
       }
       if (input.durableMemoryId) {
-        const durableRuntime = durableMemoryRuntimeTypeForPlatform(
-          current.agentPlatform,
-        );
-        if (!durableRuntime) {
-          throw new Error(`Durable Memory is not supported for ${current.agentPlatform}.`);
-        }
+        const durableRuntime = current.agentPlatform;
         const rebindKey = `rebind:${id}:${input.durableMemoryId}:${Date.now()}`;
         const resolved = await this.memories.resolveForAgent({
           actorId: actor,

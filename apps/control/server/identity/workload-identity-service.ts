@@ -266,7 +266,7 @@ async function inspectSpireCluster(
           .map((item) => ({
             name: item.metadata?.name ?? "unknown",
             className: item.spec?.className ?? "",
-            hint: item.spec?.hint,
+            ...(item.spec?.hint !== undefined ? { hint: item.spec.hint } : {}),
             ttl: item.spec?.ttl || "1h",
             template: item.spec?.spiffeIDTemplate ?? "",
             selectorSummary: formatSelector(item.spec?.podSelector?.matchLabels),
@@ -373,7 +373,6 @@ function findPodForInstance(
     return { pod: managedPod, runtimeKind: "managed-a2a" };
   }
   return {
-    pod: undefined,
     runtimeKind: instance.sandboxName ? "openshell-sandbox" : "managed-a2a",
   };
 }
@@ -428,9 +427,9 @@ function buildIdentitySnapshot(
     attestationRule: matchingRule?.name ?? (isOpenShell ? "relay-openshell-sandbox-agents" : "relay-managed-a2a-agents"),
     attestationSelector: podUid ? `k8s:pod-uid:${podUid}` : null,
     ttl,
-    podName,
-    podUid,
-    podPhase,
+    ...(podName !== undefined ? { podName } : {}),
+    ...(podUid !== undefined ? { podUid } : {}),
+    ...(podPhase !== undefined ? { podPhase } : {}),
     socketMounted,
     workloadApiSocket: DEFAULT_WORKLOAD_SOCKET,
     svid: liveSvid,
@@ -446,7 +445,7 @@ async function probeSandboxLiveSvid(
       sandboxName,
       ["/usr/local/bin/tali-fabric", "spiffe-svid"],
       target,
-      { timeoutMs: 8000 },
+      { timeoutSeconds: 8 },
     );
     const raw = (exec.stdout || "").trim();
     if (!raw) return null;
@@ -456,19 +455,18 @@ async function probeSandboxLiveSvid(
     return {
       available: Boolean(parsed.available),
       type: "X.509-SVID",
-      spiffeId: typeof parsed.spiffeId === "string" ? parsed.spiffeId : undefined,
-      hint: typeof parsed.hint === "string" ? parsed.hint : undefined,
-      serialNumber: typeof parsed.serialNumber === "string" ? parsed.serialNumber : undefined,
-      fingerprintSha256:
-        typeof parsed.fingerprintSha256 === "string" ? parsed.fingerprintSha256 : undefined,
-      validAfter: typeof parsed.validAfter === "string" ? parsed.validAfter : undefined,
-      validUntil: typeof parsed.validUntil === "string" ? parsed.validUntil : undefined,
-      caValidUntil: typeof parsed.caValidUntil === "string" ? parsed.caValidUntil : undefined,
+      ...(typeof parsed.spiffeId === "string" ? { spiffeId: parsed.spiffeId } : {}),
+      ...(typeof parsed.hint === "string" ? { hint: parsed.hint } : {}),
+      ...(typeof parsed.serialNumber === "string" ? { serialNumber: parsed.serialNumber } : {}),
+      ...(typeof parsed.fingerprintSha256 === "string" ? { fingerprintSha256: parsed.fingerprintSha256 } : {}),
+      ...(typeof parsed.validAfter === "string" ? { validAfter: parsed.validAfter } : {}),
+      ...(typeof parsed.validUntil === "string" ? { validUntil: parsed.validUntil } : {}),
+      ...(typeof parsed.caValidUntil === "string" ? { caValidUntil: parsed.caValidUntil } : {}),
       jwtSupported: Boolean(parsed.jwtSupported),
-      jwtAudience: typeof parsed.jwtAudience === "string" ? parsed.jwtAudience : undefined,
-      jwtIssuer: typeof parsed.jwtIssuer === "string" ? parsed.jwtIssuer : undefined,
-      jwtValidUntil: typeof parsed.jwtValidUntil === "string" ? parsed.jwtValidUntil : undefined,
-      error: typeof parsed.error === "string" ? parsed.error : undefined,
+      ...(typeof parsed.jwtAudience === "string" ? { jwtAudience: parsed.jwtAudience } : {}),
+      ...(typeof parsed.jwtIssuer === "string" ? { jwtIssuer: parsed.jwtIssuer } : {}),
+      ...(typeof parsed.jwtValidUntil === "string" ? { jwtValidUntil: parsed.jwtValidUntil } : {}),
+      ...(typeof parsed.error === "string" ? { error: parsed.error } : {}),
     };
   } catch (error) {
     return {

@@ -328,7 +328,7 @@ function McpServers() {
         footer={<Button variant="outline" onClick={() => setCatalogOpen(false)}>Cancel</Button>}
       >
         <McpTemplateCatalog
-          category={searchParams.category}
+          {...(searchParams.category === undefined ? {} : { category: searchParams.category })}
           onCategoryChange={(next) => void navigate({
             to: "/$projectId/mcp-servers",
             params: { projectId },

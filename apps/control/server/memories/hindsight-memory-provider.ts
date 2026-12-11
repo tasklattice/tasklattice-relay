@@ -467,9 +467,9 @@ export class HindsightMemoryProvider implements MemoryProvider {
       ...(data.usage
         ? {
             usage: {
-              inputTokens: data.usage.input_tokens,
-              outputTokens: data.usage.output_tokens,
-              totalTokens: data.usage.total_tokens,
+              ...(data.usage.input_tokens !== undefined ? { inputTokens: data.usage.input_tokens } : {}),
+              ...(data.usage.output_tokens !== undefined ? { outputTokens: data.usage.output_tokens } : {}),
+              ...(data.usage.total_tokens !== undefined ? { totalTokens: data.usage.total_tokens } : {}),
             },
           }
         : {}),
@@ -695,7 +695,7 @@ export class HindsightMemoryProvider implements MemoryProvider {
         pending_consolidation?: number;
         last_consolidated_at?: string | null;
         last_memory_write_at?: string | null;
-      }>("get bank stats", "GET", `/v1/default/banks/${bank}/stats`).catch(() => ({})),
+      }>("get bank stats", "GET", `/v1/default/banks/${bank}/stats`).catch(() => undefined),
     ]);
 
     return {
@@ -716,14 +716,14 @@ export class HindsightMemoryProvider implements MemoryProvider {
         createdAt: item.created_at ?? null,
       })),
       stats: {
-        totalNodes: statsResp.total_nodes ?? 0,
-        totalLinks: statsResp.total_links ?? 0,
-        totalDocuments: statsResp.total_documents ?? 0,
-        totalObservations: statsResp.total_observations ?? 0,
-        pendingOperations: statsResp.pending_operations ?? 0,
-        pendingConsolidation: statsResp.pending_consolidation ?? 0,
-        lastConsolidatedAt: statsResp.last_consolidated_at ?? null,
-        lastMemoryWriteAt: statsResp.last_memory_write_at ?? null,
+        totalNodes: statsResp?.total_nodes ?? 0,
+        totalLinks: statsResp?.total_links ?? 0,
+        totalDocuments: statsResp?.total_documents ?? 0,
+        totalObservations: statsResp?.total_observations ?? 0,
+        pendingOperations: statsResp?.pending_operations ?? 0,
+        pendingConsolidation: statsResp?.pending_consolidation ?? 0,
+        lastConsolidatedAt: statsResp?.last_consolidated_at ?? null,
+        lastMemoryWriteAt: statsResp?.last_memory_write_at ?? null,
       },
     };
   }

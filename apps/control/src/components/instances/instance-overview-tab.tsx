@@ -169,7 +169,7 @@ function ResourceDonutCard({
           percent={percent}
           accentClass={accentClass}
           label={unitLabel}
-          loading={loading}
+          loading={loading ?? false}
         />
         <dl className="min-w-0 flex-1 space-y-2.5 text-xs">
           {metrics.map((row) => (
