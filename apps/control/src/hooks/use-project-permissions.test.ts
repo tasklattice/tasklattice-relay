@@ -135,6 +135,7 @@ describe("permissionsForCapabilities", () => {
   });
 
   it("does not conflate configuration, interaction, terminal, and audit access", () => {
+    expect(permissionsForCapabilities(["CAP_AUDIT_VIEW"]).canViewAuditLogs).toBe(false);
     expect(permissionsForCapabilities([
       "CAP_AGENT_INSTANCE_INTERACT",
       "CAP_AUDIT_DETAIL_VIEW",

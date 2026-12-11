@@ -15,7 +15,7 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    await requireProjectRole(event.req, ["admin"]);
+    await requireProjectRole(event.req, ["admin", "auditor"]);
     const includeSensitiveContent = new URL(event.req.url).searchParams.get(
       "include_sensitive",
     ) === "true";

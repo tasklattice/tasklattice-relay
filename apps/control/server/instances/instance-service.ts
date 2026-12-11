@@ -209,7 +209,10 @@ export class InstanceService {
       : this.runner.getSandboxAudit(agent.sandboxName);
   }
 
-  async getProjectSandboxAudit(instanceId?: string): Promise<{
+  async getProjectSandboxAudit(
+    instanceId?: string,
+    { includeSensitiveContent = false } = {},
+  ): Promise<{
     data: Array<SandboxAuditEvent & {
       instanceId: string;
       instanceName: string;
@@ -246,7 +249,9 @@ export class InstanceService {
           return {
             agent,
             events: [] as SandboxAuditEvent[],
-            error: error instanceof Error ? error.message : "Unable to read sandbox audit events.",
+            error: includeSensitiveContent && error instanceof Error
+              ? error.message
+              : "Unable to read sandbox audit events.",
           };
         }
       }),
@@ -255,8 +260,15 @@ export class InstanceService {
     const data = results
       .flatMap(({ agent, events }) =>
         events.map((event) => ({
-          ...event,
           id: `${agent.id}:${event.id}`,
+          timestamp: event.timestamp,
+          source: event.source,
+          category: event.category,
+          severity: event.severity,
+          decision: event.decision,
+          ...(event.policy ? { policy: event.policy } : {}),
+          summary: includeSensitiveContent ? event.summary : "",
+          raw: includeSensitiveContent ? event.raw : "",
           instanceId: agent.id,
           instanceName: agent.name,
           sandboxName: agent.sandboxName,

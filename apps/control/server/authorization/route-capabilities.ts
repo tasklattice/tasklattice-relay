@@ -813,7 +813,7 @@ export function projectRouteAdmissionPolicy(
       return policy("PROJECT", [requirement("CAP_AUDIT_EXPORT", "AuditLog")]);
     }
     if (tail.length === 2 && tail[1] === "sandbox" && method === "GET") {
-      return policy("PROJECT", [requirement("CAP_AUDIT_DETAIL_VIEW", "AuditLog")]);
+      return policy("PROJECT", [requirement("CAP_AUDIT_DETAIL_VIEW", "AuditLog")], undefined, "AUDIT_LOG_LIST");
     }
     if (tail.length === 1 && method === "GET") {
       return policy(

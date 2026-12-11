@@ -17,7 +17,7 @@ Set the Project boundary, enable the team, and remain accountable for resources,
 ## Operate with evidence
 
 - **Watch usage, cost, and quota.** Compare spend and activity with the Project budget. Investigate attribution gaps instead of treating missing usage as zero risk. [Open Cost](/__project__/cost).
-- **Review decisions and activity.** Use traces for execution behavior and Audit Logs for administrative actions, authorization decisions, and retained metadata. [Open Audit Logs](/__project__/audit-logs).
+- **Investigate runtime issues.** Use traces to inspect Agent execution. Switch to Auditor to review project audit evidence. [Open Traces](/__project__/traces).
 - **Handle destructive changes deliberately.** Project and Instance deletion can affect isolated resources. Review impact, preserve required evidence, and communicate a recovery plan first. [Open Project Settings](/__project__/setting).
 
 > **Administrator is an accountable role.** It is not a shortcut around service-only approval execution. Use the narrowest human role for day-to-day work and keep administrative activity auditable.

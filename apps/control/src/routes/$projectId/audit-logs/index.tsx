@@ -1,4 +1,5 @@
 import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
+import { useTranslation } from "react-i18next";
 import {
   useCallback,
   useEffect,
@@ -60,6 +61,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
@@ -212,7 +215,8 @@ function AuditFiltersPopover({
   );
 }
 
-function RestrictedAuditLogs() {
+function RestrictedAuditLogs({ isAuditor }: { isAuditor: boolean }) {
+  const { t } = useTranslation("auditLogs");
   return (
     <section
       className="mx-auto max-w-xl rounded-lg border bg-background p-6"
@@ -220,11 +224,10 @@ function RestrictedAuditLogs() {
     >
       <ShieldCheck className="size-8 text-muted-foreground" />
       <h1 id="audit-logs-restricted" className="mt-4 font-display text-2xl font-semibold leading-tight tracking-[-0.02em]">
-        Audit Logs are restricted
+        {t("restricted.title")}
       </h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Only Project administrators can review user activity, authorization
-        decisions, and retained request metadata for this Project.
+        {t(isAuditor ? "restricted.missingPermission" : "restricted.switchRole")}
       </p>
     </section>
   );
@@ -299,8 +302,31 @@ function MobileAuditLogList({
 }
 
 function AuditLogsPage() {
+  const { projectId } = Route.useParams();
+  const isAuditor = useActiveProjectRole(projectId) === "ROLE_AUDITOR";
   const { currentProject } = useProject();
   const permissions = useProjectPermissions();
+  if (!isAuditor || !permissions.canViewAuditLogs || currentProject?.id !== projectId) {
+    return <RestrictedAuditLogs isAuditor={isAuditor} />;
+  }
+
+  return (
+    <AuditLogsWorkspace
+      key={projectId}
+      projectId={projectId}
+      canExport={currentProject.effectiveCapabilities?.includes("CAP_AUDIT_EXPORT") ?? false}
+    />
+  );
+}
+
+function AuditLogsWorkspace({
+  projectId,
+  canExport,
+}: {
+  projectId: string;
+  canExport: boolean;
+}) {
+  const { t } = useTranslation("auditLogs");
   const scope = useProjectQueryScope();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -321,7 +347,7 @@ function AuditLogsPage() {
     queryKey: scope.key("sandbox-audit-logs", selectedSandboxId),
     queryFn: () =>
       api.listSandboxAuditLogs(selectedSandboxId === "all" ? undefined : selectedSandboxId),
-    enabled: permissions.canViewAuditLogs && activeView === "sandbox",
+    enabled: activeView === "sandbox",
     staleTime: 5_000,
     refetchInterval: activeView === "sandbox" && sandboxLive ? 5_000 : false,
     refetchIntervalInBackground: false,
@@ -359,7 +385,7 @@ function AuditLogsPage() {
   const logs = useQuery({
     queryKey: scope.key("audit-logs", request),
     queryFn: () => api.listAuditLogs(request),
-    enabled: permissions.canViewAuditLogs && activeView === "control-plane",
+    enabled: activeView === "control-plane",
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
@@ -394,7 +420,6 @@ function AuditLogsPage() {
   };
   const previousPage = () => setPageIndex((current) => Math.max(0, current - 1));
   const exportLogs = async () => {
-    if (!currentProject) return;
     setExporting(true);
     try {
       const exported = await api.exportAuditLogs({
@@ -426,20 +451,22 @@ function AuditLogsPage() {
     || filters.timeRange !== defaultAuditLogFilters.timeRange
     || countAdvancedAuditFilters(filters) > 0;
 
-  if (!currentProject) {
-    return (
-      <div className="grid min-h-72 place-items-center text-sm text-muted-foreground">
-        Loading Project audit logs…
-      </div>
-    );
-  }
-  if (!permissions.canViewAuditLogs) return <RestrictedAuditLogs />;
-
   return (
-    <div className="space-y-5">
+    <Tabs
+      value={activeView}
+      activationMode="manual"
+      className="gap-5"
+      onValueChange={(view) => void navigate({
+        search: view === "sandbox" ? {
+          view,
+          ...(search.instanceId ? { instanceId: search.instanceId } : {}),
+        } : {},
+        replace: true,
+      })}
+    >
       <PageHeader
-        title="Audit Logs"
-        actions={activeView === "control-plane" ? (
+        title={t("title")}
+        actions={!canExport ? null : activeView === "control-plane" ? (
           <Button
             type="button"
             variant="outline"
@@ -447,7 +474,7 @@ function AuditLogsPage() {
             onClick={() => void exportLogs()}
           >
             {exporting ? <Spinner /> : <Download />}
-            {exporting ? "Preparing CSV" : "Export CSV"}
+            {t(exporting ? "preparingCsv" : "exportCsv")}
           </Button>
         ) : (
           <Button
@@ -457,235 +484,201 @@ function AuditLogsPage() {
             onClick={exportSandboxLogs}
           >
             <Download />
-            Export CSV
+            {t("exportCsv")}
           </Button>
         )}
       />
 
-      <div role="tablist" aria-label="Audit log views" className="flex items-center gap-1 border-b">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === "control-plane"}
-          className={
-            activeView === "control-plane"
-              ? "border-b-2 border-primary px-3.5 py-2.5 text-sm font-medium text-foreground"
-              : "border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-          }
-          onClick={() => void navigate({ search: {}, replace: true })}
-        >
-          Control Plane
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === "sandbox"}
-          className={
-            activeView === "sandbox"
-              ? "border-b-2 border-primary px-3.5 py-2.5 text-sm font-medium text-foreground"
-              : "border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-          }
-          onClick={() =>
+      <TabsList variant="line" aria-label={t("views")} className="w-full justify-start">
+        <TabsTrigger value="control-plane">{t("controlPlane")}</TabsTrigger>
+        <TabsTrigger value="sandbox">{t("sandboxRuntime")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="sandbox">
+        <SandboxAuditView
+          events={sandboxAudit.data?.data ?? []}
+          error={sandboxAudit.error instanceof Error ? sandboxAudit.error : null}
+          isFetching={sandboxAudit.isFetching}
+          isPending={sandboxAudit.isPending}
+          live={sandboxLive}
+          onLiveChange={setSandboxLive}
+          onRefresh={() => void sandboxAudit.refetch()}
+          onSelectInstance={(instanceId) =>
             void navigate({
               search: {
                 view: "sandbox",
-                ...(search.instanceId ? { instanceId: search.instanceId } : {}),
+                ...(instanceId !== "all" ? { instanceId } : {}),
               },
               replace: true,
             })
           }
-        >
-          Sandbox Runtime
-        </button>
-      </div>
-
-      {activeView === "sandbox" ? (
-        <div role="tabpanel" aria-label="Sandbox Runtime Audit">
-          <SandboxAuditView
-            events={sandboxAudit.data?.data ?? []}
-            error={sandboxAudit.error instanceof Error ? sandboxAudit.error : null}
-            isFetching={sandboxAudit.isFetching}
-            isPending={sandboxAudit.isPending}
-            live={sandboxLive}
-            onLiveChange={setSandboxLive}
-            onRefresh={() => void sandboxAudit.refetch()}
-            onSelectInstance={(instanceId) =>
-              void navigate({
-                search: {
-                  view: "sandbox",
-                  ...(instanceId !== "all" ? { instanceId } : {}),
-                },
-                replace: true,
-              })
-            }
-            projectId={currentProject.id}
-            sandboxes={sandboxAudit.data?.sandboxes ?? []}
-            selectedInstanceId={selectedSandboxId}
-          />
-        </div>
-      ) : (
-      <Card variant="data">
-        <CardHeader className="border-b py-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="relative min-w-[240px] flex-1 max-w-md">
-              <span className="sr-only">Search audit logs</span>
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={filters.query}
-                onChange={(event) => changeFilters({
-                  ...filters,
-                  query: event.target.value,
-                })}
-                placeholder="Search actor, action, object, or request ID"
-                className="h-9 pl-9"
-              />
-            </label>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Select
-                value={filters.timeRange}
-                onValueChange={(timeRange) => changeFilters({
-                  ...filters,
-                  timeRange: timeRange as AuditTimeRange,
-                })}
-              >
-                <SelectTrigger className="h-9 w-40"><SelectValue aria-label="Time range" /></SelectTrigger>
-                <SelectContent>
-                  {timeRanges.map((range) => (
-                    <SelectItem key={range.value} value={range.value}>{range.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <AuditFiltersPopover
-                facets={logs.data?.facets ?? emptyFacets}
-                filters={filters}
-                onChange={changeFilters}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-9"
-                disabled={logs.isFetching}
-                aria-label="Refresh audit logs"
-                onClick={() => setRefreshTick((current) => current + 1)}
-              >
-                {logs.isFetching ? <Spinner /> : <RefreshCw />}
-              </Button>
-            </div>
-          </div>
-          <div className="mt-2.5 flex min-h-6 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span aria-live="polite" className="tabular-nums">
-              {logs.isPending
-                ? "Loading events…"
-                : totalCount
-                  ? `${firstVisible}–${lastVisible} of ${totalCount} events`
-                  : "0 events"}
-            </span>
-            {hasFilters ? (
-              <Button type="button" size="xs" variant="ghost" onClick={resetFilters}>
-                <X />Clear filters
-              </Button>
-            ) : null}
-          </div>
-        </CardHeader>
-
-        <CardContent className="px-0">
-          {logs.isPending ? (
-            <div className="divide-y" aria-label="Loading audit events">
-              {[0, 1, 2, 3, 4].map((item) => (
-                <div
-                  key={item}
-                  className="grid min-h-16 grid-cols-[7rem_1fr_4rem] items-center gap-3 px-4 lg:min-h-11 lg:grid-cols-[12rem_1fr_7rem_1.4fr_6.75rem]"
+          projectId={projectId}
+          sandboxes={sandboxAudit.data?.sandboxes ?? []}
+          selectedInstanceId={selectedSandboxId}
+        />
+      </TabsContent>
+      <TabsContent value="control-plane" asChild>
+        <Card variant="data">
+          <CardHeader className="border-b py-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="relative min-w-[240px] flex-1 max-w-md">
+                <span className="sr-only">Search audit logs</span>
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={filters.query}
+                  onChange={(event) => changeFilters({
+                    ...filters,
+                    query: event.target.value,
+                  })}
+                  placeholder="Search actor, action, object, or request ID"
+                  className="h-9 pl-9"
+                />
+              </label>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Select
+                  value={filters.timeRange}
+                  onValueChange={(timeRange) => changeFilters({
+                    ...filters,
+                    timeRange: timeRange as AuditTimeRange,
+                  })}
                 >
-                  <span className="h-2.5 rounded-sm bg-muted" />
-                  <span className="h-2.5 rounded-sm bg-muted/80" />
-                  <span className="h-2.5 rounded-sm bg-muted/70" />
-                </div>
-              ))}
-            </div>
-          ) : logs.error ? (
-            <div role="alert" className="m-5 border-l-2 border-destructive bg-destructive/5 p-4">
-              <p className="text-sm font-medium text-destructive">
-                Audit events could not be loaded.
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">{logs.error.message}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => void logs.refetch()}
-              >
-                <RefreshCw />Try again
-              </Button>
-            </div>
-          ) : events.length ? (
-            <>
-              <AuditLogTable
-                direction={direction}
-                events={events}
-                onClose={closeSelectedEvent}
-                onDirectionChange={changeDirection}
-                onSelect={selectEvent}
-                selectedEventId={selectedEvent?.id}
-              />
-              <MobileAuditLogList
-                events={events}
-                onClose={closeSelectedEvent}
-                onSelect={selectEvent}
-                selectedEventId={selectedEvent?.id}
-              />
-              <div className="flex min-h-14 items-center justify-between gap-3 border-t px-4">
-                <p className="text-xs text-muted-foreground">
-                  Page {pageIndex + 1}
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pageIndex === 0 || logs.isFetching}
-                    onClick={previousPage}
-                  >
-                    <ChevronLeft />
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!logs.data?.nextCursor || logs.isFetching}
-                    onClick={nextPage}
-                  >
-                    Next
-                    <ChevronRight />
-                  </Button>
-                </div>
+                  <SelectTrigger className="h-9 w-40"><SelectValue aria-label="Time range" /></SelectTrigger>
+                  <SelectContent>
+                    {timeRanges.map((range) => (
+                      <SelectItem key={range.value} value={range.value}>{range.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <AuditFiltersPopover
+                  facets={logs.data?.facets ?? emptyFacets}
+                  filters={filters}
+                  onChange={changeFilters}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  disabled={logs.isFetching}
+                  aria-label="Refresh audit logs"
+                  onClick={() => setRefreshTick((current) => current + 1)}
+                >
+                  {logs.isFetching ? <Spinner /> : <RefreshCw />}
+                </Button>
               </div>
-            </>
-          ) : (
-            <div className="grid min-h-72 place-items-center px-6 py-12 text-center">
-              <div>
-                <Filter className="mx-auto size-7 text-muted-foreground" />
-                <h2 className="mt-4 font-medium">No matching audit events</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Adjust the search, time range, or advanced filters.
+            </div>
+            <div className="mt-2.5 flex min-h-6 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span aria-live="polite" className="tabular-nums">
+                {logs.isPending
+                  ? "Loading events…"
+                  : totalCount
+                    ? `${firstVisible}–${lastVisible} of ${totalCount} events`
+                    : "0 events"}
+              </span>
+              {hasFilters ? (
+                <Button type="button" size="xs" variant="ghost" onClick={resetFilters}>
+                  <X />Clear filters
+                </Button>
+              ) : null}
+            </div>
+          </CardHeader>
+
+          <CardContent className="px-0">
+            {logs.isPending ? (
+              <div className="divide-y" aria-label="Loading audit events">
+                {[0, 1, 2, 3, 4].map((item) => (
+                  <div
+                    key={item}
+                    className="grid min-h-16 grid-cols-[7rem_1fr_4rem] items-center gap-3 px-4 lg:min-h-11 lg:grid-cols-[12rem_1fr_7rem_1.4fr_6.75rem]"
+                  >
+                    <span className="h-2.5 rounded-sm bg-muted" />
+                    <span className="h-2.5 rounded-sm bg-muted/80" />
+                    <span className="h-2.5 rounded-sm bg-muted/70" />
+                  </div>
+                ))}
+              </div>
+            ) : logs.error ? (
+              <div role="alert" className="m-5 border-l-2 border-destructive bg-destructive/5 p-4">
+                <p className="text-sm font-medium text-destructive">
+                  Audit events could not be loaded.
                 </p>
+                <p className="mt-1 text-xs text-muted-foreground">{logs.error.message}</p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="mt-4"
-                  onClick={resetFilters}
+                  className="mt-3"
+                  onClick={() => void logs.refetch()}
                 >
-                  Clear filters
+                  <RefreshCw />Try again
                 </Button>
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      )}
-    </div>
+            ) : events.length ? (
+              <>
+                <AuditLogTable
+                  direction={direction}
+                  events={events}
+                  onClose={closeSelectedEvent}
+                  onDirectionChange={changeDirection}
+                  onSelect={selectEvent}
+                  selectedEventId={selectedEvent?.id}
+                />
+                <MobileAuditLogList
+                  events={events}
+                  onClose={closeSelectedEvent}
+                  onSelect={selectEvent}
+                  selectedEventId={selectedEvent?.id}
+                />
+                <div className="flex min-h-14 items-center justify-between gap-3 border-t px-4">
+                  <p className="text-xs text-muted-foreground">
+                    Page {pageIndex + 1}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={pageIndex === 0 || logs.isFetching}
+                      onClick={previousPage}
+                    >
+                      <ChevronLeft />
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!logs.data?.nextCursor || logs.isFetching}
+                      onClick={nextPage}
+                    >
+                      Next
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="grid min-h-72 place-items-center px-6 py-12 text-center">
+                <div>
+                  <Filter className="mx-auto size-7 text-muted-foreground" />
+                  <h2 className="mt-4 font-medium">No matching audit events</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Adjust the search, time range, or advanced filters.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    onClick={resetFilters}
+                  >
+                    Clear filters
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
   );
 }

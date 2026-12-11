@@ -261,6 +261,17 @@ describe("Project route capability declarations", () => {
     ]);
   });
 
+  it("allows project sandbox evidence with the audit detail capability and protects raw content", () => {
+    const path = "/api/v1/projects/individual/audit-logs/sandbox";
+    const auditPolicy = projectRouteAdmissionPolicy("GET", path)!;
+    expect(auditPolicy.requirements.map(({ capability }) => capability)).toEqual(["CAP_AUDIT_DETAIL_VIEW"]);
+    expect(conditionalRequestRequirements(auditPolicy, new URL(`https://tali.test${path}`))).toEqual([]);
+    expect(conditionalRequestRequirements(
+      auditPolicy,
+      new URL(`https://tali.test${path}?include_sensitive=true`),
+    ).map(({ capability }) => capability)).toEqual(["CAP_AUDIT_SENSITIVE_CONTENT_VIEW"]);
+  });
+
   it("separates interaction credentials from Instance configuration", () => {
     expect(projectRouteAdmissionPolicy(
       "GET",

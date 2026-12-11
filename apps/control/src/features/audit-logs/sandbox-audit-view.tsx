@@ -164,7 +164,7 @@ function SandboxAuditDetailPanel({
               </Badge>
             ) : null}
           </div>
-          <p className="text-sm font-medium text-foreground">{event.summary}</p>
+          {event.summary ? <p className="text-sm font-medium text-foreground">{event.summary}</p> : null}
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm" className="h-8 text-xs">
@@ -222,7 +222,7 @@ function SandboxAuditDetailPanel({
         </div>
       </dl>
 
-      <div className="mt-3 overflow-hidden rounded-md border bg-background">
+      {event.raw ? <div className="mt-3 overflow-hidden rounded-md border bg-background">
         <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-1.5">
           <span className="text-[11px] font-medium text-muted-foreground">Raw event</span>
           <Button
@@ -239,7 +239,7 @@ function SandboxAuditDetailPanel({
         <pre className="max-h-56 overflow-auto p-3 font-mono text-[11px] leading-5 text-foreground">
           {formattedRaw}
         </pre>
-      </div>
+      </div> : null}
     </div>
   );
 }
@@ -308,6 +308,7 @@ export function SandboxAuditView({
   const [timeRange, setTimeRange] = useState<SandboxAuditTimeRange>("24h");
   const [direction, setDirection] = useState<PlatformAuditSortDirection>("desc");
   const [selectedEventId, setSelectedEventId] = useState<string>();
+  const showSummary = events.some((event) => Boolean(event.summary));
 
   const timeFiltered = useMemo(() => {
     const rangeMs =
@@ -538,7 +539,7 @@ export function SandboxAuditView({
                     <th scope="col" className="w-40 px-3 py-2.5">Category</th>
                     <th scope="col" className="w-36 px-3 py-2.5">Policy</th>
                     <th scope="col" className="w-28 px-3 py-2.5">Decision</th>
-                    <th scope="col" className="px-3 py-2.5">Summary</th>
+                    {showSummary ? <th scope="col" className="px-3 py-2.5">Summary</th> : null}
                     <th scope="col" className="w-10 px-3 py-2.5">
                       <span className="sr-only">Details</span>
                     </th>
@@ -594,11 +595,13 @@ export function SandboxAuditView({
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <DecisionMark decision={event.decision} />
                           </td>
-                          <td className="px-3 py-2.5">
-                            <span className="block truncate text-xs text-foreground">
-                              {event.summary}
-                            </span>
-                          </td>
+                          {showSummary ? (
+                            <td className="px-3 py-2.5">
+                              <span className="block truncate text-xs text-foreground">
+                                {event.summary}
+                              </span>
+                            </td>
+                          ) : null}
                           <td className="px-3 py-2.5 text-right">
                             <ChevronRight
                               className={cn(
@@ -610,7 +613,7 @@ export function SandboxAuditView({
                         </tr>
                         {selected ? (
                           <tr>
-                            <td colSpan={7} className="p-0">
+                            <td colSpan={showSummary ? 7 : 6} className="p-0">
                               <SandboxAuditDetailPanel
                                 event={event}
                                 projectId={projectId}

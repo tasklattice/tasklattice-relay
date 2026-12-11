@@ -47,7 +47,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { useIsAgentDeveloper } from "@/hooks/use-is-agent-developer";
+import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -63,6 +63,7 @@ import { hermesChatRoute, hermesConversationId } from "@/features/works/hermes-c
 import { PersonalHermesChat } from "@/features/works/personal-hermes-chat";
 import { CreateProjectSheet } from "@/components/project/create-project-sheet";
 import { ProjectSwitcher } from "@/components/project/project-switcher";
+import type { BuiltinRoleId } from "@tali/contracts";
 import {
   Toast,
   ToastClose,
@@ -118,7 +119,7 @@ type NavItemDefinition = {
 
 type NavGroupDefinition = {
   items: NavItemDefinition[];
-  labelKey: "agents" | "resources" | "governance" | "observability";
+  labelKey: "agents" | "resources" | "governance" | "observability" | "evidence";
 };
 
 const worksNavigationItem: NavItemDefinition = {
@@ -161,7 +162,6 @@ export const navGroups: NavGroupDefinition[] = [
     labelKey: "observability",
     items: [
       { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
-      { icon: FileClock, labelKey: "auditLogs", to: "/$projectId/audit-logs" },
       { icon: CircleDollarSign, labelKey: "cost", to: "/$projectId/cost" },
     ],
   },
@@ -194,6 +194,25 @@ export const developerNavGroups: NavGroupDefinition[] = [
     ],
   },
 ];
+
+const auditorNavGroups: NavGroupDefinition[] = [
+  {
+    labelKey: "evidence",
+    items: [
+      { icon: FileClock, labelKey: "auditLogs", to: "/$projectId/audit-logs" },
+      { icon: Waypoints, labelKey: "traces", to: "/$projectId/traces" },
+    ],
+  },
+];
+
+export function navigationGroupsForRole(role: BuiltinRoleId | null) {
+  switch (role) {
+    case "ROLE_USER": return [];
+    case "ROLE_AUDITOR": return auditorNavGroups;
+    case "ROLE_AGENT_DEVELOPER": return developerNavGroups;
+    default: return navGroups;
+  }
+}
 
 export function itemIsActive(item: NavItemDefinition, pathname: string, projectId: string) {
   const target = item.to.replace("$projectId", encodeURIComponent(projectId));
@@ -290,21 +309,14 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
   const [toastProject, setToastProject] = useState("");
   const projectId = currentProject?.id ?? "proj1";
   const permissions = useProjectPermissions();
-  const { active: activeAccess } = useAccessContext();
-  const selectedRole = activeAccess?.level === "project"
-    && activeAccess.resourceId === currentProject?.id
-    ? activeAccess.roleId
-    : null;
+  const selectedRole = useActiveProjectRole(projectId);
   const activeUserContext = selectedRole
     ? selectedRole === "ROLE_USER"
     : currentProject?.activeRole === "user";
-  const activeDeveloperContext = useIsAgentDeveloper(projectId);
+  const visibleNavGroups = navigationGroupsForRole(selectedRole);
   const canViewQuota = Boolean(
     currentProject?.effectiveCapabilities?.includes("CAP_PROJECT_QUOTA_VIEW"),
   );
-  const visibleNavGroups = activeDeveloperContext
-    ? developerNavGroups
-    : navGroups;
   return (
     <>
       <Sidebar
@@ -371,7 +383,7 @@ function ProjectSidebar({ createProjectOpen, logout, onCreateProjectOpenChange, 
             </nav>
           )}
         </SidebarContent>
-        {!worksSidebarRef && currentProject && !activeUserContext ? (
+        {!worksSidebarRef && currentProject && !activeUserContext && selectedRole !== "ROLE_AUDITOR" ? (
           <SidebarBudgetCard
             projectId={currentProject.id}
             collapsed={!isMobile && state === "collapsed"}

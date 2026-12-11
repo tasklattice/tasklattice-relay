@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformPrincipal } from "./auth";
+import type { PrismaClient } from "../generated/prisma/client";
 import { createTestPrisma } from "../test/prisma";
 import { AccessContextService } from "./access-context-service";
 import { errorResponse } from "../http/responses";
@@ -15,7 +16,7 @@ const user = {
 
 async function createPrincipal(
   sessionId: string,
-): Promise<{ auth: PlatformPrincipal; service: AccessContextService }> {
+): Promise<{ auth: PlatformPrincipal; service: AccessContextService; db: PrismaClient }> {
   const db = createTestPrisma();
   await db.authSession.create({
     data: {
@@ -28,12 +29,16 @@ async function createPrincipal(
   return {
     auth: { sessionId, user },
     service: new AccessContextService(db),
+    db,
   };
 }
 
 describe("AccessContextService", () => {
   it("lists each assigned Platform, Department, and Project role as an entry option", async () => {
-    const { auth, service } = await createPrincipal("access-options");
+    const { auth, service, db } = await createPrincipal("access-options");
+    await db.projectMemberRoleAssignment.create({
+      data: { projectId: "individual", userId: auth.user.id, role: "auditor" },
+    });
 
     const state = await service.get(auth);
 
@@ -60,6 +65,12 @@ describe("AccessContextService", () => {
         resourceId: "individual",
         roleId: "ROLE_AGENT_DEVELOPER",
         target: "/individual",
+      }),
+      expect.objectContaining({
+        level: "project",
+        resourceId: "individual",
+        roleId: "ROLE_AUDITOR",
+        target: "/individual/audit-logs",
       }),
     ]));
   });

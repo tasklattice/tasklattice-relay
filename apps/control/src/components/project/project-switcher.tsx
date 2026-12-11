@@ -211,7 +211,8 @@ export function ProjectSwitcher({
         storeProjectId(selected.resourceId);
       }
       setOpen(false);
-      await router.navigate({ href: selected.target });
+      // A role switch must reload project capabilities and data for the new access context.
+      await router.navigate({ href: selected.target, reloadDocument: true });
     } catch (reason) {
       setSwitchError(
         reason instanceof Error

@@ -64,6 +64,39 @@ describe("Project Runtime Target availability", () => {
   });
 });
 
+describe("Project sandbox audit", () => {
+  it("preserves evidence metadata while excluding sensitive runtime content by default", async () => {
+    const setup = await configuredService();
+    const instance = await createConfiguredInstance(setup);
+    vi.mocked(setup.runner.getSandboxAudit).mockResolvedValue([{
+      id: "audit-1",
+      timestamp: "2026-12-11T02:00:00.000Z",
+      source: "sandbox",
+      category: "network",
+      severity: "MED",
+      decision: "DENIED",
+      policy: "egress-policy",
+      summary: "Sensitive runtime message",
+      raw: "Sensitive raw event",
+    }]);
+
+    const metadata = await setup.service.getProjectSandboxAudit(instance.id);
+    expect(metadata.data).toEqual([expect.objectContaining({
+      instanceId: instance.id,
+      category: "network",
+      decision: "DENIED",
+      policy: "egress-policy",
+      summary: "",
+      raw: "",
+    })]);
+    const full = await setup.service.getProjectSandboxAudit(instance.id, { includeSensitiveContent: true });
+    expect(full.data[0]).toMatchObject({
+      summary: "Sensitive runtime message",
+      raw: "Sensitive raw event",
+    });
+  });
+});
+
 describe("Instance lifecycle reconciliation", () => {
   const now = new Date().toISOString();
   const agent: Agent = {

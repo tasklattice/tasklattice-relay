@@ -44,8 +44,7 @@ export function permissionsForCapabilities(
     canReextractMemory: granted.has("CAP_AGENT_MEMORY_SESSION_INDEX_MANAGE"),
     canViewMemoryOutbox: granted.has("CAP_AGENT_MEMORY_INDEX_STATUS_VIEW"),
     canReplayMemoryOutbox: granted.has("CAP_AGENT_MEMORY_INDEX_REBUILD"),
-    canViewAuditLogs:
-      granted.has("CAP_AUDIT_VIEW") || granted.has("CAP_AUDIT_DETAIL_VIEW"),
+    canViewAuditLogs: granted.has("CAP_AUDIT_DETAIL_VIEW"),
     canViewResources: [
       "CAP_SKILL_VIEW",
       "CAP_MCP_SERVER_VIEW",

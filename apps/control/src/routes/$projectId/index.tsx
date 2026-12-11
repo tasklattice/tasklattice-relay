@@ -22,6 +22,7 @@ import {
   UsageChartCard,
 } from "@/features/project-overview/project-overview";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
+import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { DeveloperHome } from "@/features/expert-agents/developer-home";
@@ -48,11 +49,13 @@ function detectedTimezone(): string {
 }
 
 function ProjectHome() {
-  const { currentProject } = useProject();
-  const { active } = useAccessContext();
   const { projectId } = Route.useParams();
-  if (currentProject && active?.level === "project" && active.resourceId === projectId && active.roleId === "ROLE_USER") {
+  const role = useActiveProjectRole(projectId);
+  if (role === "ROLE_USER") {
     return <Navigate to={hermesChatRoute} params={{ projectId, conversationId: undefined }} replace />;
+  }
+  if (role === "ROLE_AUDITOR") {
+    return <Navigate to="/$projectId/audit-logs" params={{ projectId }} search={{}} replace />;
   }
   return <><ProjectRuntimeStatus /><ProjectHomeContent /></>;
 }

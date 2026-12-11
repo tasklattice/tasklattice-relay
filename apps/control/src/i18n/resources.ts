@@ -5,6 +5,7 @@ import { traces } from "./locales/traces";
 import { cost } from "./locales/cost";
 import { memory } from "./locales/memory";
 import { contextualHelp } from "./locales/contextualHelp";
+import { auditLogs } from "./locales/auditLogs";
 
 const enUS = {
   skills: {
@@ -707,7 +708,7 @@ const zhCN = {
         capabilityToolbox: "能力工具箱",
         develop: "开发",
         deliver: "交付",
-        evidence: "运行记录",
+        evidence: "审计证据",
         agents: "智能体",
         governance: "治理",
         observability: "观测与成本",
@@ -1193,7 +1194,7 @@ const zhTW = {
         capabilityToolbox: "能力工具箱",
         develop: "開發",
         deliver: "交付",
-        evidence: "執行記錄",
+        evidence: "稽核證據",
         agents: "智能体",
         governance: "治理",
         observability: "观测与成本",
@@ -1482,6 +1483,7 @@ export const i18nResources = {
     cost: cost["en-US"],
     memory: memory["en-US"],
     contextualHelp: contextualHelp["en-US"],
+    auditLogs: auditLogs["en-US"],
   },
   "zh-CN": {
     ...zhCN,
@@ -1492,6 +1494,7 @@ export const i18nResources = {
     cost: cost["zh-CN"],
     memory: memory["zh-CN"],
     contextualHelp: contextualHelp["zh-CN"],
+    auditLogs: auditLogs["zh-CN"],
   },
   "zh-TW": {
     ...zhTW,
@@ -1502,5 +1505,6 @@ export const i18nResources = {
     cost: cost["zh-TW"],
     memory: memory["zh-TW"],
     contextualHelp: contextualHelp["zh-TW"],
+    auditLogs: auditLogs["zh-TW"],
   },
 } as const;

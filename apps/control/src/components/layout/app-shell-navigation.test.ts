@@ -4,6 +4,7 @@ import {
   developerNavGroups,
   itemIsActive,
   navGroups,
+  navigationGroupsForRole,
   navigationItemAvailable,
   routeIsGlobal,
   routeUsesFullBleedLayout,
@@ -23,10 +24,20 @@ describe("Project control-plane navigation", () => {
       ["instances", "personas", "agentGarden"],
       ["mcpConnections", "skills", "vectorDatabases", "memory"],
       ["accessPolicies", "runtimePolicies", "workloadIdentity"],
-      ["traces", "auditLogs", "cost"],
+      ["traces", "cost"],
     ]);
     expect(navGroups.flatMap((group) => group.items.map((item) => item.labelKey))).not.toContain("home");
     expect(navGroups.flatMap((group) => group.items.map((item) => item.labelKey))).not.toContain("overview");
+  });
+
+  it("gives the active Auditor a dedicated evidence navigation", () => {
+    const groups = navigationGroupsForRole("ROLE_AUDITOR");
+    expect(groups.map(({ labelKey }) => labelKey)).toEqual(["evidence"]);
+    expect(groups[0]?.items.map(({ labelKey }) => labelKey)).toEqual(["auditLogs", "traces"]);
+    for (const role of ["ROLE_PROJECT_ADMIN", "ROLE_AGENT_DEVELOPER", "ROLE_REVIEWER", "ROLE_USER"] as const) {
+      expect(navigationGroupsForRole(role).flatMap(({ items }) => items.map(({ labelKey }) => labelKey)))
+        .not.toContain("auditLogs");
+    }
   });
 
   it("keeps Memory and Resources in the exact same group for both administrators and developers", () => {
@@ -74,7 +85,7 @@ describe("Project control-plane navigation", () => {
       ["智能体", "角色设定", "智能体目录"],
       ["MCP 服务", "技能", "向量数据库", "记忆"],
       ["访问策略", "运行时策略", "工作负载身份"],
-      ["追踪记录", "审计日志", "成本"],
+      ["追踪记录", "成本"],
     ]);
     expect(developerNavGroups.find((group) => group.labelKey === "observability")
       ?.items.map((item) => t(`navigation.items.${item.labelKey}`)))

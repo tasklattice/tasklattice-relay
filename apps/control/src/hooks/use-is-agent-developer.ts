@@ -1,8 +1,5 @@
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 
 export function useIsAgentDeveloper(projectId: string): boolean {
-  const { active } = useAccessContext();
-  return active?.level === "project"
-    && active.resourceId === projectId
-    && active.roleId === "ROLE_AGENT_DEVELOPER";
+  return useActiveProjectRole(projectId) === "ROLE_AGENT_DEVELOPER";
 }

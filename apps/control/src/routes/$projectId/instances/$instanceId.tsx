@@ -6,6 +6,7 @@ import type {
 } from "@tali/contracts";
 import { ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { AgentCreationExperience } from "@/components/agents/agent-creation-experience";
 import {
@@ -38,6 +39,7 @@ import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
+import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
@@ -182,6 +184,8 @@ function SupervisorInstanceDetail({
 }) {
   const agentId = detail.id;
   const agent = detail.instance;
+  const { t } = useTranslation("auditLogs");
+  const isAuditor = useActiveProjectRole(projectId) === "ROLE_AUDITOR";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const scope = useProjectQueryScope();
@@ -504,7 +508,7 @@ function SupervisorInstanceDetail({
               podName={detail.runtimeView.podName ?? detail.runtimeView.workloadName!}
               containers={["agent"]}
               initContainers={["openshell-sandbox-bootstrap", "workspace-init"]}
-              extraActions={permissions.canViewAuditLogs ? (
+              extraActions={isAuditor && permissions.canViewAuditLogs ? (
                 <Button
                   asChild
                   size="sm"
@@ -517,7 +521,7 @@ function SupervisorInstanceDetail({
                     search={{ view: "sandbox", instanceId: visibleAgent.id }}
                   >
                     <ShieldCheck className="size-3.5" />
-                    Audit
+                    {t("openSandboxAudit")}
                   </Link>
                 </Button>
               ) : undefined}
