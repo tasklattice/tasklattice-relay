@@ -10,7 +10,7 @@ const validPostgreSqlDraft: CreateVectorDatabaseDefinitionInput = {
   description: "Research documents for Project Agents.",
   embeddingModel: "text-embedding-3-small",
   embeddingModelDeploymentId: "00000000-0000-4000-8000-000000000001",
-  name: "Engineering Research",
+  name: "engineering-research",
   provider: "postgresql",
   topK: 8,
   vectorStoreId: "engineering-research",
@@ -28,7 +28,7 @@ describe("Create Vector Database form validation", () => {
 
     expect(validation.result.success).toBe(false);
     expect(validation.fieldErrors).toMatchObject({
-      name: `Enter at least ${vectorDatabaseFormLimits.name.min} characters.`,
+      name: `Name must be at least ${vectorDatabaseFormLimits.name.min} characters.`,
       description: `Enter at least ${vectorDatabaseFormLimits.description.min} characters.`,
       vectorStoreId: "Vector Database ID is required.",
       topK: "Enter a whole number.",

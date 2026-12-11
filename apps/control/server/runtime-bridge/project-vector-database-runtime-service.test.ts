@@ -33,14 +33,14 @@ const embeddingModel = {
 } as ModelDeployment;
 
 function service(input: {
-  agent?: Instance;
+  agent?: Instance | null;
   databases?: KnowledgeSourceDefinition[];
   embeddingReady?: boolean;
   searchResult?: VectorDatabaseSearchResult;
 } = {}) {
   const databases = input.databases ?? [registeredDatabase, unavailableDatabase];
   const store = {
-    get: vi.fn(async () => input.agent ?? coordinator),
+    get: vi.fn(async () => input.agent === undefined ? coordinator : input.agent ?? undefined),
     getKnowledgeSourceDefinition: vi.fn(async (id: string) =>
       databases.find((database) => database.id === id)),
     listKnowledgeSourceDefinitions: vi.fn(async () => databases),
@@ -110,19 +110,21 @@ describe("ProjectVectorDatabaseRuntimeService", () => {
     });
   });
 
-  it("rejects unavailable databases and non-Hermes coordinators", async () => {
+  it("rejects unavailable databases", async () => {
     const { runtime } = service();
     await expect(runtime.search(coordinator.id, "offline", {
       query: "test",
       topK: 8,
     })).rejects.toThrow("not found or is unavailable");
+  });
 
-    const nonHermes = service({
+  it("discovers registered Project Vector Databases for Codex", async () => {
+    const { runtime } = service({
       agent: { ...coordinator, agentPlatform: "codex" },
     });
-    await expect(nonHermes.runtime.list(coordinator.id)).rejects.toThrow(
-      "available to Hermes Instances only",
-    );
+    await expect(runtime.list(coordinator.id)).resolves.toEqual([
+      expect.objectContaining({ id: registeredDatabase.id }),
+    ]);
   });
 
   it("returns an empty registry for native Hermes startup without an embedding model", async () => {
@@ -144,10 +146,10 @@ describe("ProjectVectorDatabaseRuntimeService", () => {
   it("still validates the coordinator without an embedding model", async () => {
     const { runtime } = service({
       embeddingReady: false,
-      agent: { ...coordinator, agentPlatform: "codex" },
+      agent: null,
     });
     await expect(runtime.list(coordinator.id)).rejects.toThrow(
-      "available to Hermes Instances only",
+      "Coordinator Instance was not found.",
     );
   });
 
