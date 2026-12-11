@@ -29,9 +29,19 @@ import {
   memoryResourceDetailSchema,
   memoryResourcePageSchema,
   memorySettingsSchema,
+  memorySummarySchema,
   memoryStatuses,
 } from "@tali/contracts";
 import { z } from "zod";
+import {
+  createDirectiveSchema,
+  createMentalModelSchema,
+  recallSchema,
+  reflectSchema,
+  retainSchema,
+  updateProfileSchema,
+} from "../memories/memory-interaction-schemas";
+import { curateSchema, exportSchema } from "../trajectories/memory-trajectory-schemas";
 import { defineContracts } from "./contract";
 import { projectRoute, response } from "./helpers";
 import {
@@ -41,6 +51,7 @@ import {
   memoryItemParamsSchema,
   memoryOutboxParamsSchema,
   memoryParamsSchema,
+  openObjectSchema,
 } from "./schemas";
 
 const resourceQuery = z.object({
@@ -71,6 +82,39 @@ const outboxQuery = z.object({
 
 const reextractParams = memoryConversationParamsSchema;
 const noContent = response("Operation accepted");
+
+const entityParams = memoryParamsSchema.extend({ entityId: z.string().min(1) });
+const directiveParams = memoryParamsSchema.extend({ directiveId: z.string().min(1) });
+const mentalModelParams = memoryParamsSchema.extend({ mentalModelId: z.string().min(1) });
+const trajectoryParams = memoryParamsSchema.extend({ trajectoryId: z.string().min(1) });
+const deleted = response("Deleted", z.object({ deleted: z.literal(true) }));
+const directive = z.object({
+  id: z.string(), name: z.string(), content: z.string(), priority: z.number(),
+  isActive: z.boolean(), tags: z.array(z.string()), createdAt: z.string().nullable(),
+});
+const profile = z.object({
+  mission: z.string(),
+  background: z.string(),
+  disposition: z.object({ skepticism: z.number(), literalism: z.number(), empathy: z.number() }),
+  directives: z.array(directive),
+  stats: z.object({
+    totalNodes: z.number(), totalLinks: z.number(), totalDocuments: z.number(), totalObservations: z.number(),
+    pendingOperations: z.number(), pendingConsolidation: z.number(),
+    lastConsolidatedAt: z.string().nullable(), lastMemoryWriteAt: z.string().nullable(),
+  }),
+});
+const mentalModel = z.object({
+  id: z.string(), name: z.string(), sourceQuery: z.string(), content: z.string(),
+  tags: z.array(z.string()), isStale: z.boolean(), lastRefreshedAt: z.string().nullable(),
+  createdAt: z.string().nullable(),
+});
+const entity = z.object({
+  id: z.string(), canonicalName: z.string(), mentionCount: z.number(),
+  firstSeen: z.string().nullable(), lastSeen: z.string().nullable(),
+});
+const entityDetail = entity.extend({
+  observations: z.array(z.object({ text: z.string(), mentionedAt: z.string().nullish() })),
+});
 
 export const memoryContracts = defineContracts([
   projectRoute({
@@ -252,5 +296,142 @@ export const memoryContracts = defineContracts([
         "application/json",
       ),
     },
+  }),
+  projectRoute({
+    method: "get", path: "/memories/{memoryId}/profile", operationId: "getMemoryCognitiveProfile",
+    summary: "Read a Memory bank's cognitive profile", tags: ["Memory"],
+    request: { params: memoryParamsSchema },
+    responses: { 200: response("Cognitive profile", profile) },
+  }),
+  projectRoute({
+    method: "put", path: "/memories/{memoryId}/profile", operationId: "updateMemoryCognitiveProfile",
+    summary: "Update a Memory bank's mission or disposition", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: updateProfileSchema },
+    responses: { 200: response("Updated cognitive profile", profile) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/consolidate", operationId: "consolidateMemory",
+    summary: "Trigger Memory consolidation", tags: ["Memory"],
+    request: { params: memoryParamsSchema },
+    responses: { 200: response("Consolidation operation", z.object({
+      operationId: z.string().nullish(), deduplicated: z.boolean().optional(),
+    })) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/directives", operationId: "createMemoryDirective",
+    summary: "Create a Memory directive", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: createDirectiveSchema },
+    responses: { 201: response("Created directive", directive) },
+  }),
+  projectRoute({
+    method: "delete", path: "/memories/{memoryId}/directives/{directiveId}", operationId: "deleteMemoryDirective",
+    summary: "Delete a Memory directive", tags: ["Memory"],
+    request: { params: directiveParams },
+    responses: { 200: deleted },
+  }),
+  projectRoute({
+    method: "get", path: "/memories/{memoryId}/entities", operationId: "listMemoryEntities",
+    summary: "List entities recognized in a Memory bank", tags: ["Memory"],
+    request: { params: memoryParamsSchema, query: z.object({
+      limit: z.coerce.number().default(50), offset: z.coerce.number().default(0),
+    }) },
+    responses: { 200: response("Memory entity page", z.object({ items: z.array(entity), total: z.number() })) },
+  }),
+  projectRoute({
+    method: "get", path: "/memories/{memoryId}/entities/{entityId}", operationId: "getMemoryEntity",
+    summary: "Read a Memory entity and its observations", tags: ["Memory"],
+    request: { params: entityParams },
+    responses: { 200: response("Memory entity details", entityDetail) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/entities/{entityId}/regenerate", operationId: "regenerateMemoryEntity",
+    summary: "Regenerate observations for a Memory entity", tags: ["Memory"],
+    request: { params: entityParams },
+    responses: { 200: response("Regenerated Memory entity", entityDetail) },
+  }),
+  projectRoute({
+    method: "get", path: "/memories/{memoryId}/mental-models", operationId: "listMemoryMentalModels",
+    summary: "List mental models in a Memory bank", tags: ["Memory"],
+    request: { params: memoryParamsSchema },
+    responses: { 200: response("Mental models", z.object({ items: z.array(mentalModel) })) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/mental-models", operationId: "createMemoryMentalModel",
+    summary: "Create a Memory mental model from a source query", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: createMentalModelSchema },
+    responses: { 201: response("Created mental model", mentalModel) },
+  }),
+  projectRoute({
+    method: "delete", path: "/memories/{memoryId}/mental-models/{mentalModelId}", operationId: "deleteMemoryMentalModel",
+    summary: "Delete a Memory mental model", tags: ["Memory"],
+    request: { params: mentalModelParams },
+    responses: { 200: deleted },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/mental-models/{mentalModelId}/refresh", operationId: "refreshMemoryMentalModel",
+    summary: "Refresh a Memory mental model from current evidence", tags: ["Memory"],
+    request: { params: mentalModelParams },
+    responses: { 200: response("Refreshed mental model", mentalModel) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/recall", operationId: "recallMemory",
+    summary: "Recall scored Memory items matching a query", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: recallSchema },
+    responses: { 200: response("Recall results", z.object({
+      items: z.array(z.object({ item: memoryItemSchema, score: z.number() })),
+      summary: memorySummarySchema.nullable(),
+    })) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/reflect", operationId: "reflectOnMemory",
+    summary: "Generate a reflection grounded in Memory evidence", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: reflectSchema },
+    responses: { 200: response("Reflection and cited evidence", z.object({
+      text: z.string(),
+      basedOn: z.array(z.object({
+        id: z.string(), kind: z.enum(["fact", "experience", "insight", "mental_model", "directive"]),
+        text: z.string(), context: z.string().nullish(), occurredAt: z.string().nullish(),
+      })),
+      usage: z.object({
+        inputTokens: z.number().optional(), outputTokens: z.number().optional(), totalTokens: z.number().optional(),
+      }).optional(),
+    })) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/retain", operationId: "retainMemoryContent",
+    summary: "Retain content in a Memory bank", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: retainSchema },
+    responses: { 201: response("Retention result", z.object({
+      success: z.boolean(), itemsCount: z.number(), async: z.boolean(), operationId: z.string().nullish(),
+    })) },
+  }),
+  projectRoute({
+    method: "get", path: "/memories/{memoryId}/trajectories", operationId: "listMemoryTrajectories",
+    summary: "List Memory-associated Agent trajectories and curation counts", tags: ["Memory"],
+    request: { params: memoryParamsSchema, query: z.object({
+      status: z.enum(["pending", "approved", "excluded"]).optional(),
+      rating: z.enum(["up", "down"]).optional(),
+    }) },
+    responses: { 200: response("Trajectory curation summary and items", z.object({
+      summary: z.record(z.string(), z.number()), items: z.array(openObjectSchema),
+    })) },
+  }),
+  projectRoute({
+    method: "patch", path: "/memories/{memoryId}/trajectories/{trajectoryId}", operationId: "curateMemoryTrajectory",
+    summary: "Curate or redact a Memory-associated Agent trajectory", tags: ["Memory"],
+    request: { params: trajectoryParams, body: curateSchema },
+    responses: { 200: response("Curated trajectory", openObjectSchema) },
+  }),
+  projectRoute({
+    method: "delete", path: "/memories/{memoryId}/trajectories/{trajectoryId}", operationId: "deleteMemoryTrajectory",
+    summary: "Delete a Memory-associated Agent trajectory", tags: ["Memory"],
+    request: { params: trajectoryParams },
+    responses: { 200: response("Trajectory deleted", z.object({ id: z.string(), deleted: z.literal(true) })) },
+  }),
+  projectRoute({
+    method: "post", path: "/memories/{memoryId}/trajectories/export", operationId: "exportMemoryTrajectories",
+    summary: "Export Memory trajectories as ATIF or DPO JSON Lines", tags: ["Memory"],
+    request: { params: memoryParamsSchema, body: exportSchema },
+    responses: { 200: response("Trajectory export", z.string(), "application/x-ndjson") },
   }),
 ]);

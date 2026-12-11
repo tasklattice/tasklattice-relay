@@ -1,4 +1,5 @@
-import { resourceOperationAcceptedSchema } from "./schemas";
+import { publishInstanceCardSchema, saveAgentCardSchema } from "../agent-garden/managed-agent-card-schemas";
+import { openObjectSchema, projectParamsSchema, resourceOperationAcceptedSchema } from "./schemas";
 import {
   agentGardenEntrySchema,
   agentGardenSnapshotSchema,
@@ -109,6 +110,19 @@ const runtimeMemoryRetainResponseSchema = z.object({
   accepted: z.literal(true),
   conversationId: z.string(),
 }).strict().meta({ id: "RuntimeMemoryRetainResponse" });
+
+const difyAgentParams = projectParamsSchema.extend({ agentId: z.string().min(1) });
+const difyRpcId = z.union([z.string(), z.number()]).nullable();
+const difyRpcRequest = z.object({
+  jsonrpc: z.literal("2.0").optional(),
+  id: difyRpcId.optional(),
+  method: z.enum(["SendMessage", "message/send", "tasks/send"]),
+  params: openObjectSchema,
+});
+const difyRpcResponse = z.object({ jsonrpc: z.literal("2.0"), id: difyRpcId }).and(z.union([
+  z.object({ result: openObjectSchema }),
+  z.object({ error: z.object({ code: z.number(), message: z.string() }) }),
+]));
 
 export const catalogContracts = defineContracts([
   projectRoute({
@@ -319,6 +333,38 @@ export const catalogContracts = defineContracts([
       params: z.object({ projectId: z.string().min(1), profileId: z.string().min(1) }),
     },
     responses: { 200: response("Deleted Agent Profile", messageSchema) },
+  }),
+  projectRoute({
+    method: "post", path: "/agent-garden/cards", operationId: "saveManagedAgentCard",
+    summary: "Create or update a managed Agent card", tags: ["Agent Garden"],
+    request: { body: saveAgentCardSchema },
+    responses: { 201: response("Saved Agent card", agentGardenEntrySchema) },
+  }),
+  projectRoute({
+    method: "post", path: "/agent-garden/publish-instance", operationId: "publishInstanceAgentCard",
+    summary: "Publish an Instance as a managed Agent card", tags: ["Agent Garden"],
+    request: { body: publishInstanceCardSchema },
+    responses: { 201: response("Published Agent card", agentGardenEntrySchema) },
+  }),
+  projectRoute({
+    method: "get", path: "/agent-garden/dify/{agentId}/agent-card.json", operationId: "getDifyAgentCard",
+    summary: "Read an onboarded Dify workflow's A2A Agent Card", tags: ["Agent Garden"],
+    request: { params: difyAgentParams },
+    responses: { 200: response("Dify A2A Agent Card", z.looseObject({
+      name: z.string(),
+      description: z.string(),
+      url: z.string(),
+      version: z.string(),
+      supportedInterfaces: z.array(z.looseObject({
+        url: z.string(), protocolBinding: z.literal("JSONRPC"), protocolVersion: z.string(),
+      })),
+    })) },
+  }),
+  projectRoute({
+    method: "post", path: "/agent-garden/dify/{agentId}/a2a", operationId: "sendDifyAgentMessage",
+    summary: "Send an A2A JSON-RPC message to an onboarded Dify Agent", tags: ["Agent Garden"],
+    request: { params: difyAgentParams, body: difyRpcRequest },
+    responses: { 200: response("Dify A2A JSON-RPC result or protocol error", difyRpcResponse) },
   }),
   projectRoute({
     method: "get", path: "/agent-garden", operationId: "getAgentGarden",

@@ -13,6 +13,11 @@ contracts used by handlers for runtime parsing.
 - `apps/control/server/api-contracts/openapi.ts` generates OpenAPI 3.1.1.
 - `apps/control/server/routes/api/v1/openapi.json.get.ts` publishes the document at `/api/v1/openapi.json`.
 
+Domain-specific request schemas can live beside their handlers. Personal
+Hermes, Evaluations, and Memory share those schemas with the OpenAPI registry.
+The generated document distinguishes JSON responses from conversation event
+streams, workspace file transfers, and JSON Lines exports.
+
 Better Auth owns the authentication protocol under `/api/auth`. Those protocol
 routes are intentionally not copied into the Relay business API document.
 `/api/v1/auth/me` and `/api/v1/auth/config` are business-facing session and

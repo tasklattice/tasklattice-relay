@@ -1,5 +1,4 @@
 import type { MemoryItem } from "@tali/contracts";
-import { z } from "zod";
 import { ProblemError } from "../http/problem-error";
 import { errorResponse, jsonResponse } from "../http/responses";
 import { ProjectService } from "../projects/project-service";
@@ -7,12 +6,7 @@ import { ProjectStore } from "../projects/project-store";
 import { ProjectAgentRuntimeService } from "../runtime-bridge/project-agent-runtime-service";
 import { getMemoryService } from "../services";
 import { PersonalHermesService } from "./personal-hermes-service";
-
-const settingsSchema = z.object({
-  personaId: z.string().trim().min(1).max(64).nullable(),
-  modelRoutingId: z.string().trim().min(1).max(160).nullable().optional(),
-  memory: z.enum(["durable", "native"]).optional(),
-}).strict();
+import { settingsSchema } from "./personal-hermes-schemas";
 
 type PersonalHermesOperation =
   | "status"

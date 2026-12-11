@@ -10,24 +10,8 @@ import { LiteLLMClient } from "../providers/litellm-client";
 import { PersonalHermesService } from "./personal-hermes-service";
 import { personalHermesProfileName } from "./personal-hermes-identity";
 import { hermesChatUnavailable, personalHermesRuntime } from "./personal-hermes-runtime";
+import { conversationIdSchema, turnSchema } from "./personal-hermes-schemas";
 
-const conversationIdSchema = z.string().regex(/^relay-works-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-const turnAttachmentSchema = z.object({
-  kind: z.enum(["skill", "tool"]),
-  id: z.string().trim().min(1).max(120),
-  label: z.string().trim().min(1).max(120),
-}).strict();
-const fileAttachmentSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  path: z.string().trim().min(1).max(500),
-  mimeType: z.string().trim().max(120).optional(),
-}).strict();
-const turnSchema = z.object({
-  message: z.string().trim().min(1).max(16_000),
-  mentions: z.array(turnAttachmentSchema).max(8).optional(),
-  attachments: z.array(fileAttachmentSchema).max(8).optional(),
-  modelRoutingId: z.string().trim().min(1).max(120).optional(),
-}).strict();
 const pageSize = 40;
 const noStore = { "cache-control": "no-store" };
 
