@@ -1122,6 +1122,150 @@ export class AgentGardenService {
     }
   }
 
+  async saveManagedAgentCard(
+    input: {
+      id?: string | undefined;
+      name: string;
+      description: string;
+      agentPlatform: "hermes" | "openclaw" | "codex" | "claude";
+      servingMode: "interactive" | "service" | "hybrid";
+      category?: string | undefined;
+      owner?: string | undefined;
+      tags?: string[] | undefined;
+      icon?: string | undefined;
+      specializationId?: string | null | undefined;
+      systemPrompt?: string | undefined;
+      skillIds?: string[] | undefined;
+      mcpServerIds?: string[] | undefined;
+      knowledgeSourceIds?: string[] | undefined;
+      accessPolicyIds?: string[] | undefined;
+      policyId?: string | null | undefined;
+      guardrailIds?: string[] | undefined;
+      modelRoutingId?: string | null | undefined;
+      durableMemoryId?: string | null | undefined;
+      evaluationSuiteId?: string | null | undefined;
+      budget?: Record<string, unknown> | null | undefined;
+    },
+    ownerUserId?: string,
+  ): Promise<AgentGardenEntry> {
+    const platformLabelMap: Record<string, string> = {
+      codex: "Codex",
+      claude: "Claude Code",
+      hermes: "Hermes",
+      openclaw: "OpenClaw",
+    };
+    const now = new Date().toISOString();
+    const slugBase = (input.id?.trim() || input.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80);
+    const id = slugBase || `${input.agentPlatform}-agent-${randomUUID().slice(0, 6)}`;
+    const existing = await this.store.getAgent(id);
+    if (existing && existing.source === "BUILT_IN") {
+      throw new Error("Built-in Agent Cards cannot be overwritten. Choose a distinct Card name.");
+    }
+    const isServiceCapable = input.servingMode === "hybrid" || input.servingMode === "service";
+    const usageMode: AgentGardenEntry["usageMode"] =
+      input.servingMode === "hybrid"
+        ? "HYBRID"
+        : input.servingMode === "service"
+          ? "CALLABLE"
+          : "INTERACTIVE";
+
+    const skillIds = (input.skillIds ?? []).filter(Boolean);
+    const mcpServerIds = (input.mcpServerIds ?? []).filter(Boolean);
+    const knowledgeSourceIds = (input.knowledgeSourceIds ?? []).filter(Boolean);
+    const accessPolicyIds = (input.accessPolicyIds ?? []).filter(Boolean);
+    const guardrailIds = (input.guardrailIds ?? []).filter(Boolean);
+    const configuredSkills = skillIds.map((skillId) => ({
+      id: skillId,
+      name: skillId
+        .split(/[-_]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" "),
+      description: `Bound ${platformLabelMap[input.agentPlatform] ?? input.agentPlatform} skill (${skillId}).`,
+      tags: [input.agentPlatform, input.servingMode, skillId],
+    }));
+
+    const inferredIcon =
+      input.icon?.trim()
+      || (/[k8s|kubernetes]/i.test(`${input.name} ${input.description} ${(input.tags ?? []).join(" ")}`)
+        ? "k8s-iac"
+        : "");
+
+    const existingSourceInstanceId = existing?.configuration.sourceInstanceId;
+    const existingSourceInstanceName = existing?.configuration.sourceInstanceName;
+
+    const entry = agentGardenEntrySchema.parse({
+      id,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      source: "PROJECT_REGISTERED",
+      integrationType: input.agentPlatform,
+      platformLabel: platformLabelMap[input.agentPlatform] ?? input.agentPlatform,
+      category: input.category?.trim() || "Developer Tools",
+      owner: input.owner?.trim() || existing?.owner || "Agent Developer",
+      tags: (
+        input.tags?.length
+          ? input.tags
+          : [platformLabelMap[input.agentPlatform] ?? input.agentPlatform, usageMode]
+      ).slice(0, 32),
+      status: "READY",
+      usageMode,
+      usageCapabilities: {
+        interactive: input.servingMode !== "service",
+        canDelegate: input.agentPlatform === "hermes",
+        acceptsDelegation: isServiceCapable,
+      },
+      endpoint: existing?.endpoint ?? null,
+      agentCardUrl: existing?.agentCardUrl ?? null,
+      a2a: isServiceCapable
+        ? {
+            protocolBinding: "JSONRPC" as const,
+            protocolVersion: "1.0" as const,
+            tenant: null,
+            streaming: true,
+            pushNotifications: false,
+            extendedAgentCard: false,
+            defaultInputModes: ["text/plain"],
+            defaultOutputModes: ["text/plain"],
+          }
+        : null,
+      authType: "none",
+      authReference: "",
+      internalNetworkOnly: true,
+      distribution: null,
+      configuration: {
+        onboardingSource: "MANAGED_BLUEPRINT",
+        ...(existingSourceInstanceId ? { sourceInstanceId: existingSourceInstanceId } : {}),
+        ...(existingSourceInstanceName ? { sourceInstanceName: existingSourceInstanceName } : {}),
+        servingMode: input.servingMode,
+        ...(inferredIcon ? { icon: inferredIcon } : {}),
+        ...(input.systemPrompt?.trim() ? { defaultSystemPrompt: input.systemPrompt.trim() } : {}),
+        ...(skillIds.length ? { defaultSkillIds: JSON.stringify(skillIds) } : {}),
+        ...(mcpServerIds.length ? { defaultMcpServerIds: JSON.stringify(mcpServerIds) } : {}),
+        ...(knowledgeSourceIds.length ? { defaultKnowledgeSourceIds: JSON.stringify(knowledgeSourceIds) } : {}),
+        ...(accessPolicyIds.length ? { defaultAccessPolicyIds: JSON.stringify(accessPolicyIds) } : {}),
+        ...(input.policyId ? { defaultPolicyId: input.policyId } : {}),
+        ...(guardrailIds.length ? { defaultGuardrailIds: JSON.stringify(guardrailIds) } : {}),
+        ...(input.modelRoutingId ? { defaultModelRoutingId: input.modelRoutingId } : {}),
+        ...(input.durableMemoryId ? { defaultDurableMemoryId: input.durableMemoryId } : {}),
+        ...(input.evaluationSuiteId ? { evaluationSuiteId: input.evaluationSuiteId } : {}),
+        ...(input.budget ? { defaultBudget: JSON.stringify(input.budget) } : {}),
+      },
+      skills: configuredSkills,
+      specializationId: input.specializationId?.trim() || null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastDiscoveredAt: isServiceCapable ? now : null,
+      lastDiscoveryError: null,
+    });
+
+    return this.saveAgent(entry, ownerUserId);
+  }
+
   private async requireProjectRegisteredAgent(
     id: string,
   ): Promise<AgentGardenEntry> {

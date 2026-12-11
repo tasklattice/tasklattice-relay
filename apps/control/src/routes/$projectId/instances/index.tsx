@@ -80,7 +80,6 @@ import { api } from "@/lib/api";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { cn } from "@/lib/utils";
 import { formatPlatformDateTime } from "@/lib/platform-preferences";
-import { useAccessContext } from "@/components/auth/access-context-provider";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { useCurrentProjectId, useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
@@ -100,6 +99,7 @@ export const Route = createFileRoute("/$projectId/instances/")({
     retainedMemoryName: z.string().optional(),
     platform: z.enum(agentPlatformIds).optional(),
     specialization: z.string().trim().min(1).max(64).optional(),
+    blueprint: z.string().trim().min(1).max(160).optional(),
   }),
   component: Instances,
 });
@@ -439,15 +439,10 @@ function InstanceActions({
 function Instances() {
   const projectId = useCurrentProjectId();
   const { currentProject } = useProject();
-  const { active: activeAccess } = useAccessContext();
   const queryClient = useQueryClient();
   const scope = useProjectQueryScope();
   const permissions = useProjectPermissions();
-  const activeProjectAdmin = activeAccess?.level === "project"
-    && activeAccess.resourceId === currentProject?.id
-    ? activeAccess.roleId === "ROLE_PROJECT_ADMIN"
-    : currentProject?.activeRole === "admin";
-  const canCreateSupervisor = permissions.canCreateAgents && activeProjectAdmin;
+  const canCreateSupervisor = permissions.canCreateAgents;
   const navigate = useNavigate();
   const search = Route.useSearch();
   const [query, setQuery] = useState("");
@@ -1069,6 +1064,7 @@ function Instances() {
           open
           {...(search.platform ? { initialAgentPlatform: search.platform } : {})}
           {...(search.specialization ? { initialSpecializationId: search.specialization } : {})}
+          {...(search.blueprint ? { initialBlueprintId: search.blueprint } : {})}
           {...(search.step !== undefined ? { initialStep: search.step } : {})}
           onStepUrlChange={(slug) => {
             const currentIndex = parseCreateInstanceStep(search.step);

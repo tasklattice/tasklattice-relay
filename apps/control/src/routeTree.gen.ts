@@ -34,6 +34,7 @@ import { Route as ProjectIdAgentGardenIndexRouteImport } from './routes/$project
 import { Route as ProjectIdAgentGardenAgentIdRouteImport } from './routes/$projectId/agent-garden/$agentId'
 import { Route as ProjectIdAgentsIndexRouteImport } from './routes/$projectId/agents/index'
 import { Route as ProjectIdAgentsAgentIdRouteImport } from './routes/$projectId/agents/$agentId'
+import { Route as ProjectIdAgentsBuilderRouteImport } from './routes/$projectId/agents/builder'
 import { Route as ProjectIdAuditLogsIndexRouteImport } from './routes/$projectId/audit-logs/index'
 import { Route as ProjectIdChatChar123ConversationIdChar125RouteImport } from './routes/$projectId/chat.{-$conversationId}'
 import { Route as ProjectIdInstancesIndexRouteImport } from './routes/$projectId/instances/index'
@@ -178,6 +179,11 @@ const ProjectIdAgentsAgentIdRoute = ProjectIdAgentsAgentIdRouteImport.update({
   path: '/$projectId/agents/$agentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectIdAgentsBuilderRoute = ProjectIdAgentsBuilderRouteImport.update({
+  id: '/$projectId/agents/builder',
+  path: '/$projectId/agents/builder',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectIdAuditLogsIndexRoute = ProjectIdAuditLogsIndexRouteImport.update({
   id: '/$projectId/audit-logs/',
   path: '/$projectId/audit-logs/',
@@ -267,6 +273,7 @@ export interface FileRoutesByFullPath {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/agents/builder': typeof ProjectIdAgentsBuilderRoute
   '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
@@ -306,6 +313,7 @@ export interface FileRoutesByTo {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/agents/builder': typeof ProjectIdAgentsBuilderRoute
   '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
@@ -346,6 +354,7 @@ export interface FileRoutesById {
   '/$projectId/access-policies/$policyId': typeof ProjectIdAccessPoliciesPolicyIdRoute
   '/$projectId/agent-garden/$agentId': typeof ProjectIdAgentGardenAgentIdRoute
   '/$projectId/agents/$agentId': typeof ProjectIdAgentsAgentIdRoute
+  '/$projectId/agents/builder': typeof ProjectIdAgentsBuilderRoute
   '/$projectId/chat/{-$conversationId}': typeof ProjectIdChatChar123ConversationIdChar125Route
   '/$projectId/instances/$instanceId': typeof ProjectIdInstancesInstanceIdRoute
   '/$projectId/memory/$memoryId': typeof ProjectIdMemoryMemoryIdRoute
@@ -387,6 +396,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/agents/builder'
     | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
@@ -426,6 +436,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/agents/builder'
     | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
@@ -465,6 +476,7 @@ export interface FileRouteTypes {
     | '/$projectId/access-policies/$policyId'
     | '/$projectId/agent-garden/$agentId'
     | '/$projectId/agents/$agentId'
+    | '/$projectId/agents/builder'
     | '/$projectId/chat/{-$conversationId}'
     | '/$projectId/instances/$instanceId'
     | '/$projectId/memory/$memoryId'
@@ -505,6 +517,7 @@ export interface RootRouteChildren {
   ProjectIdAccessPoliciesPolicyIdRoute: typeof ProjectIdAccessPoliciesPolicyIdRoute
   ProjectIdAgentGardenAgentIdRoute: typeof ProjectIdAgentGardenAgentIdRoute
   ProjectIdAgentsAgentIdRoute: typeof ProjectIdAgentsAgentIdRoute
+  ProjectIdAgentsBuilderRoute: typeof ProjectIdAgentsBuilderRoute
   ProjectIdChatChar123ConversationIdChar125Route: typeof ProjectIdChatChar123ConversationIdChar125Route
   ProjectIdInstancesInstanceIdRoute: typeof ProjectIdInstancesInstanceIdRoute
   ProjectIdMemoryMemoryIdRoute: typeof ProjectIdMemoryMemoryIdRoute
@@ -699,6 +712,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectIdAgentsAgentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$projectId/agents/builder': {
+      id: '/$projectId/agents/builder'
+      path: '/$projectId/agents/builder'
+      fullPath: '/$projectId/agents/builder'
+      preLoaderRoute: typeof ProjectIdAgentsBuilderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$projectId/audit-logs/': {
       id: '/$projectId/audit-logs/'
       path: '/$projectId/audit-logs'
@@ -809,6 +829,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectIdAccessPoliciesPolicyIdRoute: ProjectIdAccessPoliciesPolicyIdRoute,
   ProjectIdAgentGardenAgentIdRoute: ProjectIdAgentGardenAgentIdRoute,
   ProjectIdAgentsAgentIdRoute: ProjectIdAgentsAgentIdRoute,
+  ProjectIdAgentsBuilderRoute: ProjectIdAgentsBuilderRoute,
   ProjectIdChatChar123ConversationIdChar125Route:
     ProjectIdChatChar123ConversationIdChar125Route,
   ProjectIdInstancesInstanceIdRoute: ProjectIdInstancesInstanceIdRoute,

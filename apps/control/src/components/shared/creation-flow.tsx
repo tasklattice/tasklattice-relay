@@ -21,6 +21,7 @@ export type CreationStep = {
 };
 
 export function CreationFlow({
+  allowStepJump = false,
   canNavigateBack = true,
   children,
   currentStep,
@@ -29,6 +30,7 @@ export function CreationFlow({
   progressLabel,
   steps,
 }: {
+  allowStepJump?: boolean;
   canNavigateBack?: boolean;
   children: ReactNode;
   currentStep: number;
@@ -45,7 +47,10 @@ export function CreationFlow({
 
   const changeStep = (value: number) => {
     const next = value - 1;
-    if (canNavigateBack && next <= currentStep) onStepChange(next);
+    if (next < 0 || next >= steps.length) return;
+    if (allowStepJump || (canNavigateBack && next <= currentStep)) {
+      onStepChange(next);
+    }
   };
 
   return (
@@ -79,7 +84,10 @@ export function CreationFlow({
             <StepperItem
               key={step.label}
               step={index + 1}
-              disabled={index > currentStep || (!canNavigateBack && index !== currentStep)}
+              disabled={
+                !allowStepJump &&
+                (index > currentStep || (!canNavigateBack && index !== currentStep))
+              }
               className={cn(
                 "relative justify-start",
                 vertical

@@ -2,6 +2,7 @@ import type { AgentGardenEntry } from "@tali/contracts";
 import {
   ArrowRight,
   ExternalLink,
+  FlaskConical,
   Globe,
   Play,
   Server,
@@ -26,22 +27,38 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+export interface AgentGardenEvalBadge {
+  suiteId: string;
+  suiteName: string;
+  passRate: number;
+  passedCases: number;
+  totalCases: number;
+}
+
 export function AgentGardenCard({
   agent,
+  canCreateInstance,
   canManage,
+  evalSummary,
   instanceCount,
   onCreateInstance,
   onDetails,
   onTry,
 }: {
   agent: AgentGardenEntry;
+  canCreateInstance?: boolean;
   canManage: boolean;
+  evalSummary?: AgentGardenEvalBadge | undefined;
   instanceCount: number;
   onCreateInstance: () => void;
   onDetails: () => void;
   onTry: () => void;
 }) {
   const ready = agent.status === "READY";
+  const managedBlueprint =
+    agent.source === "PROJECT_REGISTERED" &&
+    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+  const allowCreate = canCreateInstance ?? canManage;
   const interactiveAction = agent.usageCapabilities.interactive && ready;
   const callableAction = agent.usageCapabilities.acceptsDelegation && ready;
   const live = isLiveAgent(agent);
@@ -53,7 +70,9 @@ export function AgentGardenCard({
       ? "Built-in"
       : agent.source === "PROJECT_DEVELOPED"
         ? "Developed"
-        : "Registered";
+        : managedBlueprint
+          ? "Developer Card"
+          : "Registered";
 
   const statusTone =
     agent.status === "READY"
@@ -147,7 +166,21 @@ export function AgentGardenCard({
           <ExposureIcon aria-hidden="true" />
           {meta.exposureLabel}
         </Badge>
-        {meta.domainLabel ? (
+        {evalSummary ? (
+          <Badge
+            variant="outline"
+            className={cn(
+              "shrink-0 whitespace-nowrap font-mono text-[10px]",
+              evalSummary.passRate >= 0.8
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            )}
+            title={`${evalSummary.suiteName}: ${evalSummary.passedCases}/${evalSummary.totalCases} passed`}
+          >
+            <FlaskConical aria-hidden="true" className="size-3" />
+            Eval {Math.round(evalSummary.passRate * 100)}%
+          </Badge>
+        ) : meta.domainLabel ? (
           <Badge variant="secondary" className="min-w-0 truncate font-normal text-muted-foreground">
             {meta.domainLabel}
           </Badge>
@@ -174,7 +207,18 @@ export function AgentGardenCard({
               <Play /> {live ? "Try" : "Try demo"}
             </Button>
           ) : null}
-          {interactiveAction &&
+          {managedBlueprint && ready ? (
+            <Button
+              type="button"
+              className="h-8 px-2.5 text-xs"
+              disabled={!allowCreate}
+              onClick={onCreateInstance}
+            >
+              Create Instance <ArrowRight />
+            </Button>
+          ) : null}
+          {!managedBlueprint &&
+          interactiveAction &&
           agent.source === "PROJECT_REGISTERED" &&
           agent.endpoint ? (
             <Button
@@ -195,6 +239,7 @@ export function AgentGardenCard({
             <Button
               type="button"
               className="h-8 px-2.5 text-xs"
+              disabled={!allowCreate}
               onClick={onCreateInstance}
             >
               Create <ArrowRight />
@@ -209,15 +254,15 @@ export function AgentGardenCard({
               Open <ArrowRight />
             </Button>
           ) : null}
-          {callableAction && agent.source !== "PROJECT_DEVELOPED" ? (
+          {!managedBlueprint && callableAction && agent.source !== "PROJECT_DEVELOPED" ? (
             <Button
               type="button"
               className="h-8 px-2.5 text-xs"
-              disabled={!canManage}
+              disabled={!allowCreate}
               title={
-                canManage
+                allowCreate
                   ? undefined
-                  : "Project resource management permission is required."
+                  : "Agent creation permission is required."
               }
               onClick={onCreateInstance}
             >

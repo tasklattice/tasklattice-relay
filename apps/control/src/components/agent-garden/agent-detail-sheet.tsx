@@ -9,10 +9,12 @@ import {
   Boxes,
   Check,
   ExternalLink,
+  FlaskConical,
   Play,
   Trash2,
   X,
 } from "lucide-react";
+import type { AgentGardenEvalBadge } from "./agent-garden-card";
 import {
   EntityDetailList,
   EntitySheet,
@@ -34,7 +36,9 @@ import {
 
 export function AgentDetailSheet({
   agent,
+  canCreateInstance,
   canManage,
+  evalSummary,
   instance,
   onCreateInstance,
   onOpenChange,
@@ -45,8 +49,10 @@ export function AgentDetailSheet({
   refreshing,
 }: {
   agent: AgentGardenEntry | undefined;
+  canCreateInstance?: boolean;
   canManage: boolean;
-  instance: AgentGardenRuntimeInstance | undefined;
+  evalSummary?: AgentGardenEvalBadge | undefined;
+  instance: { id: string; name?: string } | AgentGardenRuntimeInstance | undefined;
   onCreateInstance: () => void;
   onOpenChange: (open: boolean) => void;
   onRefresh: () => void;
@@ -61,6 +67,10 @@ export function AgentDetailSheet({
   const tryable = agent ? canTryAgent(agent) : false;
   const managedContainer =
     agent?.configuration.onboardingSource === "CONTAINER_IMAGE";
+  const managedBlueprint =
+    agent?.source === "PROJECT_REGISTERED" &&
+    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+  const allowCreate = canCreateInstance ?? canManage;
   const statusTone =
     agent?.status === "READY"
       ? "success"
@@ -81,14 +91,16 @@ export function AgentDetailSheet({
           ? "Built-in Agent"
           : agent?.source === "PROJECT_DEVELOPED"
             ? "Project-developed Agent"
-            : "Project-registered Agent"
+            : managedBlueprint
+              ? "Developer Agent Card"
+              : "Project-registered Agent"
       }
       title={agent?.name ?? "Agent details"}
       description="Usage capabilities, discovery evidence, and runtime availability."
       width="lg"
       footer={(
         <>
-          {agent?.source === "PROJECT_REGISTERED" && canManage ? (
+          {agent?.source === "PROJECT_REGISTERED" && (canManage || (managedBlueprint && allowCreate)) ? (
             <Button
               type="button"
               variant="destructive"
@@ -97,7 +109,7 @@ export function AgentDetailSheet({
               <Trash2 /> Remove
             </Button>
           ) : null}
-          {agent?.source === "PROJECT_REGISTERED" ? (
+          {agent?.source === "PROJECT_REGISTERED" && !managedBlueprint ? (
             <Button
               type="button"
               variant="outline"
@@ -114,6 +126,16 @@ export function AgentDetailSheet({
                   : "Refresh discovery"}
             </Button>
           ) : null}
+          {evalSummary ? (
+            <Button asChild variant="outline">
+              <Link
+                to="/$projectId/evaluations"
+                params={{ projectId }}
+              >
+                <FlaskConical /> Evaluations ({Math.round(evalSummary.passRate * 100)}%)
+              </Link>
+            </Button>
+          ) : null}
           {instance ? (
             <Button asChild variant="outline">
               <Link
@@ -124,7 +146,8 @@ export function AgentDetailSheet({
               </Link>
             </Button>
           ) : null}
-          {agent?.usageCapabilities.interactive &&
+          {!managedBlueprint &&
+          agent?.usageCapabilities.interactive &&
           agent.status === "READY" &&
           agent.source === "PROJECT_REGISTERED" &&
           agent.endpoint ? (
@@ -134,18 +157,22 @@ export function AgentDetailSheet({
               </a>
             </Button>
           ) : null}
-          {agent?.usageCapabilities.interactive &&
-          agent.status === "READY" &&
-          agent.source === "BUILT_IN" ? (
-            <Button type="button" onClick={onCreateInstance}>
+          {agent?.status === "READY" &&
+          (managedBlueprint ||
+            (agent.usageCapabilities.interactive && agent.source === "BUILT_IN")) ? (
+            <Button
+              type="button"
+              disabled={!allowCreate}
+              onClick={onCreateInstance}
+            >
               Create Instance <ArrowRight />
             </Button>
           ) : null}
-          {agent?.usageCapabilities.acceptsDelegation && !instance ? (
+          {!managedBlueprint && agent?.usageCapabilities.acceptsDelegation && !instance ? (
             <Button
               type="button"
               disabled={
-                !canManage ||
+                !allowCreate ||
                 agent.status !== "READY"
               }
               onClick={onCreateInstance}
@@ -216,10 +243,21 @@ export function AgentDetailSheet({
                     ? agent.configuration.catalogKind === "EXAMPLE_BLUEPRINT"
                       ? "Database-backed example blueprint"
                       : "TaskLattice Relay built-in"
-                    : managedContainer
-                      ? "Project-managed container image"
-                      : "Existing external Agent",
+                    : managedBlueprint
+                      ? "Developer-published Agent Card"
+                      : managedContainer
+                        ? "Project-managed container image"
+                        : "Existing external Agent",
               },
+              ...(evalSummary
+                ? [
+                    {
+                      label: "Latest Evaluation",
+                      value: `${evalSummary.suiteName} · ${evalSummary.passedCases}/${evalSummary.totalCases} (${Math.round(evalSummary.passRate * 100)}%)`,
+                      mono: true,
+                    },
+                  ]
+                : []),
               {
                 label: "Owner",
                 value: agent.owner,

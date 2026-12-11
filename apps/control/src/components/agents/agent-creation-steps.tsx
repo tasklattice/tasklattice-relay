@@ -738,10 +738,11 @@ function MemoryCapabilityRow({
   );
 }
 
-function CapabilityRow({
+export function CapabilityRow({
   description,
   footer,
   icon,
+  maxSelected,
   onChange,
   onOpenChange,
   open,
@@ -752,6 +753,7 @@ function CapabilityRow({
   description: string;
   footer?: ReactNode;
   icon: ReactNode;
+  maxSelected?: number;
   onChange: (ids: string[]) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -824,6 +826,7 @@ function CapabilityRow({
         <MultiSelectCombobox
           ariaLabel={`Select ${title}`}
           emptyMessage={`No ${title.toLowerCase()} match`}
+          {...(maxSelected !== undefined ? { maxSelected } : {})}
           noOptionsMessage={`No ${title} are available in this Project.`}
           onValueChange={onChange}
           options={options}

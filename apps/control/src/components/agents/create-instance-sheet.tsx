@@ -63,6 +63,7 @@ import {
   formatBudgetSummary,
   validateAgentBudgetDraft,
 } from "@/components/agents/agent-budget-step";
+import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
 import {
   serializeAgentManifestYaml,
   type AgentManifestDraft,
@@ -301,6 +302,7 @@ export function parseCreateInstanceStep(
 
 export function CreateInstanceSheet({
   initialAgentPlatform = defaultAgentPlatformId,
+  initialBlueprintId,
   initialSpecializationId = BLANK_PERSONA_ID,
   initialStep,
   onOpenChange,
@@ -308,6 +310,7 @@ export function CreateInstanceSheet({
   open,
 }: {
   initialAgentPlatform?: AgentPlatformId;
+  initialBlueprintId?: string;
   initialSpecializationId?: string;
   initialStep?: CreateInstanceStepSlug | number;
   onOpenChange: (open: boolean) => void;
@@ -380,6 +383,9 @@ export function CreateInstanceSheet({
   }, [open, urlStepIndex, step, onStepUrlChange]);
   const [nameSuffix, setNameSuffix] = useState(() => generateAgentNameSuffix());
   const [budget, setBudget] = useState<AgentBudgetConfiguration>(DEFAULT_AGENT_BUDGET);
+  const [selectedGuardrailIds, setSelectedGuardrailIds] = useState<string[]>([
+    "guardrail-pii-secret-shield",
+  ]);
   const [yamlImportOpen, setYamlImportOpen] = useState(false);
   const [specializationId, setSpecializationId] = useState<SpecializationId>(
     initialSpecializationId,
@@ -416,6 +422,19 @@ export function CreateInstanceSheet({
     queryKey: scope.key("resource-catalog"),
     queryFn: api.getResourceCatalog,
   });
+  const gardenBlueprintQuery = useQuery({
+    queryKey: scope.key("agent-garden"),
+    queryFn: api.getAgentGarden,
+    enabled: Boolean(initialBlueprintId && open),
+  });
+  const activeBlueprint = useMemo(
+    () =>
+      initialBlueprintId
+        ? gardenBlueprintQuery.data?.agents.find((a) => a.id === initialBlueprintId)
+        : undefined,
+    [gardenBlueprintQuery.data, initialBlueprintId],
+  );
+  const blueprintAppliedRef = useRef<string | null>(null);
   const workloadIdentity = useQuery({
     queryKey: scope.key("workload-identity"),
     queryFn: api.getProjectWorkloadIdentity,
@@ -816,6 +835,110 @@ export function CreateInstanceSheet({
     specialization,
   ]);
 
+  // Pre-fill blueprint configuration when creating an Instance from a Developer Agent Card
+  useEffect(() => {
+    if (
+      !open ||
+      !draftHydrated ||
+      !resourceCatalog.data ||
+      !activeBlueprint ||
+      blueprintAppliedRef.current === activeBlueprint.id
+    ) {
+      return;
+    }
+    const cfg = activeBlueprint.configuration;
+    const parseIds = (raw?: string): string[] => {
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+      } catch {
+        return [];
+      }
+    };
+    const blueprintSkills = availableCapabilityIds(
+      parseIds(cfg.defaultSkillIds),
+      skills.map((item) => item.id),
+    );
+    const blueprintMcps = availableCapabilityIds(
+      parseIds(cfg.defaultMcpServerIds),
+      mcpServers.map((item) => item.id),
+    );
+    const blueprintKnowledge = availableCapabilityIds(
+      parseIds(cfg.defaultKnowledgeSourceIds),
+      selectableKnowledgeSources.map((item) => item.id),
+    );
+    const blueprintPolicies = parseIds(cfg.defaultAccessPolicyIds);
+    const blueprintMode =
+      cfg.servingMode && (harnessServingModes as readonly string[]).includes(cfg.servingMode)
+        ? (cfg.servingMode as HarnessServingMode)
+        : undefined;
+
+    if (blueprintSkills.length) {
+      setSelectedSkills(specializationSelections(blueprintSkills));
+    }
+    if (blueprintMcps.length) {
+      setSelectedMcps(specializationSelections(blueprintMcps));
+    }
+    if (blueprintKnowledge.length) {
+      setSelectedKnowledgeSources(specializationSelections(blueprintKnowledge));
+    }
+    if (cfg.defaultBudget) {
+      try {
+        const parsedBudget = JSON.parse(cfg.defaultBudget) as AgentBudgetConfiguration;
+        if (parsedBudget && typeof parsedBudget === "object" && parsedBudget.preset) {
+          setBudget({ ...DEFAULT_AGENT_BUDGET, ...parsedBudget });
+        }
+      } catch {
+        // Ignore malformed budget payload
+      }
+    }
+    if (blueprintMode) {
+      form.setFieldValue("servingMode", blueprintMode);
+    }
+    if (blueprintPolicies.length) {
+      form.setFieldValue("accessPolicyIds", blueprintPolicies);
+    }
+    if (cfg.defaultPolicyId) {
+      form.setFieldValue("policyId", cfg.defaultPolicyId);
+    }
+    const blueprintGuardrails = parseIds(cfg.defaultGuardrailIds);
+    if (blueprintGuardrails.length) {
+      setSelectedGuardrailIds(blueprintGuardrails);
+    }
+    if (cfg.defaultModelRoutingId) {
+      form.setFieldValue("modelRoutingId", cfg.defaultModelRoutingId);
+    }
+    if (cfg.defaultSystemPrompt?.trim()) {
+      setSystemPrompt(cfg.defaultSystemPrompt);
+      setCustomSystemPrompt(cfg.defaultSystemPrompt);
+      setSystemPromptInitialized(true);
+    }
+    if (cfg.defaultDurableMemoryId && durableMemoryAvailable) {
+      setDurableMemoryId(cfg.defaultDurableMemoryId);
+    }
+    if (activeBlueprint.description) {
+      form.setFieldValue("description", activeBlueprint.description);
+    }
+    setDraftFormValues((current) => ({
+      ...current,
+      ...(blueprintMode ? { servingMode: blueprintMode } : {}),
+      ...(blueprintPolicies.length ? { accessPolicyIds: blueprintPolicies } : {}),
+      ...(cfg.defaultPolicyId ? { policyId: cfg.defaultPolicyId } : {}),
+      ...(cfg.defaultModelRoutingId ? { modelRoutingId: cfg.defaultModelRoutingId } : {}),
+      ...(activeBlueprint.description ? { description: activeBlueprint.description } : {}),
+    }));
+    blueprintAppliedRef.current = activeBlueprint.id;
+  }, [
+    activeBlueprint,
+    draftHydrated,
+    form,
+    mcpServers,
+    open,
+    resourceCatalog.data,
+    skills,
+  ]);
+
   useEffect(() => {
     if (!capabilitiesInitialized) return;
     setSelectedSkills((current) => {
@@ -942,15 +1065,20 @@ export function CreateInstanceSheet({
   };
 
   const shellProps = {
-    description:
-      "Choose a Persona (or start blank), select a compatible Harness, and configure security boundaries.",
-    eyebrow: "Agent runtime",
+    description: activeBlueprint
+      ? activeBlueprint.description
+      : "Choose a Persona (or start blank), select a compatible Harness, and configure security boundaries.",
+    eyebrow: activeBlueprint
+      ? `Agent Card · ${activeBlueprint.platformLabel}`
+      : "Agent runtime",
     onOpenChange: (next: boolean) => {
       if (mutation.isPending) return;
       if (!next) discardAndClose();
     },
     open,
-    title: "Create Agent",
+    title: activeBlueprint
+      ? `Create Instance · ${activeBlueprint.name}`
+      : "Create Agent",
     width: "xl" as const,
   };
 
@@ -1775,6 +1903,16 @@ export function CreateInstanceSheet({
                         SPIRE is not active in this cluster. This Agent will still start without a Workload SVID.
                       </p>
                     )}
+                  </section>
+
+                  <section
+                    className="border-t pt-5"
+                    aria-label="Tali Guardrails"
+                  >
+                    <GuardrailsPolicyPicker
+                      value={selectedGuardrailIds}
+                      onChange={setSelectedGuardrailIds}
+                    />
                   </section>
                 </CardContent>
               </Card>
