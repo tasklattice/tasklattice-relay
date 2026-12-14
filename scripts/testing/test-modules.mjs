@@ -424,7 +424,7 @@ export const testModules = [
     sourcePatterns: [
       "apps/runner/src/agent-platform.ts",
       "apps/runner/src/index.ts",
-      "apps/runner/src/local-runner.ts",
+      "apps/runner/src/local-runner*",
       "apps/runner/src/runner-config*",
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
@@ -446,6 +446,7 @@ export const testModules = [
       "scripts/testing/openshell-nodes.test.mjs",
     ],
     runnerTestPatterns: [
+      "apps/runner/src/local-runner.test.ts",
       "apps/runner/src/nemoclaw*.test.ts",
       "apps/runner/src/runner-config.test.ts",
       "apps/runner/src/sandbox-state.test.ts",

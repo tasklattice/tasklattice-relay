@@ -979,11 +979,25 @@ export function openShellNemoClawProbeArguments(
     "exec",
     "--name",
     name,
+    "--timeout",
+    "25",
     "--",
     runtime.healthProbeShell ?? "/bin/sh",
     "-lc",
     runtime.healthProbe(nemoClawGatewayPort),
   ], target);
+}
+
+export async function isOpenShellAgentRuntimeReady(
+  name: string,
+  agentPlatform: AgentPlatformId,
+  target?: OpenShellTarget,
+): Promise<boolean> {
+  const result = await runCommand(
+    openShellBinary(),
+    openShellNemoClawProbeArguments(name, agentPlatform, target),
+  );
+  return result.exitCode === 0;
 }
 
 export interface ReloadSandboxSkillsResult {
@@ -1458,15 +1472,12 @@ async function createOpenShellNemoClawSandbox(
       if (settled || probing) return;
       probing = true;
       try {
-        const probe = await runCommand(
-          openShellBinary(),
-          openShellNemoClawProbeArguments(
-            input.name,
-            input.agentPlatform,
-            target,
-          ),
+        const ready = await isOpenShellAgentRuntimeReady(
+          input.name,
+          input.agentPlatform,
+          target,
         );
-        if (probe.exitCode === 0) {
+        if (ready) {
           // OpenShell 0.1.10 keeps the startup command attached to the create
           // stream. Once health is proven, detach the local CLI; the sandbox
           // runtime keeps the long-lived NemoClaw process running.
@@ -1485,6 +1496,9 @@ async function createOpenShellNemoClawSandbox(
             finish(new Error(`NemoClaw sandbox startup failed (${observed.phase}). ${output.trim().slice(-4_000)}`));
           }
         }
+      } catch (error) {
+        child.kill("SIGTERM");
+        finish(error instanceof Error ? error : new Error("Unable to probe the Agent runtime."));
       } finally {
         probing = false;
       }

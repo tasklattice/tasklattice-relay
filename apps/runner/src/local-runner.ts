@@ -24,6 +24,7 @@ import {
   deleteOpenShellWebUiEndpoint,
   ensureOpenShellWebUiEndpoint,
   getOpenShellAuditEvents,
+  isOpenShellAgentRuntimeReady,
   issueOpenShellWebUiEndpoint,
   observeOpenShellSandbox,
   openShellBinary,
@@ -172,6 +173,10 @@ export class LocalOpenShellRunner {
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox | undefined> {
+    if (agentPlatform === "codex" && this.isOpenShell()) {
+      const current = await this.getSandbox(name, agentPlatform, runtimeTarget);
+      return current.phase === "READY" ? current : undefined;
+    }
     const key = sandboxStateKey(name, runtimeTarget);
     const local = this.states.get(key);
     if (local?.phase === "READY") return local;
@@ -463,8 +468,13 @@ export class LocalOpenShellRunner {
       return restarting;
     }
 
-    const phase = observedOpenShellPhase(observed?.phase, local);
-    let httpEndpoint = local?.httpEndpoint;
+    const sandboxPhase = observedOpenShellPhase(observed?.phase, local);
+    // Control observes the Sandbox in a different process from the provisioning
+    // Worker. OpenShell's Ready phase only describes the Sandbox boundary.
+    const fabricStarting = agentPlatform === "codex" && sandboxPhase === "READY"
+      && !await isOpenShellAgentRuntimeReady(name, agentPlatform, openShellTarget);
+    const phase = fabricStarting ? "PROVISIONING" : sandboxPhase;
+    let httpEndpoint = fabricStarting ? undefined : local?.httpEndpoint;
     const endpointKind = endpointKindForPlatform(
       agentPlatform,
       effectiveServingMode,
@@ -504,17 +514,14 @@ export class LocalOpenShellRunner {
             ? `OpenShell sandbox entered ${observed.phase} state.`
             : undefined)
         : undefined;
+    const provisioningStage = phase === "READY" ? "READY"
+      : fabricStarting ? "RUNTIME"
+      : local?.provisioningStage ?? (phase === "PROVISIONING" ? "POD" : undefined);
     const next: RunnerSandbox = {
       name,
       agentPlatform,
       phase,
-      ...(phase === "READY"
-        ? { provisioningStage: "READY" as const }
-        : local?.provisioningStage
-          ? { provisioningStage: local.provisioningStage }
-          : phase === "PROVISIONING"
-            ? { provisioningStage: "POD" as const }
-            : {}),
+      ...(provisioningStage ? { provisioningStage } : {}),
       ...(local?.operationId ? { operationId: local.operationId } : {}),
       logs: local?.logs ?? [],
       ...(failureMessage ? { error: failureMessage } : {}),
