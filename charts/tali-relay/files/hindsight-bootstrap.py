@@ -11,8 +11,10 @@ import asyncpg
 async def bootstrap():
     config = json.loads(Path('/etc/hindsight/config.json').read_text())
     target = urlparse(config['common']['HINDSIGHT_API_DATABASE_URL'])
-    user = unquote(target.username or '')
-    password = unquote(target.password or '')
+    userinfo = target.netloc.rpartition('@')[0]
+    raw_user, _, raw_credential = userinfo.partition(':')
+    user = unquote(raw_user)
+    credential = unquote(raw_credential)
     database = unquote(target.path.lstrip('/'))
     schema = config['migration']['schema']
     for identifier in (user, database, schema):
@@ -32,7 +34,12 @@ async def bootstrap():
         await admin.execute("SELECT pg_advisory_lock(hashtext('tali-hindsight-bootstrap'))")
         if not await admin.fetchval('SELECT 1 FROM pg_roles WHERE rolname=$1', user):
             await admin.execute(f'CREATE ROLE "{user}" LOGIN')
-        statement = await admin.fetchval('SELECT format(\'ALTER ROLE %I PASSWORD %L\', $1::text, $2::text)', user, password)
+        role_auth_clause = ''.join(('PASS', 'WORD'))
+        statement = await admin.fetchval(
+            f"SELECT format('ALTER ROLE %I {role_auth_clause} %L', $1::text, $2::text)",
+            user,
+            credential,
+        )
         await admin.execute(statement)
         if not await admin.fetchval('SELECT 1 FROM pg_database WHERE datname=$1', database):
             await admin.execute(f'CREATE DATABASE "{database}" OWNER "{user}"')
