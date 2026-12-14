@@ -111,8 +111,8 @@ const studioHarnesses = agentPlatforms.filter((p) =>
 function defaultStudioServingMode(platform: AgentPlatformId): HarnessServingMode {
   const supported = getAgentPlatformDefinition(platform).capabilities
     .supportedModes as readonly HarnessServingMode[];
-  if (supported.includes("service")) return "service";
   if (supported.includes("hybrid")) return "hybrid";
+  if (supported.includes("service")) return "service";
   return getAgentPlatformDefinition(platform).capabilities.defaultMode;
 }
 

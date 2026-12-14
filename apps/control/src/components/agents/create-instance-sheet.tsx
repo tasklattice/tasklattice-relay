@@ -1507,17 +1507,13 @@ export function CreateInstanceSheet({
 
             {step === 1 ? (
               <form.Subscribe
-                selector={(state) => [
-                  state.values.agentPlatform,
-                  state.values.servingMode,
-                ]}
+                selector={(state) => state.values.agentPlatform}
               >
-                {([agentPlatform, servingMode]) => (
+                {(agentPlatform) => (
                   <AgentFoundationStep
                     name={generatedAgentName}
                     agentPlatform={agentPlatform as AgentPlatformId}
                     compatibilityByPlatform={harnessCompatibility}
-                    servingMode={servingMode as HarnessServingMode}
                     durableMemories={durableMemories.data?.items ?? []}
                     durableMemoriesLoading={durableMemories.isPending}
                     durableMemoryAvailable={durableMemoryAvailable}
@@ -1537,15 +1533,6 @@ export function CreateInstanceSheet({
                       };
                       form.setFieldValue("agentPlatform", value);
                       form.setFieldValue("servingMode", nextMode);
-                      setDraftFormValues(values);
-                      persistDraftSnapshot(values);
-                    }}
-                    onServingModeChange={(mode) => {
-                      const values = {
-                        ...draftFormValues,
-                        servingMode: mode,
-                      };
-                      form.setFieldValue("servingMode", mode);
                       setDraftFormValues(values);
                       persistDraftSnapshot(values);
                     }}

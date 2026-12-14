@@ -110,7 +110,7 @@ export const agentPlatforms = [
       embeddedRunTelemetry: false,
       memory: "native",
       supportedModes: ["interactive", "service", "hybrid"],
-      defaultMode: "interactive",
+      defaultMode: "hybrid",
     },
     catalog: {
       id: "codex-coding-agent",
