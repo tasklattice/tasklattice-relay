@@ -6,6 +6,10 @@
 {{- printf "%s-auth" (include "tali.componentName" (dict "root" . "component" "example-mcp")) -}}
 {{- end }}
 
+{{- define "tali.k8sReadonlyMcpSecretName" -}}
+{{- printf "%s-auth" (include "tali.componentName" (dict "root" . "component" "k8s-readonly-mcp")) -}}
+{{- end }}
+
 {{- define "tali.bootstrapSpec" -}}
 {{- $outputs := list -}}
 {{- $definitions := list
@@ -17,11 +21,13 @@
   (dict "component" "metrics" "enabled" true "fields" (dict "metrics-token" (include "tali.credential" "metricsToken")))
   (dict "component" "keycloak" "enabled" .Values.keycloak.enabled "fields" (dict "keycloak-admin-password" (include "tali.credential" "keycloakAdminPassword") "keycloak-client-secret" (include "tali.credential" "keycloakClientSecret") "keycloak-test-user-password" (include "tali.credential" "keycloakTestUserPassword")))
   (dict "component" "exampleMcp" "enabled" .Values.exampleMcp.enabled "fields" (dict "username" .Values.exampleMcp.auth.username "password" (include "tali.credential" "exampleMcpPassword") "auth-value" (printf "%s:%s" .Values.exampleMcp.auth.username (include "tali.credential" "exampleMcpPassword"))))
+  (dict "component" "k8sReadonlyMcp" "enabled" .Values.k8sReadonlyMcp.enabled "fields" (dict "token" (include "tali.credential" "k8sReadonlyMcpToken")))
 -}}
 {{- range $item := $definitions -}}
 {{- if $item.enabled -}}
 {{- $name := include "tali.secretName" (dict "root" $ "component" $item.component) -}}
 {{- if eq $item.component "exampleMcp" -}}{{- $name = include "tali.exampleMcpSecretName" $ -}}{{- end -}}
+{{- if eq $item.component "k8sReadonlyMcp" -}}{{- $name = include "tali.k8sReadonlyMcpSecretName" $ -}}{{- end -}}
 {{- $outputs = append $outputs (dict "name" $name "fields" $item.fields "formats" (default dict $item.formats)) -}}
 {{- end -}}
 {{- end -}}

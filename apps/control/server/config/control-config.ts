@@ -111,6 +111,11 @@ const controlConfigSchema = z
       imagePullPolicy: z.enum(["Always", "IfNotPresent", "Never"]).default("IfNotPresent"),
       imagePullSecrets: z.array(z.object({ name: z.string().min(1) }).strict()).default([]),
     }).strict().prefault({}),
+    k8s_readonly_mcp: z.object({
+      enabled: z.boolean().default(false),
+      endpoint: z.string().trim().default(""),
+      auth_reference: z.string().trim().default(""),
+    }).strict().prefault({}),
   })
   .strict();
 

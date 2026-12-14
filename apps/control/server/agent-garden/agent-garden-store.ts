@@ -150,7 +150,7 @@ export class AgentGardenStore {
       where: {
         projectId: this.projectId,
         deletedAt: null,
-        ...(ownerUserId ? { ownerUserId } : {}),
+        ...(ownerUserId ? { OR: [{ ownerUserId }, { ownerUserId: null }] } : {}),
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       select: { payload: true },

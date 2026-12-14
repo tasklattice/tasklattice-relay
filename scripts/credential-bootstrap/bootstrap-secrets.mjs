@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import https from "node:https";
 import { pathToFileURL } from "node:url";
@@ -72,12 +72,22 @@ function substitute(value, credentials) {
   });
 }
 
+function derivedCredentials(credentials) {
+  return {
+    ...credentials,
+    k8sReadonlyMcpToken: createHmac("sha256", credentials.authSecret)
+      .update("tali:k8s-readonly-mcp-token:v1")
+      .digest("hex"),
+  };
+}
+
 export function renderOutput(output, credentials) {
+  const effective = derivedCredentials(credentials);
   return Object.fromEntries(Object.entries(output.fields).map(([key, template]) => {
     const format = output.formats?.[key];
-    const value = format === "toml" ? stringifyToml(substitute(parseToml(template), credentials))
-      : format === "json" ? JSON.stringify(substitute(JSON.parse(template), credentials), null, 2)
-      : substitute(template, credentials);
+    const value = format === "toml" ? stringifyToml(substitute(parseToml(template), effective))
+      : format === "json" ? JSON.stringify(substitute(JSON.parse(template), effective), null, 2)
+      : substitute(template, effective);
     return [key, value];
   }));
 }

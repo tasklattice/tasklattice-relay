@@ -76,8 +76,7 @@ function toggleItem<T extends string>(items: T[], value: T): T[] {
 function recommendedRank(agent: AgentGardenEntry): number {
   if (
     agent.source === "PROJECT_DEVELOPED" ||
-    (agent.source === "PROJECT_REGISTERED" &&
-      agent.configuration.onboardingSource === "MANAGED_BLUEPRINT")
+    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT"
   ) {
     return 0;
   }

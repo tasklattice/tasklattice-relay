@@ -1,0 +1,809 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+
+const SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+const SA_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+const PROTOCOL_VERSION = "2025-03-26";
+
+interface K8sMetadata {
+  name?: string;
+  namespace?: string;
+  creationTimestamp?: string;
+  annotations?: Record<string, string>;
+}
+
+interface K8sCondition {
+  type?: string;
+  status?: string;
+  reason?: string;
+  message?: string;
+}
+
+interface K8sContainerState {
+  waiting?: { reason?: string; message?: string };
+  terminated?: { reason?: string; exitCode?: number; message?: string };
+}
+
+interface K8sContainerStatus {
+  name?: string;
+  ready?: boolean;
+  restartCount?: number;
+  state?: K8sContainerState;
+  lastState?: K8sContainerState;
+}
+
+interface K8sPod {
+  metadata?: K8sMetadata;
+  spec?: {
+    nodeName?: string;
+    containers?: Array<{
+      name?: string;
+      image?: string;
+      resources?: Record<string, unknown>;
+      volumeMounts?: Array<{ name?: string; mountPath?: string; readOnly?: boolean }>;
+    }>;
+    volumes?: Array<{
+      name?: string;
+      persistentVolumeClaim?: { claimName?: string };
+      emptyDir?: { sizeLimit?: string; medium?: string };
+      hostPath?: { path?: string };
+      configMap?: { name?: string };
+    }>;
+  };
+  status?: {
+    phase?: string;
+    reason?: string;
+    message?: string;
+    qosClass?: string;
+    conditions?: K8sCondition[];
+    initContainerStatuses?: K8sContainerStatus[];
+    containerStatuses?: K8sContainerStatus[];
+  };
+}
+
+interface K8sEvent {
+  metadata?: K8sMetadata;
+  type?: string;
+  reason?: string;
+  message?: string;
+  count?: number;
+  lastTimestamp?: string;
+  eventTime?: string;
+  involvedObject?: { kind?: string; name?: string };
+}
+
+interface K8sList<T> {
+  items?: T[];
+}
+
+export const K8S_READONLY_TOOLS = [
+  {
+    name: "k8s_cluster_overview",
+    description:
+      "Read-only cluster health overview: node readiness, DiskPressure/MemoryPressure/PIDPressure conditions, ephemeral-storage capacity/allocatable, namespaces, and unhealthy pods.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_inspect_storage",
+    description:
+      "Read-only disk and storage diagnostics: node DiskPressure & ephemeral-storage capacity, StorageClasses, PersistentVolumes, PersistentVolumeClaims (Bound/Pending/Lost), VolumeAttachments, and storage/disk Warning events.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Optional namespace to filter PVCs and storage events." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_list_pods",
+    description:
+      "Read-only pod listing with phase, readiness, restarts, waiting/terminated reasons (CrashLoopBackOff, OOMKilled, ImagePullBackOff, Pending, Evicted), node placement, and mounted PVCs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Optional namespace filter. Omit for all namespaces." },
+        unhealthyOnly: { type: "boolean", description: "When true, return only non-healthy or restarting pods." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_describe_pod",
+    description:
+      "Read-only deep inspection of a single pod: conditions, container states, last termination exit codes, resource requests/limits, mounted volumes/PVCs, and recent Kubernetes events for that pod.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Pod namespace." },
+        name: { type: "string", description: "Pod name." },
+      },
+      required: ["namespace", "name"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_get_pod_logs",
+    description:
+      "Read-only bounded container log retrieval (max 200 lines). Supports fetching previous crashed container logs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Pod namespace." },
+        name: { type: "string", description: "Pod name." },
+        container: { type: "string", description: "Optional container name (required for multi-container pods)." },
+        tailLines: { type: "integer", minimum: 1, maximum: 200, description: "Lines from end (default 80, max 200)." },
+        previous: { type: "boolean", description: "When true, read previous terminated container logs." },
+      },
+      required: ["namespace", "name"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_list_events",
+    description:
+      "Read-only Kubernetes events sorted newest-first, useful for spotting FailedMount, DiskPressure, Evicted, FailedScheduling, OOMKilling, and ImagePullBackOff.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Optional namespace filter." },
+        type: { type: "string", enum: ["Warning", "Normal"], description: "Optional event type filter." },
+        involvedName: { type: "string", description: "Optional substring match on involvedObject.name." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Max events to return (default 40)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "k8s_list_workloads",
+    description:
+      "Read-only inventory of Deployments, StatefulSets, DaemonSets, and Jobs with desired vs ready replica counts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Optional namespace filter." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+] as const;
+
+function k8sGet<T = unknown>(apiPath: string): Promise<T> {
+  const k8sHost = process.env.KUBERNETES_SERVICE_HOST || "kubernetes.default.svc";
+  const k8sPort = Number(process.env.KUBERNETES_SERVICE_PORT_HTTPS || 443);
+  return new Promise((resolve, reject) => {
+    const token = fs.readFileSync(SA_TOKEN_PATH, "utf8").trim();
+    const ca = fs.readFileSync(SA_CA_PATH);
+    const req = https.request(
+      {
+        host: k8sHost,
+        port: k8sPort,
+        path: apiPath,
+        method: "GET",
+        ca,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        timeout: 15_000,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          const body = Buffer.concat(chunks).toString("utf8");
+          if (res.statusCode && res.statusCode >= 400) {
+            reject(
+              new Error(
+                `Kubernetes API GET ${apiPath} failed (${res.statusCode}): ${body.slice(0, 400)}`,
+              ),
+            );
+            return;
+          }
+          const ct = res.headers["content-type"] || "";
+          if (ct.includes("application/json")) {
+            try {
+              resolve(JSON.parse(body) as T);
+            } catch {
+              resolve(body as unknown as T);
+            }
+          } else {
+            resolve(body as unknown as T);
+          }
+        });
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error(`Kubernetes API timeout on ${apiPath}`)));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+function safeSegment(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(value)) {
+    throw new Error(`Invalid ${field}: must be a valid Kubernetes RFC 1123 name.`);
+  }
+  return encodeURIComponent(value);
+}
+
+function podHealthSummary(pod: K8sPod) {
+  const statuses = [
+    ...(pod.status?.initContainerStatuses || []),
+    ...(pod.status?.containerStatuses || []),
+  ];
+  const restarts = statuses.reduce((acc, s) => acc + (s.restartCount || 0), 0);
+  const readyCount = (pod.status?.containerStatuses || []).filter((s) => s.ready).length;
+  const totalCount = (pod.spec?.containers || []).length;
+  const reasons: string[] = [];
+  for (const s of statuses) {
+    if (s.state?.waiting?.reason) reasons.push(`${s.name}:${s.state.waiting.reason}`);
+    if (s.state?.terminated?.reason && s.state.terminated.exitCode !== 0) {
+      reasons.push(`${s.name}:${s.state.terminated.reason}(exit=${s.state.terminated.exitCode})`);
+    }
+    if (s.lastState?.terminated?.reason && (s.restartCount || 0) > 0) {
+      reasons.push(`${s.name}:last=${s.lastState.terminated.reason}(exit=${s.lastState.terminated.exitCode})`);
+    }
+  }
+  if (pod.status?.reason) reasons.push(pod.status.reason);
+  const pvcs = (pod.spec?.volumes || [])
+    .filter((v) => v.persistentVolumeClaim?.claimName)
+    .map((v) => v.persistentVolumeClaim?.claimName);
+  const phase = pod.status?.phase || "Unknown";
+  const unhealthy =
+    (phase !== "Running" && phase !== "Succeeded") ||
+    (phase === "Running" && readyCount < totalCount) ||
+    restarts > 0 ||
+    reasons.length > 0;
+  return {
+    namespace: pod.metadata?.namespace,
+    name: pod.metadata?.name,
+    phase,
+    ready: `${readyCount}/${totalCount}`,
+    restarts,
+    node: pod.spec?.nodeName || null,
+    reasons,
+    pvcs,
+    createdAt: pod.metadata?.creationTimestamp,
+    unhealthy,
+  };
+}
+
+async function callTool(name: unknown, args: Record<string, unknown> = {}): Promise<unknown> {
+  switch (name) {
+    case "k8s_cluster_overview": {
+      const [nodesRes, podsRes, nsRes] = await Promise.all([
+        k8sGet<K8sList<Record<string, unknown>>>("/api/v1/nodes"),
+        k8sGet<K8sList<K8sPod>>("/api/v1/pods"),
+        k8sGet<K8sList<{ metadata?: K8sMetadata }>>("/api/v1/namespaces"),
+      ]);
+      const nodes = (nodesRes.items || []).map((raw) => {
+        const n = raw as {
+          metadata?: K8sMetadata;
+          status?: {
+            conditions?: K8sCondition[];
+            nodeInfo?: { kubeletVersion?: string; osImage?: string };
+            capacity?: Record<string, string>;
+            allocatable?: Record<string, string>;
+          };
+        };
+        const conds: Record<string, { status?: string; reason?: string; message?: string }> = {};
+        for (const c of n.status?.conditions || []) {
+          if (c.type) conds[c.type] = { status: c.status, reason: c.reason, message: c.message };
+        }
+        return {
+          name: n.metadata?.name,
+          kubeletVersion: n.status?.nodeInfo?.kubeletVersion,
+          osImage: n.status?.nodeInfo?.osImage,
+          capacity: {
+            cpu: n.status?.capacity?.cpu,
+            memory: n.status?.capacity?.memory,
+            ephemeralStorage: n.status?.capacity?.["ephemeral-storage"],
+            pods: n.status?.capacity?.pods,
+          },
+          allocatable: {
+            cpu: n.status?.allocatable?.cpu,
+            memory: n.status?.allocatable?.memory,
+            ephemeralStorage: n.status?.allocatable?.["ephemeral-storage"],
+            pods: n.status?.allocatable?.pods,
+          },
+          conditions: conds,
+        };
+      });
+      const pods = (podsRes.items || []).map(podHealthSummary);
+      const unhealthyPods = pods.filter((p) => p.unhealthy);
+      return {
+        readOnlyEnforced: true,
+        namespaceCount: (nsRes.items || []).length,
+        namespaces: (nsRes.items || []).map((ns) => ns.metadata?.name),
+        nodes,
+        podSummary: {
+          total: pods.length,
+          unhealthyCount: unhealthyPods.length,
+          unhealthyPods: unhealthyPods.slice(0, 30),
+        },
+      };
+    }
+
+    case "k8s_inspect_storage": {
+      const nsPath = args.namespace
+        ? `/api/v1/namespaces/${safeSegment(args.namespace, "namespace")}/persistentvolumeclaims`
+        : "/api/v1/persistentvolumeclaims";
+      const evPath = args.namespace
+        ? `/api/v1/namespaces/${safeSegment(args.namespace, "namespace")}/events`
+        : "/api/v1/events";
+      const [nodesRes, scRes, pvRes, pvcRes, vaRes, evRes] = await Promise.all([
+        k8sGet<K8sList<Record<string, unknown>>>("/api/v1/nodes"),
+        k8sGet<K8sList<Record<string, unknown>>>("/apis/storage.k8s.io/v1/storageclasses").catch(
+          () => ({ items: [] }),
+        ),
+        k8sGet<K8sList<Record<string, unknown>>>("/api/v1/persistentvolumes").catch(() => ({
+          items: [],
+        })),
+        k8sGet<K8sList<Record<string, unknown>>>(nsPath).catch(() => ({ items: [] })),
+        k8sGet<K8sList<Record<string, unknown>>>("/apis/storage.k8s.io/v1/volumeattachments").catch(
+          () => ({ items: [] }),
+        ),
+        k8sGet<K8sList<K8sEvent>>(evPath).catch(() => ({ items: [] })),
+      ]);
+      const nodeDiskStatus = (nodesRes.items || []).map((raw) => {
+        const n = raw as {
+          metadata?: K8sMetadata;
+          status?: {
+            conditions?: K8sCondition[];
+            capacity?: Record<string, string>;
+            allocatable?: Record<string, string>;
+          };
+        };
+        const diskPressure = (n.status?.conditions || []).find((c) => c.type === "DiskPressure");
+        const pidPressure = (n.status?.conditions || []).find((c) => c.type === "PIDPressure");
+        const memPressure = (n.status?.conditions || []).find((c) => c.type === "MemoryPressure");
+        return {
+          node: n.metadata?.name,
+          diskPressure: diskPressure?.status || "Unknown",
+          diskPressureMessage: diskPressure?.message || "",
+          memoryPressure: memPressure?.status || "Unknown",
+          pidPressure: pidPressure?.status || "Unknown",
+          ephemeralStorageCapacity: n.status?.capacity?.["ephemeral-storage"],
+          ephemeralStorageAllocatable: n.status?.allocatable?.["ephemeral-storage"],
+        };
+      });
+      const storageKeywords =
+        /disk|storage|volume|pvc|mount|attach|evict|ephemeral|inode|space|provision/i;
+      const storageEvents = (evRes.items || [])
+        .filter(
+          (e) =>
+            e.type === "Warning" ||
+            storageKeywords.test(`${e.reason || ""} ${e.message || ""}`),
+        )
+        .sort((a, b) =>
+          String(b.lastTimestamp || b.eventTime || "").localeCompare(
+            String(a.lastTimestamp || a.eventTime || ""),
+          ),
+        )
+        .slice(0, 30)
+        .map((e) => ({
+          namespace: e.metadata?.namespace,
+          type: e.type,
+          reason: e.reason,
+          involved: `${e.involvedObject?.kind}/${e.involvedObject?.name}`,
+          message: e.message,
+          count: e.count || 1,
+          lastSeen: e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp,
+        }));
+      return {
+        readOnlyEnforced: true,
+        nodeDiskStatus,
+        storageClasses: (scRes.items || []).map((raw) => {
+          const sc = raw as {
+            metadata?: K8sMetadata;
+            provisioner?: string;
+            reclaimPolicy?: string;
+            volumeBindingMode?: string;
+          };
+          return {
+            name: sc.metadata?.name,
+            provisioner: sc.provisioner,
+            reclaimPolicy: sc.reclaimPolicy,
+            volumeBindingMode: sc.volumeBindingMode,
+            isDefault:
+              sc.metadata?.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true",
+          };
+        }),
+        persistentVolumeClaims: (pvcRes.items || []).map((raw) => {
+          const pvc = raw as {
+            metadata?: K8sMetadata;
+            spec?: {
+              storageClassName?: string;
+              resources?: { requests?: { storage?: string } };
+              accessModes?: string[];
+              volumeName?: string;
+            };
+            status?: {
+              phase?: string;
+              capacity?: { storage?: string };
+              accessModes?: string[];
+            };
+          };
+          return {
+            namespace: pvc.metadata?.namespace,
+            name: pvc.metadata?.name,
+            phase: pvc.status?.phase,
+            storageClass: pvc.spec?.storageClassName || null,
+            requested: pvc.spec?.resources?.requests?.storage || null,
+            capacity: pvc.status?.capacity?.storage || null,
+            accessModes: pvc.status?.accessModes || pvc.spec?.accessModes || [],
+            volumeName: pvc.spec?.volumeName || null,
+          };
+        }),
+        persistentVolumes: (pvRes.items || []).map((raw) => {
+          const pv = raw as {
+            metadata?: K8sMetadata;
+            spec?: {
+              capacity?: { storage?: string };
+              storageClassName?: string;
+              persistentVolumeReclaimPolicy?: string;
+              claimRef?: { namespace?: string; name?: string };
+            };
+            status?: { phase?: string };
+          };
+          return {
+            name: pv.metadata?.name,
+            phase: pv.status?.phase,
+            capacity: pv.spec?.capacity?.storage || null,
+            storageClass: pv.spec?.storageClassName || null,
+            reclaimPolicy: pv.spec?.persistentVolumeReclaimPolicy || null,
+            claimRef: pv.spec?.claimRef
+              ? `${pv.spec.claimRef.namespace}/${pv.spec.claimRef.name}`
+              : null,
+          };
+        }),
+        volumeAttachmentsCount: (vaRes.items || []).length,
+        storageEvents,
+      };
+    }
+
+    case "k8s_list_pods": {
+      const path = args.namespace
+        ? `/api/v1/namespaces/${safeSegment(args.namespace, "namespace")}/pods`
+        : "/api/v1/pods";
+      const res = await k8sGet<K8sList<K8sPod>>(path);
+      let pods = (res.items || []).map(podHealthSummary);
+      if (args.unhealthyOnly) pods = pods.filter((p) => p.unhealthy);
+      return { count: pods.length, pods: pods.slice(0, 100) };
+    }
+
+    case "k8s_describe_pod": {
+      const ns = safeSegment(args.namespace, "namespace");
+      const podName = safeSegment(args.name, "name");
+      const [pod, evRes] = await Promise.all([
+        k8sGet<K8sPod>(`/api/v1/namespaces/${ns}/pods/${podName}`),
+        k8sGet<K8sList<K8sEvent>>(`/api/v1/namespaces/${ns}/events`),
+      ]);
+      const relatedEvents = (evRes.items || [])
+        .filter((e) => e.involvedObject?.name === args.name)
+        .sort((a, b) =>
+          String(b.lastTimestamp || b.eventTime || "").localeCompare(
+            String(a.lastTimestamp || a.eventTime || ""),
+          ),
+        )
+        .slice(0, 25)
+        .map((e) => ({
+          type: e.type,
+          reason: e.reason,
+          message: e.message,
+          count: e.count || 1,
+          lastSeen: e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp,
+        }));
+      return {
+        name: pod.metadata?.name,
+        namespace: pod.metadata?.namespace,
+        node: pod.spec?.nodeName || null,
+        qosClass: pod.status?.qosClass || null,
+        phase: pod.status?.phase,
+        reason: pod.status?.reason || null,
+        message: pod.status?.message || null,
+        conditions: pod.status?.conditions || [],
+        containers: (pod.spec?.containers || []).map((c) => {
+          const st = (pod.status?.containerStatuses || []).find((s) => s.name === c.name);
+          return {
+            name: c.name,
+            image: c.image,
+            resources: c.resources || {},
+            ready: st?.ready ?? false,
+            restartCount: st?.restartCount ?? 0,
+            state: st?.state || {},
+            lastState: st?.lastState || {},
+            volumeMounts: (c.volumeMounts || []).map((m) => ({
+              name: m.name,
+              mountPath: m.mountPath,
+              readOnly: Boolean(m.readOnly),
+            })),
+          };
+        }),
+        volumes: (pod.spec?.volumes || []).map((v) => ({
+          name: v.name,
+          pvc: v.persistentVolumeClaim?.claimName || null,
+          emptyDir: v.emptyDir
+            ? { sizeLimit: v.emptyDir.sizeLimit || null, medium: v.emptyDir.medium || null }
+            : null,
+          hostPath: v.hostPath?.path || null,
+          configMap: v.configMap?.name || null,
+        })),
+        events: relatedEvents,
+      };
+    }
+
+    case "k8s_get_pod_logs": {
+      const ns = safeSegment(args.namespace, "namespace");
+      const podName = safeSegment(args.name, "name");
+      const tail = Math.min(Math.max(Number(args.tailLines || 80), 1), 200);
+      const qs = new URLSearchParams({ tailLines: String(tail), limitBytes: "24000" });
+      if (args.container) qs.set("container", String(args.container));
+      if (args.previous) qs.set("previous", "true");
+      const logs = await k8sGet<string>(`/api/v1/namespaces/${ns}/pods/${podName}/log?${qs.toString()}`);
+      return {
+        namespace: args.namespace,
+        name: args.name,
+        container: args.container || null,
+        previous: Boolean(args.previous),
+        tailLines: tail,
+        logs: String(logs).slice(-24_000),
+      };
+    }
+
+    case "k8s_list_events": {
+      const path = args.namespace
+        ? `/api/v1/namespaces/${safeSegment(args.namespace, "namespace")}/events`
+        : "/api/v1/events";
+      const res = await k8sGet<K8sList<K8sEvent>>(path);
+      const limit = Math.min(Math.max(Number(args.limit || 40), 1), 100);
+      let items = res.items || [];
+      if (args.type) items = items.filter((e) => e.type === args.type);
+      if (args.involvedName) {
+        const q = String(args.involvedName).toLowerCase();
+        items = items.filter((e) => String(e.involvedObject?.name || "").toLowerCase().includes(q));
+      }
+      items.sort((a, b) =>
+        String(b.lastTimestamp || b.eventTime || "").localeCompare(
+          String(a.lastTimestamp || a.eventTime || ""),
+        ),
+      );
+      return {
+        count: items.length,
+        events: items.slice(0, limit).map((e) => ({
+          namespace: e.metadata?.namespace,
+          type: e.type,
+          reason: e.reason,
+          involved: `${e.involvedObject?.kind}/${e.involvedObject?.name}`,
+          message: e.message,
+          count: e.count || 1,
+          lastSeen: e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp,
+        })),
+      };
+    }
+
+    case "k8s_list_workloads": {
+      const ns = args.namespace ? `/namespaces/${safeSegment(args.namespace, "namespace")}` : "";
+      const [deps, stss, dss, jobs] = await Promise.all([
+        k8sGet<K8sList<Record<string, unknown>>>(`/apis/apps/v1${ns}/deployments`).catch(() => ({
+          items: [],
+        })),
+        k8sGet<K8sList<Record<string, unknown>>>(`/apis/apps/v1${ns}/statefulsets`).catch(() => ({
+          items: [],
+        })),
+        k8sGet<K8sList<Record<string, unknown>>>(`/apis/apps/v1${ns}/daemonsets`).catch(() => ({
+          items: [],
+        })),
+        k8sGet<K8sList<Record<string, unknown>>>(`/apis/batch/v1${ns}/jobs`).catch(() => ({
+          items: [],
+        })),
+      ]);
+      return {
+        deployments: (deps.items || []).map((raw) => {
+          const d = raw as {
+            metadata?: K8sMetadata;
+            spec?: { replicas?: number };
+            status?: { readyReplicas?: number; availableReplicas?: number };
+          };
+          return {
+            namespace: d.metadata?.namespace,
+            name: d.metadata?.name,
+            desired: d.spec?.replicas ?? 1,
+            ready: d.status?.readyReplicas ?? 0,
+            available: d.status?.availableReplicas ?? 0,
+          };
+        }),
+        statefulSets: (stss.items || []).map((raw) => {
+          const s = raw as {
+            metadata?: K8sMetadata;
+            spec?: { replicas?: number };
+            status?: { readyReplicas?: number };
+          };
+          return {
+            namespace: s.metadata?.namespace,
+            name: s.metadata?.name,
+            desired: s.spec?.replicas ?? 1,
+            ready: s.status?.readyReplicas ?? 0,
+          };
+        }),
+        daemonSets: (dss.items || []).map((raw) => {
+          const d = raw as {
+            metadata?: K8sMetadata;
+            status?: { desiredNumberScheduled?: number; numberReady?: number };
+          };
+          return {
+            namespace: d.metadata?.namespace,
+            name: d.metadata?.name,
+            desired: d.status?.desiredNumberScheduled ?? 0,
+            ready: d.status?.numberReady ?? 0,
+          };
+        }),
+        jobs: (jobs.items || []).slice(0, 30).map((raw) => {
+          const j = raw as {
+            metadata?: K8sMetadata;
+            status?: { succeeded?: number; failed?: number; active?: number };
+          };
+          return {
+            namespace: j.metadata?.namespace,
+            name: j.metadata?.name,
+            succeeded: j.status?.succeeded ?? 0,
+            failed: j.status?.failed ?? 0,
+            active: j.status?.active ?? 0,
+          };
+        }),
+      };
+    }
+
+    default:
+      throw new Error(`Unknown or disallowed tool: ${String(name)}. This server is strictly read-only.`);
+  }
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders: Record<string, string> = {},
+): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body),
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+export function startK8sReadonlyMcpServer(): void {
+  const host = process.env.HOST?.trim() || "0.0.0.0";
+  const port = Number(process.env.PORT || 8080);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`Invalid PORT: ${process.env.PORT ?? ""}`);
+  }
+  const token = process.env.MCP_TOKEN;
+  if (!token) {
+    throw new Error("Missing MCP_TOKEN credential for k8s-readonly-mcp.");
+  }
+  const bearer = Buffer.from(`Bearer ${token}`);
+
+  const server = http.createServer(async (req, res) => {
+    if (req.url === "/healthz" && req.method === "GET") {
+      sendJson(res, 200, { ok: true, mode: "read-only" });
+      return;
+    }
+    if (req.url !== "/mcp") {
+      sendJson(res, 404, { error: "Not found" });
+      return;
+    }
+    const auth = Buffer.from(req.headers.authorization || "");
+    if (auth.length !== bearer.length || !crypto.timingSafeEqual(auth, bearer)) {
+      sendJson(res, 401, { error: "Unauthorized" });
+      return;
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "Method not allowed" });
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    let rpc: { id?: unknown; method?: string; params?: { name?: unknown; arguments?: Record<string, unknown> } };
+    try {
+      rpc = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      sendJson(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON" } });
+      return;
+    }
+
+    const { id, method, params } = rpc || {};
+    if (method === "notifications/initialized" || method === "notifications/cancelled") {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    if (method === "initialize") {
+      const sessionId = crypto.randomUUID();
+      sendJson(
+        res,
+        200,
+        {
+          jsonrpc: "2.0",
+          id: id ?? null,
+          result: {
+            protocolVersion: PROTOCOL_VERSION,
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: "k8s-readonly-mcp", version: "1.0.0" },
+          },
+        },
+        { "mcp-session-id": sessionId },
+      );
+      return;
+    }
+    if (method === "tools/list") {
+      sendJson(res, 200, { jsonrpc: "2.0", id: id ?? null, result: { tools: K8S_READONLY_TOOLS } });
+      return;
+    }
+    if (method === "tools/call") {
+      const toolName = params?.name;
+      const toolArgs = params?.arguments || {};
+      try {
+        const output = await callTool(toolName, toolArgs);
+        sendJson(res, 200, {
+          jsonrpc: "2.0",
+          id: id ?? null,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+            isError: false,
+          },
+        });
+      } catch (error) {
+        sendJson(res, 200, {
+          jsonrpc: "2.0",
+          id: id ?? null,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+              },
+            ],
+            isError: true,
+          },
+        });
+      }
+      return;
+    }
+    sendJson(res, 200, {
+      jsonrpc: "2.0",
+      id: id ?? null,
+      error: { code: -32601, message: `Unsupported MCP method: ${String(method)}` },
+    });
+  });
+
+  server.listen(port, host, () => {
+    console.log(`k8s-readonly-mcp listening on http://${host}:${port}/mcp (strictly read-only RBAC)`);
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}; shutting down k8s-readonly-mcp.`);
+    server.close();
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}

@@ -45,6 +45,7 @@ import { builtInAgentCatalog } from "./built-in-agent-catalog";
 import { databaseAgentCatalog } from "./database-agent-catalog";
 import { configuredDemoAgent } from "./demo-agent-runtime";
 import { difyBridgePaths, normalizeDifyApiBase, probeDifyApp } from "./dify-bridge";
+import { ensureK8sReadonlyCodexBlueprint } from "./k8s-readonly-codex-seed";
 
 function safeError(error: unknown): string {
   return (
@@ -270,6 +271,10 @@ export class AgentGardenService {
   }
 
   async snapshot(ownerUserId?: string): Promise<AgentGardenSnapshot> {
+    await ensureK8sReadonlyCodexBlueprint(
+      this.store.database(),
+      this.store.projectId,
+    );
     const [, managedInstances, developedInstances, developedAgents] = await Promise.all([
       this.store.ensureAgents(databaseAgentCatalog),
       this.store.listManagedInstances(ownerUserId),
@@ -294,9 +299,10 @@ export class AgentGardenService {
         ),
         ...persistedAgents.filter(
           (agent) =>
-            agent.source !== "BUILT_IN" &&
             !builtInIds.has(agent.id) &&
-            !databaseIds.has(agent.id),
+            !databaseIds.has(agent.id) &&
+            (agent.source !== "BUILT_IN" ||
+              agent.configuration.onboardingSource === "MANAGED_BLUEPRINT"),
         ),
         ...developedAgents,
       ],

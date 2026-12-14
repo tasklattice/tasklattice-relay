@@ -1,6 +1,7 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { AgentGardenStore } from "./agent-garden-store";
 import { databaseAgentCatalog } from "./database-agent-catalog";
+import { ensureK8sReadonlyCodexBlueprint } from "./k8s-readonly-codex-seed";
 
 export interface AgentCatalogSeedResult {
   projects: number;
@@ -22,6 +23,9 @@ export async function seedAgentCatalogForExistingProjects(
       project.id,
       database,
     ).ensureAgents(databaseAgentCatalog);
+    if (await ensureK8sReadonlyCodexBlueprint(database, project.id)) {
+      records += 1;
+    }
   }
 
   return {

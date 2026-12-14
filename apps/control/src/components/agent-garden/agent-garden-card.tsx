@@ -61,7 +61,6 @@ export function AgentGardenCard({
 }) {
   const ready = agent.status === "READY";
   const managedBlueprint =
-    agent.source === "PROJECT_REGISTERED" &&
     agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
   const allowCreate = canCreateInstance ?? canManage;
   const interactiveAction = agent.usageCapabilities.interactive && ready;

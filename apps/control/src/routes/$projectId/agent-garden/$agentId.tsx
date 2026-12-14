@@ -101,8 +101,7 @@ function AgentMarketplaceDetail() {
     (candidate) => candidate.id === agentId,
   );
   const managedBlueprint =
-    agent?.source === "PROJECT_REGISTERED" &&
-    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+    agent?.configuration.onboardingSource === "MANAGED_BLUEPRINT";
   const canCreateInstance =
     permissions.canCreateAgents || permissions.canManageResources;
   const agentInstances = (garden.data?.instances ?? []).filter(
@@ -558,7 +557,6 @@ function MarketplaceActions({
 }) {
   const projectId = useCurrentProjectId();
   const managedBlueprint =
-    agent.source === "PROJECT_REGISTERED" &&
     agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
   const managedContainer =
     agent.configuration.onboardingSource === "CONTAINER_IMAGE";

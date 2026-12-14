@@ -364,6 +364,21 @@ exampleMcp:
       cpu: 100m
       memory: 128Mi
 
+# Strictly read-only Kubernetes & storage diagnostics Streamable HTTP MCP
+# Server paired with the built-in Codex SRE inspector Agent Card.
+k8sReadonlyMcp:
+  enabled: true
+  replicaCount: 1
+  service:
+    port: 8080
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+
 postgresql:
   persistence:
     size: 2Gi

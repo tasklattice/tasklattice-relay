@@ -386,6 +386,11 @@ image = {{ include "tali.runtimeImage" (dict "root" . "image" .Values.images.exa
 imagePullPolicy = {{ .Values.images.exampleMcp.pullPolicy | toJson }}
 imagePullSecrets = {{ include "tali.tomlValue" .Values.global.imagePullSecrets }}
 
+[k8s_readonly_mcp]
+enabled = {{ .Values.k8sReadonlyMcp.enabled }}
+endpoint = {{ printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "tali.componentName" (dict "root" . "component" "k8s-readonly-mcp")) .Release.Namespace .Values.k8sReadonlyMcp.service.port | toJson }}
+auth_reference = {{ printf "k8s://%s/%s#token" .Release.Namespace (include "tali.k8sReadonlyMcpSecretName" .) | toJson }}
+
 [metrics]
 token = {{ (include "tali.credential" "metricsToken") | toJson }}
 
