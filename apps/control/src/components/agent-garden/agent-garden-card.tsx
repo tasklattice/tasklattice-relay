@@ -1,4 +1,5 @@
 import type { AgentGardenEntry } from "@tali/contracts";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   ExternalLink,
@@ -40,19 +41,23 @@ export function AgentGardenCard({
   canCreateInstance,
   canManage,
   evalSummary,
+  existingInstanceId,
   instanceCount,
   onCreateInstance,
   onDetails,
   onTry,
+  projectId,
 }: {
   agent: AgentGardenEntry;
   canCreateInstance?: boolean;
   canManage: boolean;
   evalSummary?: AgentGardenEvalBadge | undefined;
+  existingInstanceId?: string | undefined;
   instanceCount: number;
   onCreateInstance: () => void;
   onDetails: () => void;
   onTry: () => void;
+  projectId: string;
 }) {
   const ready = agent.status === "READY";
   const managedBlueprint =
@@ -61,6 +66,16 @@ export function AgentGardenCard({
   const allowCreate = canCreateInstance ?? canManage;
   const interactiveAction = agent.usageCapabilities.interactive && ready;
   const callableAction = agent.usageCapabilities.acceptsDelegation && ready;
+  const singleInstanceA2a =
+    agent.integrationType === "a2a" &&
+    agent.source !== "PROJECT_DEVELOPED" &&
+    !managedBlueprint;
+  const canInstantiate =
+    ready &&
+    (managedBlueprint ||
+      agent.source === "PROJECT_DEVELOPED" ||
+      (interactiveAction && agent.source === "BUILT_IN") ||
+      callableAction);
   const live = isLiveAgent(agent);
   const tryable = canTryAgent(agent);
   const meta = classifyAgentEntry(agent);
@@ -97,10 +112,21 @@ export function AgentGardenCard({
         ? Terminal
         : Waypoints;
 
+  const detailLinkProps = {
+    to: "/$projectId/agent-garden/$agentId" as const,
+    params: { projectId, agentId: agent.id },
+  };
+
   return (
     <article
+      onClick={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("a, button")) return;
+        onDetails();
+      }}
       className={cn(
         CATALOG_CARD_CLASS,
+        "cursor-pointer",
         agent.status === "COMING_SOON" && "bg-muted/25",
       )}
     >
@@ -111,16 +137,15 @@ export function AgentGardenCard({
             catalogIcon={agent.configuration.icon}
           />
           <div className="min-w-0">
-            <button
-              type="button"
-              onClick={onDetails}
+            <Link
+              {...detailLinkProps}
               title={agent.name}
               className="block max-w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <h2 className={`${CATALOG_CARD_TITLE_CLASS} truncate`}>
                 {agent.name}
               </h2>
-            </button>
+            </Link>
             <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
               {sourceLabel}
               {instanceCount ? (
@@ -139,15 +164,14 @@ export function AgentGardenCard({
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onDetails}
-        className="mt-2.5 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <Link
+        {...detailLinkProps}
+        className="mt-2.5 block min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="line-clamp-2 min-h-10 block text-xs leading-5 text-muted-foreground">
+        <span className="line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground">
           {agent.description}
         </span>
-      </button>
+      </Link>
 
       <div className="mt-3 mb-3.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
         <Badge
@@ -187,77 +211,63 @@ export function AgentGardenCard({
         ) : null}
       </div>
 
-      <footer className="mt-auto flex flex-nowrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+      <footer className="mt-auto flex flex-nowrap items-center justify-between gap-1.5 border-t border-border/60 pt-3">
         <Button
-          type="button"
+          asChild
           variant="ghost"
-          className="h-8 shrink-0 px-2 text-xs"
-          onClick={onDetails}
+          className="h-8 shrink-0 px-1.5 text-xs"
         >
-          Details
+          <Link {...detailLinkProps}>
+            Details
+          </Link>
         </Button>
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {tryable ? (
             <Button
               type="button"
               variant="outline"
-              className="h-8 px-2.5 text-xs"
+              className="h-8 gap-1 px-2 text-xs"
               onClick={onTry}
             >
-              <Play /> {live ? "Try" : "Try demo"}
-            </Button>
-          ) : null}
-          {managedBlueprint && ready ? (
-            <Button
-              type="button"
-              className="h-8 px-2.5 text-xs"
-              disabled={!allowCreate}
-              onClick={onCreateInstance}
-            >
-              Create Instance <ArrowRight />
+              <Play className="size-3.5" /> {live ? "Try" : "Try demo"}
             </Button>
           ) : null}
           {!managedBlueprint &&
+          !callableAction &&
           interactiveAction &&
           agent.source === "PROJECT_REGISTERED" &&
           agent.endpoint ? (
             <Button
               asChild
               variant="outline"
-              className="h-8 px-2.5 text-xs"
+              className="h-8 gap-1 px-2 text-xs"
             >
               <a
                 href={agent.endpoint}
                 target="_blank"
                 rel="noreferrer"
               >
-                Open <ExternalLink />
+                Open <ExternalLink className="size-3.5" />
               </a>
             </Button>
           ) : null}
-          {interactiveAction && agent.source === "BUILT_IN" ? (
+          {canInstantiate && singleInstanceA2a && existingInstanceId ? (
             <Button
-              type="button"
-              className="h-8 px-2.5 text-xs"
-              disabled={!allowCreate}
-              onClick={onCreateInstance}
+              asChild
+              variant="outline"
+              className="h-8 gap-1 px-2.5 text-xs"
             >
-              Create <ArrowRight />
+              <Link
+                to="/$projectId/instances/$instanceId"
+                params={{ projectId, instanceId: existingInstanceId }}
+              >
+                View Instance <ArrowRight className="size-3.5" />
+              </Link>
             </Button>
-          ) : null}
-          {agent.source === "PROJECT_DEVELOPED" ? (
+          ) : canInstantiate ? (
             <Button
               type="button"
-              className="h-8 px-2.5 text-xs"
-              onClick={onDetails}
-            >
-              Open <ArrowRight />
-            </Button>
-          ) : null}
-          {!managedBlueprint && callableAction && agent.source !== "PROJECT_DEVELOPED" ? (
-            <Button
-              type="button"
-              className="h-8 px-2.5 text-xs"
+              className="h-8 gap-1 px-2.5 text-xs"
               disabled={!allowCreate}
               title={
                 allowCreate
@@ -266,7 +276,7 @@ export function AgentGardenCard({
               }
               onClick={onCreateInstance}
             >
-              {instanceCount ? "Instance" : "Deploy"} <ArrowRight />
+              Create Instance <ArrowRight className="size-3.5" />
             </Button>
           ) : null}
           {!ready && agent.status === "COMING_SOON" ? (
@@ -281,12 +291,13 @@ export function AgentGardenCard({
           ) : null}
           {!ready && agent.status !== "COMING_SOON" ? (
             <Button
-              type="button"
+              asChild
               variant="outline"
               className="h-8 px-2.5 text-xs"
-              onClick={onDetails}
             >
-              Review status
+              <Link {...detailLinkProps}>
+                Review status
+              </Link>
             </Button>
           ) : null}
         </div>

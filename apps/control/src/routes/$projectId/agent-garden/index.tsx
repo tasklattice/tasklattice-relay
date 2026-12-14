@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -19,7 +18,6 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { AgentDetailSheet } from "@/components/agent-garden/agent-detail-sheet";
 import {
   AgentGardenCard,
   type AgentGardenEvalBadge,
@@ -46,7 +44,6 @@ import {
   CatalogFilterSidebar,
 } from "@/components/shared/catalog-primitives";
 import { EmptyState } from "@/components/shared/empty-state";
-import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -154,6 +151,7 @@ function AgentGarden() {
     return (managedInstancesQuery.data ?? []).filter(
       (inst) =>
         (sourceId && inst.id === sourceId) ||
+        inst.name === agent.id ||
         (agent.specializationId &&
           inst.specializationId === agent.specializationId &&
           inst.agentPlatform === agent.integrationType),
@@ -166,16 +164,12 @@ function AgentGarden() {
   const [domains, setDomains] = useState<AgentDomainFacet[]>([]);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(false);
-  const [detailId, setDetailId] = useState("");
   const [instantiateId, setInstantiateId] = useState("");
   const [tryId, setTryId] = useState("");
-  const [removingId, setRemovingId] = useState("");
   const [notice, setNotice] = useState("");
   const allAgents = garden.data?.agents ?? [];
-  const selectedAgent = allAgents.find((agent) => agent.id === detailId);
   const instantiateAgent = allAgents.find((agent) => agent.id === instantiateId);
   const tryAgent = allAgents.find((agent) => agent.id === tryId);
-  const removingAgent = allAgents.find((agent) => agent.id === removingId);
 
   const classified = useMemo(
     () => allAgents.map((agent) => ({ agent, meta: classifyAgentEntry(agent) })),
@@ -249,32 +243,6 @@ function AgentGarden() {
     );
   }, [classified, domains, exposures, modes, search, sort]);
 
-  const refresh = useMutation({
-    mutationFn: api.discoverGardenAgent,
-    onSuccess: async (agent) => {
-      setNotice(
-        agent.status === "READY"
-          ? `${agent.name} discovery completed.`
-          : `${agent.name} still needs attention: ${
-              agent.lastDiscoveryError ?? agent.status
-            }`,
-      );
-      await queryClient.invalidateQueries({
-        queryKey: scope.key("agent-garden"),
-      });
-    },
-  });
-  const remove = useMutation({
-    mutationFn: api.removeGardenAgent,
-    onSuccess: async () => {
-      setDetailId("");
-      setRemovingId("");
-      setNotice("Agent deletion accepted. Runtime cleanup continues in the background.");
-      await Promise.all(["agent-garden", "agents", "runtime-inventory"].map((key) =>
-        queryClient.invalidateQueries({ queryKey: scope.key(key) }),
-      ));
-    },
-  });
   const refreshGarden = async (message: string) => {
     setNotice(message);
     await queryClient.invalidateQueries({
@@ -284,7 +252,6 @@ function AgentGarden() {
 
   const createInstance = (agent: AgentGardenEntry) => {
     if (agent.integrationType === "a2a") {
-      setDetailId("");
       setInstantiateId(agent.id);
       return;
     }
@@ -306,17 +273,6 @@ function AgentGarden() {
   };
 
   const openDetails = (agent: AgentGardenEntry) => {
-    if (agent.source === "PROJECT_DEVELOPED") {
-      void navigate({
-        to: "/$projectId/agents/$agentId",
-        params: { projectId, agentId: agent.id },
-      });
-      return;
-    }
-    if (agent.source === "PROJECT_REGISTERED") {
-      setDetailId(agent.id);
-      return;
-    }
     void navigate({
       to: "/$projectId/agent-garden/$agentId",
       params: { projectId, agentId: agent.id },
@@ -366,14 +322,6 @@ function AgentGarden() {
           className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-sm"
         >
           {notice}
-        </p>
-      ) : null}
-      {refresh.error || remove.error ? (
-        <p
-          role="alert"
-          className="border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive"
-        >
-          {(refresh.error ?? remove.error)?.message}
         </p>
       ) : null}
 
@@ -471,19 +419,21 @@ function AgentGarden() {
               {visibleAgents.map((agent) => {
                 const evalSuiteId = agent.configuration.evaluationSuiteId;
                 const managedCount = matchingManagedInstances(agent).length;
-                const gardenCount = (garden.data?.instances ?? []).filter(
+                const gardenInstances = (garden.data?.instances ?? []).filter(
                   (instance) => instance.agentId === agent.id,
-                ).length;
+                );
                 return (
                   <AgentGardenCard
                     key={agent.id}
                     agent={agent}
+                    projectId={projectId}
                     canCreateInstance={canCreateInstance}
                     canManage={permissions.canManageResources}
                     evalSummary={
                       evalSuiteId ? evalSummaryBySuiteId.get(evalSuiteId) : undefined
                     }
-                    instanceCount={managedCount || gardenCount}
+                    existingInstanceId={gardenInstances[0]?.id}
+                    instanceCount={managedCount || gardenInstances.length}
                     onDetails={() => openDetails(agent)}
                     onCreateInstance={() => createInstance(agent)}
                     onTry={() => setTryId(agent.id)}
@@ -505,48 +455,15 @@ function AgentGarden() {
         open={registrationOpen}
         onOpenChange={setRegistrationOpen}
         onRegistered={(agent) => {
-          setDetailId(agent.id);
           void refreshGarden(
             agent.status === "READY"
               ? `${agent.name} was onboarded. Its managed A2A Instance is running in the Project Main Space.`
               : `${agent.name} was onboarded, but its runtime needs attention.`,
           );
-        }}
-      />
-
-      <AgentDetailSheet
-        open={Boolean(detailId)}
-        onOpenChange={(open) => {
-          if (!open) setDetailId("");
-        }}
-        agent={selectedAgent}
-        canCreateInstance={canCreateInstance}
-        canManage={permissions.canManageResources}
-        evalSummary={
-          selectedAgent?.configuration.evaluationSuiteId
-            ? evalSummaryBySuiteId.get(selectedAgent.configuration.evaluationSuiteId)
-            : undefined
-        }
-        instance={
-          matchingManagedInstances(selectedAgent)[0] ??
-          (garden.data?.instances ?? []).find(
-            (instance) => instance.agentId === selectedAgent?.id,
-          )
-        }
-        refreshing={refresh.isPending}
-        onRefresh={() =>
-          selectedAgent && refresh.mutate(selectedAgent.id)
-        }
-        onRemove={() =>
-          selectedAgent && setRemovingId(selectedAgent.id)
-        }
-        onCreateInstance={() =>
-          selectedAgent && createInstance(selectedAgent)
-        }
-        onTry={() => {
-          if (!selectedAgent) return;
-          setDetailId("");
-          setTryId(selectedAgent.id);
+          void navigate({
+            to: "/$projectId/agent-garden/$agentId",
+            params: { projectId, agentId: agent.id },
+          });
         }}
       />
 
@@ -568,24 +485,6 @@ function AgentGarden() {
         }}
         agent={tryAgent}
       />
-
-      {removingAgent ? (
-      <DeleteEntitySheet
-        open={Boolean(removingAgent)}
-        onOpenChange={(open) => {
-          if (!open && !remove.isPending) setRemovingId("");
-        }}
-        title="Delete registered Agent"
-        description={<>Remove <strong>{removingAgent.name}</strong> and its A2A Instance from this Project.</>}
-        entityName={removingAgent.name}
-        confirmLabel="Delete registration"
-        pendingLabel="Deleting…"
-        deleting={remove.isPending}
-        onConfirm={() => remove.mutate(removingAgent.id)}
-        {...(remove.error instanceof Error ? { error: remove.error.message } : {})}
-        impactDescription="A platform-managed Agent's Deployment and Service are permanently removed. An externally hosted Agent is only removed from this Project and is not deleted from its host."
-      />
-      ) : null}
     </div>
   );
 }

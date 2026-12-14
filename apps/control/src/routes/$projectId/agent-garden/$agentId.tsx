@@ -1,7 +1,7 @@
 import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { PageHeader } from "@/components/layout/page-header";
 import { useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -13,18 +13,22 @@ import {
   type AgentGardenEntry,
 } from "@tali/contracts";
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   Boxes,
   Check,
   CircleCheck,
   Code2,
+  ExternalLink,
   FileInput,
   FileOutput,
+  Pencil,
   Play,
   ShieldCheck,
   Sparkles,
   Store,
+  Trash2,
   Waypoints,
   Workflow,
   X,
@@ -42,6 +46,7 @@ import {
 } from "@/components/agent-garden/agent-garden-presentation";
 import { InstantiateAgentSheet } from "@/components/agent-garden/instantiate-agent-sheet";
 import { TryDemoAgentSheet } from "@/components/agent-garden/try-demo-agent-sheet";
+import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusDot } from "@/components/shared/status-dot";
 import { Badge } from "@/components/ui/badge";
@@ -79,19 +84,43 @@ function AgentMarketplaceDetail() {
   const permissions = useProjectPermissions();
   const scope = useProjectQueryScope();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const garden = useQuery({
     queryKey: scope.key("agent-garden"),
     queryFn: api.getAgentGarden,
   });
+  const managedInstancesQuery = useQuery({
+    queryKey: scope.key("agents"),
+    queryFn: api.listInstances,
+  });
   const [tryOpen, setTryOpen] = useState(false);
   const [instantiateOpen, setInstantiateOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const agent = garden.data?.agents.find(
     (candidate) => candidate.id === agentId,
   );
+  const managedBlueprint =
+    agent?.source === "PROJECT_REGISTERED" &&
+    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+  const canCreateInstance =
+    permissions.canCreateAgents || permissions.canManageResources;
   const agentInstances = (garden.data?.instances ?? []).filter(
     (candidate) => candidate.agentId === agentId,
   );
-  const instance = agentInstances[0];
+  const matchingManagedInstances = useMemo(() => {
+    if (!agent || !managedBlueprint) return [];
+    const sourceId = agent.configuration.sourceInstanceId;
+    return (managedInstancesQuery.data ?? []).filter(
+      (inst) =>
+        (sourceId && inst.id === sourceId) ||
+        inst.name === agent.id ||
+        (agent.specializationId &&
+          inst.specializationId === agent.specializationId &&
+          inst.agentPlatform === agent.integrationType),
+    );
+  }, [agent, managedBlueprint, managedInstancesQuery.data]);
+  const instance = matchingManagedInstances[0] ?? agentInstances[0];
   const brief = agent ? agentMarketplaceBrief(agent) : undefined;
   const preview = agent ? isPreviewAgent(agent) : false;
   const versionBundle = agent?.distribution?.type === "VERSION_BUNDLE"
@@ -119,6 +148,39 @@ function AgentMarketplaceDetail() {
     [agent, brief?.useCases],
   );
 
+  const refresh = useMutation({
+    mutationFn: api.discoverGardenAgent,
+    onSuccess: async (updated) => {
+      setNotice(
+        updated.status === "READY"
+          ? `${updated.name} discovery completed.`
+          : `${updated.name} still needs attention: ${
+              updated.lastDiscoveryError ?? updated.status
+            }`,
+      );
+      await queryClient.invalidateQueries({
+        queryKey: scope.key("agent-garden"),
+      });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: api.removeGardenAgent,
+    onSuccess: async () => {
+      setRemoveOpen(false);
+      await Promise.all(
+        ["agent-garden", "agents", "runtime-inventory"].map((key) =>
+          queryClient.invalidateQueries({ queryKey: scope.key(key) }),
+        ),
+      );
+      void navigate({
+        to: "/$projectId/agent-garden",
+        params: { projectId },
+        search: {},
+      });
+    },
+  });
+
   const createInstance = () => {
     if (!agent) return;
     if (agent.integrationType === "a2a") {
@@ -135,6 +197,7 @@ function AgentMarketplaceDetail() {
         create: "instance",
         platform: agent.integrationType,
         specialization: agent.specializationId ?? undefined,
+        ...(managedBlueprint ? { blueprint: agent.id } : {}),
       },
     });
   };
@@ -230,12 +293,44 @@ function AgentMarketplaceDetail() {
 
         <MarketplaceActions
           agent={agent}
+          canCreateInstance={canCreateInstance}
           canManage={permissions.canManageResources || agent.source === "PROJECT_DEVELOPED"}
           instanceId={instance?.id}
+          refreshing={refresh.isPending}
           onCreateInstance={createInstance}
+          onRefresh={() => refresh.mutate(agent.id)}
+          onRemove={() => setRemoveOpen(true)}
           onTry={() => setTryOpen(true)}
         />
       </header>
+
+      {notice ? (
+        <p
+          role="status"
+          className="border-l-2 border-primary bg-primary/5 px-4 py-3 text-sm"
+        >
+          {notice}
+        </p>
+      ) : null}
+      {refresh.error || remove.error ? (
+        <p
+          role="alert"
+          className="border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {(refresh.error ?? remove.error)?.message}
+        </p>
+      ) : null}
+      {agent.lastDiscoveryError ? (
+        <p
+          role="alert"
+          className="border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm leading-6"
+        >
+          <strong className="block">Latest discovery failed</strong>
+          <span className="mt-1 block text-muted-foreground">
+            {agent.lastDiscoveryError}
+          </span>
+        </p>
+      ) : null}
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-9">
@@ -418,24 +513,63 @@ function AgentMarketplaceDetail() {
         onOpenChange={setTryOpen}
         agent={agent}
       />
+
+      {agent.source === "PROJECT_REGISTERED" ? (
+        <DeleteEntitySheet
+          open={removeOpen}
+          onOpenChange={(open) => {
+            if (!open && !remove.isPending) setRemoveOpen(false);
+          }}
+          title="Delete registered Agent"
+          description={<>Remove <strong>{agent.name}</strong> from this Project&apos;s Agent Garden.</>}
+          entityName={agent.name}
+          confirmLabel="Delete registration"
+          pendingLabel="Deleting…"
+          deleting={remove.isPending}
+          onConfirm={() => remove.mutate(agent.id)}
+          {...(remove.error instanceof Error ? { error: remove.error.message } : {})}
+          impactDescription="A platform-managed Agent's Deployment and Service are permanently removed. A Developer Card or externally hosted registration is removed from this Project."
+        />
+      ) : null}
     </div>
   );
 }
 
 function MarketplaceActions({
   agent,
+  canCreateInstance,
   canManage,
   instanceId,
   onCreateInstance,
+  onRefresh,
+  onRemove,
   onTry,
+  refreshing,
 }: {
   agent: AgentGardenEntry;
+  canCreateInstance: boolean;
   canManage: boolean;
   instanceId: string | undefined;
   onCreateInstance: () => void;
+  onRefresh: () => void;
+  onRemove: () => void;
   onTry: () => void;
+  refreshing: boolean;
 }) {
   const projectId = useCurrentProjectId();
+  const managedBlueprint =
+    agent.source === "PROJECT_REGISTERED" &&
+    agent.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+  const managedContainer =
+    agent.configuration.onboardingSource === "CONTAINER_IMAGE";
+  const showPrimaryCreate =
+    managedBlueprint ||
+    (agent.usageCapabilities.acceptsDelegation &&
+      (!instanceId || agent.source === "PROJECT_DEVELOPED")) ||
+    (agent.source === "BUILT_IN" &&
+      !instanceId &&
+      agent.usageCapabilities.interactive);
+
   return (
     <div className="border bg-muted/15 p-4">
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -450,7 +584,7 @@ function MarketplaceActions({
       </div>
       <div className="mt-4 grid gap-2">
         {instanceId ? (
-          <Button asChild variant="outline" className="h-11 w-full">
+          <Button asChild variant="outline" className="h-10 w-full">
             <Link
               to="/$projectId/instances/$instanceId"
               params={{ projectId, instanceId }}
@@ -459,14 +593,46 @@ function MarketplaceActions({
             </Link>
           </Button>
         ) : null}
-        {agent.usageCapabilities.acceptsDelegation && (!instanceId || agent.source === "PROJECT_DEVELOPED") ? (
+        {showPrimaryCreate ? (
           <Button
             type="button"
-            className="h-11 w-full"
-            disabled={!canManage || agent.status !== "READY"}
+            className="h-10 w-full"
+            disabled={!canCreateInstance || agent.status !== "READY"}
             onClick={onCreateInstance}
           >
-            {agent.source === "PROJECT_DEVELOPED" ? "Release Instance" : "Create Instance"} <ArrowRight />
+            Create Instance <ArrowRight />
+          </Button>
+        ) : null}
+        {managedBlueprint && canCreateInstance ? (
+          <Button asChild variant="outline" className="h-9 w-full">
+            <Link
+              to="/$projectId/agents/builder"
+              params={{ projectId }}
+              search={{ cardId: agent.id }}
+            >
+              <Pencil /> Edit in Agent Studio
+            </Link>
+          </Button>
+        ) : null}
+        {agent.source === "PROJECT_DEVELOPED" ? (
+          <Button asChild variant="outline" className="h-9 w-full">
+            <Link
+              to="/$projectId/agents/$agentId"
+              params={{ projectId, agentId: agent.id }}
+            >
+              Open in Agent Studio <ArrowRight />
+            </Link>
+          </Button>
+        ) : null}
+        {!managedBlueprint &&
+        agent.usageCapabilities.interactive &&
+        agent.status === "READY" &&
+        agent.source === "PROJECT_REGISTERED" &&
+        agent.endpoint ? (
+          <Button asChild variant="outline" className="h-9 w-full">
+            <a href={agent.endpoint} target="_blank" rel="noreferrer">
+              Open Agent <ExternalLink />
+            </a>
           </Button>
         ) : null}
         {canTryAgent(agent) ? (
@@ -480,17 +646,33 @@ function MarketplaceActions({
             {isLiveAgent(agent) ? "Try" : "Try preview"}
           </Button>
         ) : null}
-        {agent.source === "BUILT_IN" &&
-        !instanceId &&
-        agent.usageCapabilities.interactive ? (
+        {agent.source === "PROJECT_REGISTERED" && !managedBlueprint ? (
           <Button
             type="button"
-            className="h-11 w-full"
-            disabled={agent.status !== "READY"}
-            onClick={onCreateInstance}
+            variant="outline"
+            className="h-9 w-full"
+            disabled={refreshing || !canManage}
+            onClick={onRefresh}
           >
-            Create Instance
-            <ArrowRight />
+            <Activity />
+            {refreshing
+              ? managedContainer
+                ? "Reconciling runtime…"
+                : "Discovering…"
+              : managedContainer
+                ? "Reconcile & validate"
+                : "Refresh discovery"}
+          </Button>
+        ) : null}
+        {agent.source === "PROJECT_REGISTERED" &&
+        (canManage || (managedBlueprint && canCreateInstance)) ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-9 w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={onRemove}
+          >
+            <Trash2 /> Remove from Garden
           </Button>
         ) : null}
       </div>
@@ -565,11 +747,11 @@ function MarketplaceFactCard({
   const facts = [
     ["Publisher", agent.owner],
     ["Framework", agent.configuration.framework ?? agent.platformLabel],
-    ["Language", agent.configuration.language ?? "Not specified"],
-    ["Protocol", agent.configuration.transport ?? agent.platformLabel],
+    ["Protocol", agent.configuration.transport ?? (agent.a2a ? `${agent.a2a.protocolBinding} ${agent.a2a.protocolVersion}` : agent.platformLabel)],
     ["Release", agent.configuration.releaseStage ?? agentStatusLabel(agent.status)],
     ["Support", agent.configuration.supportLevel ?? "Project managed"],
-    ["License", agent.configuration.license ?? "Project registration"],
+    ...(agent.endpoint ? [["Endpoint", agent.endpoint]] : []),
+    ...(agent.agentCardUrl ? [["Agent Card", agent.agentCardUrl]] : []),
     ...(agent.configuration.onboardingSource === "CONTAINER_IMAGE"
       ? [
           ["Instance", agent.configuration.managedInstanceId ?? "Pending"],
