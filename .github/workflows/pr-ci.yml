@@ -59,6 +59,7 @@ jobs:
               - 'packages/contracts/**'
               - 'apps/control/**'
               - 'apps/expert-agent-runtime/**'
+              - 'apps/runner/**'
               - 'artifacts/skills/**'
               - 'scripts/package-vendor-skills.py'
             runner:
@@ -113,6 +114,7 @@ jobs:
               - '.github/workflows/pr-ci.yml'
               - 'infra/docker/Dockerfile'
               - 'apps/expert-agent-runtime/**'
+              - 'apps/runner/**'
 
       - name: Validate test module configuration
         run: npm run test:modules:config
@@ -156,12 +158,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node-workspace
-      - name: Build shared contracts
-        run: npm run build --workspace @tali/contracts
+      - name: Build shared dependencies
+        run: npm run build:shared
       - name: Verify packaged Skill artifacts
         run: npm run skills:check
-      - name: Build shared runtime
-        run: npm run build --workspace @tali/expert-agent-runtime
       - name: Typecheck control
         run: npm run typecheck --workspace @tali/control
       - name: Build control
@@ -314,7 +314,6 @@ jobs:
       matrix:
         target:
           - control
-          - runner
           - expert-agent-runtime
           - tali-builtin-agent
     steps:

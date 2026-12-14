@@ -54,10 +54,16 @@ peer = client.parse_peer("risk-scanner", {
     "capabilities": ["scan-pull-request-risk"],
 })
 card = client.discover_agent(peer)
-result = client.send_message(peer, "Assess this deterministic change: " + marker)
+result = client.send_message(peer, "\\n".join([
+    "diff --git a/docs/" + marker + ".md b/docs/" + marker + ".md",
+    "--- /dev/null",
+    "+++ b/docs/" + marker + ".md",
+    "@@ -0,0 +1 @@",
+    "+A deterministic release note.",
+]))
 assert card["name"] == "Pull Request Risk Scanner"
 assert card["supportedInterfaces"][0]["protocolBinding"] == "JSONRPC"
-assert "Risk: Medium" in result["text"]
+assert "Risk: LOW" in result["text"], result["text"]
 assert marker in result["text"]
 print(json.dumps({
     "agent": card["name"],
