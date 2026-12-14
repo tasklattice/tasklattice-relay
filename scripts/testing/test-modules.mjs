@@ -394,6 +394,9 @@ export const testModules = [
       "scripts/testing/credential-bootstrap-containers.mjs",
       "scripts/testing/live-credential-bootstrap.mjs",
       "scripts/lib/dev-control-api.sh",
+      "scripts/deploy-local.sh",
+      "scripts/deploy-k8s-readonly-mcp-local.sh",
+      "scripts/configure-dev-k8s-agent.mjs",
     ],
     controlTestPatterns: [
       "apps/control/server/agent-ui/*.test.ts",
@@ -410,6 +413,7 @@ export const testModules = [
       "scripts/testing/chart-credentials.test.mjs",
       "scripts/testing/project-openshell-owner.test.mjs",
       "scripts/testing/delete-local.test.mjs",
+      "scripts/testing/dev-k8s-agent.test.mjs",
       "scripts/testing/create-kind-ci.test.mjs",
       "scripts/testing/control-plane-release.test.mjs",
       "scripts/testing/openshift-image-puller-rbac.test.mjs",

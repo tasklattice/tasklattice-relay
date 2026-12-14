@@ -186,6 +186,23 @@ passwords; use `values-dev.yaml` only on a trusted local cluster.
 The development values disable OpenShell TLS and allow unauthenticated gateway
 clients. Use them only on a trusted local cluster.
 
+### OrbStack Kubernetes inspector
+
+The standard OrbStack development install (`tali/tali-relay`, default Projects)
+also deploys `k8s-readonly-mcp` and registers the hybrid Codex card
+`sre-k8s-readonly-codex` in `dep1/proj1`. Set `K8S_OPS_ENABLED=false` to skip
+this step. The inspector can read cluster-wide workload, event, storage and
+bounded Pod log data. It cannot read Secrets, exec into Pods or change resources.
+The MCP endpoint is internal and requires a bearer token stored in Kubernetes.
+The project policy allows only seven diagnostic tools.
+
+The card is available before a provider is configured. A ready Project routing
+named `orbstack-ops-deepseek` enables the instance. After configuring the routing,
+run `node scripts/configure-dev-k8s-agent.mjs` to bind it and start or verify
+the instance. The script does not load provider keys or submit diagnostic
+turns. A user or a delegating Agent starts each diagnosis. Tool results,
+including any requested logs, can be sent to the configured model.
+
 ## End-to-end runtime validation
 
 After registering a Provider, creating a ready default Model Routing, and

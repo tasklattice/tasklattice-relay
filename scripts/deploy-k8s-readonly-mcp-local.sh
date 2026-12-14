@@ -4,7 +4,7 @@
 #
 # Security guarantees:
 # - Dedicated ServiceAccount `sre-readonly-inspector` bound to a ClusterRole
-#   with ONLY `get`, `list`, `watch` verbs (NO delete/create/update/patch/exec,
+#   with ONLY `get` and `list` verbs (NO delete/create/update/patch/exec,
 #   NO secrets access).
 # - Every MCP tool is strictly read-only (`readOnlyHint: true`,
 #   `destructiveHint: false`) and only issues HTTP GET calls to the K8s API.
@@ -12,7 +12,21 @@ set -euo pipefail
 
 KUBECTL_CONTEXT="${KUBECTL_CONTEXT:-orbstack}"
 NAMESPACE="${TALI_NAMESPACE:-tali}"
-NODE_IMAGE="${K8S_READONLY_MCP_IMAGE:-node:22-bookworm-slim}"
+if [[ "$NAMESPACE" != tali ]]; then
+  echo "The local inspector is scoped to the tali namespace." >&2
+  exit 1
+fi
+
+# Only the MCP Pod and the Relay gateway need this token. Never put it in
+# the ConfigMap, CLI arguments, or the Agent's prompt.
+kube=(kubectl --context "$KUBECTL_CONTEXT" -n "$NAMESPACE")
+auth_secret="$("${kube[@]}" get secret k8s-readonly-mcp-auth --ignore-not-found -o name)"
+if [[ -z "$auth_secret" ]]; then
+  openssl rand -hex 32 | tr -d '\n' | "${kube[@]}" create secret generic k8s-readonly-mcp-auth \
+    --from-file=token=/dev/stdin --dry-run=client -o json |
+    kubectl label --local -f - app.kubernetes.io/instance=tali-relay -o json |
+    "${kube[@]}" create -f -
+fi
 
 kubectl --context "$KUBECTL_CONTEXT" apply -f - <<'EOF'
 apiVersion: v1
@@ -21,6 +35,7 @@ metadata:
   name: sre-readonly-inspector
   namespace: tali
   labels:
+    app.kubernetes.io/instance: tali-relay
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
 ---
@@ -28,6 +43,9 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: tali-sre-readonly-inspector
+  annotations:
+    meta.helm.sh/release-namespace: tali
+    meta.helm.sh/release-name: tali-relay
   labels:
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
@@ -36,52 +54,37 @@ rules:
     resources:
       - nodes
       - pods
-      - pods/log
-      - pods/status
       - events
       - persistentvolumes
       - persistentvolumeclaims
       - namespaces
-      - services
-      - endpoints
-      - resourcequotas
-      - limitranges
-      - configmaps
-    verbs: ["get", "list", "watch"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources:
       - deployments
-      - replicasets
       - statefulsets
       - daemonsets
-    verbs: ["get", "list", "watch"]
+    verbs: ["list"]
   - apiGroups: ["batch"]
     resources:
       - jobs
-      - cronjobs
-    verbs: ["get", "list", "watch"]
+    verbs: ["list"]
   - apiGroups: ["storage.k8s.io"]
     resources:
       - storageclasses
       - volumeattachments
-      - csinodes
-      - csidrivers
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["networking.k8s.io"]
-    resources:
-      - ingresses
-      - networkpolicies
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["metrics.k8s.io"]
-    resources:
-      - nodes
-      - pods
-    verbs: ["get", "list"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: tali-sre-readonly-inspector
+  annotations:
+    meta.helm.sh/release-namespace: tali
+    meta.helm.sh/release-name: tali-relay
   labels:
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
@@ -100,6 +103,7 @@ metadata:
   name: k8s-readonly-mcp-script
   namespace: tali
   labels:
+    app.kubernetes.io/instance: tali-relay
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
 data:
@@ -110,6 +114,8 @@ data:
     import crypto from "node:crypto";
 
     const PORT = Number(process.env.PORT || 8080);
+    if (!process.env.MCP_TOKEN) throw new Error("Missing MCP credential");
+    const bearer = Buffer.from("Bearer " + process.env.MCP_TOKEN);
     const SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
     const SA_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
     const K8S_HOST = process.env.KUBERNETES_SERVICE_HOST || "kubernetes.default.svc";
@@ -497,7 +503,7 @@ data:
           const ns = safeSegment(args.namespace, "namespace");
           const podName = safeSegment(args.name, "name");
           const tail = Math.min(Math.max(Number(args.tailLines || 80), 1), 200);
-          const qs = new URLSearchParams({ tailLines: String(tail) });
+          const qs = new URLSearchParams({ tailLines: String(tail), limitBytes: "24000" });
           if (args.container) qs.set("container", String(args.container));
           if (args.previous) qs.set("previous", "true");
           const logs = await k8sGet(`/api/v1/namespaces/${ns}/pods/${podName}/log?${qs.toString()}`);
@@ -600,6 +606,11 @@ data:
         sendJson(res, 404, { error: "Not found" });
         return;
       }
+      const auth = Buffer.from(req.headers.authorization || "");
+      if (auth.length !== bearer.length || !crypto.timingSafeEqual(auth, bearer)) {
+        sendJson(res, 401, { error: "Unauthorized" });
+        return;
+      }
       if (req.method === "DELETE") {
         res.writeHead(204);
         res.end();
@@ -690,6 +701,7 @@ metadata:
   name: k8s-readonly-mcp
   namespace: tali
   labels:
+    app.kubernetes.io/instance: tali-relay
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
 spec:
@@ -716,6 +728,12 @@ spec:
           image: node:22-bookworm-slim
           imagePullPolicy: IfNotPresent
           command: ["node", "/app/server.mjs"]
+          env:
+            - name: MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: k8s-readonly-mcp-auth
+                  key: token
           ports:
             - name: http
               containerPort: 8080
@@ -758,6 +776,7 @@ metadata:
   name: k8s-readonly-mcp
   namespace: tali
   labels:
+    app.kubernetes.io/instance: tali-relay
     app.kubernetes.io/name: k8s-readonly-mcp
     app.kubernetes.io/part-of: tali-relay
 spec:
@@ -769,18 +788,25 @@ spec:
       targetPort: http
 EOF
 
-kubectl --context "$KUBECTL_CONTEXT" -n "$NAMESPACE" rollout status deploy/k8s-readonly-mcp --timeout=90s
+"${kube[@]}" rollout status deploy/k8s-readonly-mcp --timeout=90s
 echo "=== RBAC Read-Only Verification ==="
-for check in \
-  "get pods" \
-  "list nodes" \
-  "list persistentvolumeclaims" \
-  "get pods/log" \
-  "delete pods" \
-  "delete persistentvolumeclaims" \
-  "delete nodes" \
-  "patch deployments" \
-  "create pods/exec" \
-  "get secrets"; do
-  printf "  can-i %-30s => %s\n" "$check" "$(kubectl --context "$KUBECTL_CONTEXT" auth can-i $check --as=system:serviceaccount:${NAMESPACE}:sre-readonly-inspector -A 2>/dev/null || true)"
-done
+verify_inspector_permission() {
+  local expected="$1" actual
+  shift
+  actual="$(kubectl --context "$KUBECTL_CONTEXT" auth can-i "$@" \
+    --as="system:serviceaccount:${NAMESPACE}:sre-readonly-inspector" -A || true)"
+  printf "  can-i %-35s => %s\n" "$*" "$actual"
+  [[ "$actual" == "$expected" ]] || { echo "Unexpected inspector access: $*" >&2; exit 1; }
+}
+verify_inspector_permission yes get pods
+verify_inspector_permission yes list nodes
+verify_inspector_permission yes list persistentvolumeclaims
+verify_inspector_permission yes get pods --subresource=log
+verify_inspector_permission no delete pods
+verify_inspector_permission no delete persistentvolumeclaims
+verify_inspector_permission no delete nodes
+verify_inspector_permission no patch deployments
+verify_inspector_permission no create pods --subresource=exec
+verify_inspector_permission no get secrets
+verify_inspector_permission no list secrets
+verify_inspector_permission no get configmaps
