@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createParser } from "eventsource-parser";
 import { z } from "zod";
 import { authorizeInstance } from "../agent-ui/access";
 import { requireAuth } from "../auth/auth";
@@ -209,19 +210,23 @@ async function runtimeJson(response: Response): Promise<unknown> {
 export function hermesTurnStream(body: ReadableStream<Uint8Array>) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  let buffer = "";
+  let bufferedBytes = 0;
+  let activeController: TransformStreamDefaultController<Uint8Array> | null = null;
+  const parser = createParser({
+    onEvent(sse) {
+      bufferedBytes = 0;
+      const event = publicTurnEvent(sse.event, sse.data);
+      if (event && activeController) {
+        activeController.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      }
+    },
+  });
   return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true });
-      if (buffer.length > 16 * 1024 * 1024) throw hermesChatUnavailable();
-      let boundary = /\r?\n\r?\n/.exec(buffer);
-      while (boundary) {
-        const frame = buffer.slice(0, boundary.index);
-        buffer = buffer.slice(boundary.index + boundary[0].length);
-        const event = publicTurnEvent(frame);
-        if (event) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
-        boundary = /\r?\n\r?\n/.exec(buffer);
-      }
+      activeController = controller;
+      bufferedBytes += chunk.byteLength;
+      if (bufferedBytes > 16 * 1024 * 1024) throw hermesChatUnavailable();
+      parser.feed(decoder.decode(chunk, { stream: true }));
     },
   }));
 }
@@ -292,10 +297,7 @@ function safePreview(raw: unknown): string | undefined {
   return normalized.slice(0, 240);
 }
 
-function publicTurnEvent(frame: string) {
-  const lines = frame.split(/\r?\n/);
-  const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
-  const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+function publicTurnEvent(event: string | undefined, data: string) {
   switch (event) {
     case "run.started": return { type: "started" };
     case "assistant.delta": {

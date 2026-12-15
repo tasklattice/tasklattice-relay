@@ -1,3 +1,4 @@
+import { createParser } from "eventsource-parser";
 import type { McpServerDefinition, McpToolDefinition } from "@tali/contracts";
 import {
   BUILT_IN_CONTROL_PLANE_MCP_ID,
@@ -57,23 +58,19 @@ export async function resolveMcpUpstreamHeaders(
 
 export function extractJsonRpcMessagesFromSse(sseBody: string): unknown[] {
   const messages: unknown[] = [];
-  const blocks = sseBody.split(/\r?\n\r?\n/);
-  for (const block of blocks) {
-    const dataLines: string[] = [];
-    for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
+  const parser = createParser({
+    onEvent(event) {
+      const payload = event.data.trim();
+      if (!payload || payload === "[DONE]") return;
+      try {
+        messages.push(JSON.parse(payload));
+      } catch {
+        // Ignore non-JSON SSE keepalive/event payloads
       }
-    }
-    if (!dataLines.length) continue;
-    const payload = dataLines.join("\n").trim();
-    if (!payload || payload === "[DONE]") continue;
-    try {
-      messages.push(JSON.parse(payload));
-    } catch {
-      // Ignore non-JSON SSE keepalive/event payloads
-    }
-  }
+    },
+  });
+  parser.feed(sseBody);
+  parser.feed("\n\n");
   return messages;
 }
 

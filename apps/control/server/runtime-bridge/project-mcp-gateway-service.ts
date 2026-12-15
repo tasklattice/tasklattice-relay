@@ -7,6 +7,7 @@ import type {
 } from "@tali/contracts";
 import { AccessPolicyStore } from "../access-policies/access-policy-store";
 import {
+  extractJsonRpcMessagesFromSse,
   filterToolsListJsonPayload,
   filterToolsListSseBody,
   resolveMcpUpstreamHeaders,
@@ -322,19 +323,5 @@ function collectToolNamesFromJson(payload: unknown): string[] {
 }
 
 function collectToolNamesFromSse(sseBody: string): string[] {
-  const names: string[] = [];
-  for (const block of sseBody.split(/\r?\n\r?\n/)) {
-    const dataLines = block
-      .split(/\r?\n/)
-      .filter((l) => l.startsWith("data:"))
-      .map((l) => l.slice(5).trimStart());
-    if (!dataLines.length) continue;
-    try {
-      const parsed = JSON.parse(dataLines.join("\n").trim()) as unknown;
-      names.push(...collectToolNamesFromJson(parsed));
-    } catch {
-      // ignore
-    }
-  }
-  return names;
+  return extractJsonRpcMessagesFromSse(sseBody).flatMap(collectToolNamesFromJson);
 }

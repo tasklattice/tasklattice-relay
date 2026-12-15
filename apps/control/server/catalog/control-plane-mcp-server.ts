@@ -1,4 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   agentPlatformIds,
   type Instance as Agent,
@@ -22,11 +30,15 @@ import { ProjectStore } from "../projects/project-store";
 import { LiteLLMClient } from "../providers/litellm-client";
 import { ResourceCatalogService } from "./resource-catalog-service";
 
-const PROTOCOL_VERSION = "2025-03-26";
 const SERVER_INFO = {
   name: "tali-control-plane-mcp",
   version: "1.0.0",
 } as const;
+const SERVER_INSTRUCTIONS = [
+  "TaskLattice Relay built-in Control Plane MCP server scoped strictly to the active Project.",
+  "Tool groups: project.overview (overview & catalog), project.governance (model routings & access policies), project.agents (Agent lifecycle), project.memories (Durable Memory lifecycle & inspection).",
+  "Access Policies enforce per-tool read/write/destructive isolation.",
+].join(" ");
 const MCP_ACTOR = "control-plane-mcp";
 const logger = createStructuredLogger("control");
 
@@ -693,169 +705,100 @@ export function createControlPlaneMcpDependencies(
   };
 }
 
-interface JsonRpcRequest {
-  jsonrpc: "2.0";
-  id?: string | number | null;
-  method: string;
-  params?: Record<string, unknown>;
-}
-
-function jsonRpcSuccess(id: string | number | null, result: unknown) {
-  return { jsonrpc: "2.0" as const, id, result };
-}
-
-function jsonRpcError(
-  id: string | number | null,
-  code: number,
-  message: string,
-) {
-  return { jsonrpc: "2.0" as const, id, error: { code, message } };
-}
-
-async function dispatchJsonRpcMessage(
+function createControlPlaneMcpServer(
   projectId: string,
-  raw: unknown,
   deps: ControlPlaneMcpDependencies,
-): Promise<Record<string, unknown> | null> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return jsonRpcError(null, -32600, "Invalid JSON-RPC request.");
-  }
-  const msg = raw as Partial<JsonRpcRequest>;
-  const id = msg.id !== undefined ? msg.id : null;
-  const isNotification = msg.id === undefined;
+): Server {
+  const server = new Server(SERVER_INFO, {
+    capabilities: { tools: { listChanged: false } },
+    instructions: SERVER_INSTRUCTIONS,
+  });
 
-  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
-    return isNotification
-      ? null
-      : jsonRpcError(id, -32600, "Invalid JSON-RPC 2.0 envelope.");
-  }
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: controlPlaneMcpToolList(),
+  }));
 
-  switch (msg.method) {
-    case "initialize": {
-      const requested = typeof msg.params?.protocolVersion === "string"
-        ? msg.params.protocolVersion
-        : PROTOCOL_VERSION;
-      return jsonRpcSuccess(id, {
-        protocolVersion: requested || PROTOCOL_VERSION,
-        capabilities: {
-          tools: { listChanged: false },
-        },
-        serverInfo: SERVER_INFO,
-        instructions: [
-          "TaskLattice Relay built-in Control Plane MCP server scoped strictly to the active Project.",
-          "Tool groups: project.overview (overview & catalog), project.governance (model routings & access policies), project.agents (Agent lifecycle), project.memories (Durable Memory lifecycle & inspection).",
-          "Access Policies enforce per-tool read/write/destructive isolation.",
-        ].join(" "),
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const toolName = req.params.name;
+    const spec = toolSpecByName.get(toolName);
+    if (!spec) {
+      throw new McpError(ErrorCode.InvalidParams, `Unknown tool '${toolName}'.`);
+    }
+    const startedAt = Date.now();
+    const accessLevel = accessLevelForTool(spec);
+    const logToolCall = (
+      level: "info" | "warning",
+      outcome: "feature_disabled" | "validation_failed" | "succeeded" | "failed",
+    ) =>
+      logger.log(level, "control.mcp.tool_call", {
+        projectId,
+        tool: spec.name,
+        group: spec.group,
+        capability: spec.capability,
+        accessLevel,
+        outcome,
+        durationMs: Date.now() - startedAt,
       });
+
+    if (spec.requiresDurableMemory && !durableMemoryEnabledForProject(projectId)) {
+      logToolCall("warning", "feature_disabled");
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            code: "feature_disabled",
+            error: "Durable Memory is not enabled for this Project.",
+          }),
+        }],
+        isError: true,
+      };
     }
-    case "notifications/initialized":
-    case "notifications/cancelled":
-      return null;
-    case "ping":
-      return jsonRpcSuccess(id, {});
-    case "tools/list":
-      return jsonRpcSuccess(id, { tools: controlPlaneMcpToolList() });
-    case "tools/call": {
-      const params = msg.params ?? {};
-      const toolName = typeof params.name === "string" ? params.name : "";
-      const spec = toolSpecByName.get(toolName);
-      if (!spec) {
-        return jsonRpcError(id, -32602, `Unknown tool '${toolName}'.`);
-      }
-      const startedAt = Date.now();
-      const accessLevel = accessLevelForTool(spec);
-      if (spec.requiresDurableMemory && !durableMemoryEnabledForProject(projectId)) {
-        logger.log("warning", "control.mcp.tool_call", {
-          projectId,
-          tool: spec.name,
-          group: spec.group,
-          capability: spec.capability,
-          accessLevel,
-          outcome: "feature_disabled",
-          durationMs: Date.now() - startedAt,
-        });
-        return jsonRpcSuccess(id, {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              code: "feature_disabled",
-              error: "Durable Memory is not enabled for this Project.",
-            }),
-          }],
-          isError: true,
-        });
-      }
-      const rawArgs =
-        params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
-          ? params.arguments
-          : {};
-      const parsed = spec.inputSchema.safeParse(rawArgs);
-      if (!parsed.success) {
-        logger.log("warning", "control.mcp.tool_call", {
-          projectId,
-          tool: spec.name,
-          group: spec.group,
-          capability: spec.capability,
-          accessLevel,
-          outcome: "validation_failed",
-          durationMs: Date.now() - startedAt,
-        });
-        return jsonRpcSuccess(id, {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              code: "validation_failed",
-              error: "Invalid tool arguments.",
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join("."),
-                message: issue.message,
-              })),
-            }),
-          }],
-          isError: true,
-        });
-      }
-      try {
-        const result = await spec.execute(parsed.data, deps);
-        logger.log("info", "control.mcp.tool_call", {
-          projectId,
-          tool: spec.name,
-          group: spec.group,
-          capability: spec.capability,
-          accessLevel,
-          outcome: "succeeded",
-          durationMs: Date.now() - startedAt,
-        });
-        return jsonRpcSuccess(id, {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          isError: false,
-        });
-      } catch (error) {
-        logger.log("warning", "control.mcp.tool_call", {
-          projectId,
-          tool: spec.name,
-          group: spec.group,
-          capability: spec.capability,
-          accessLevel,
-          outcome: "failed",
-          durationMs: Date.now() - startedAt,
-        });
-        return jsonRpcSuccess(id, {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: error instanceof Error ? error.message : "Tool execution failed.",
-            }),
-          }],
-          isError: true,
-        });
-      }
+
+    const rawArgs =
+      req.params.arguments && typeof req.params.arguments === "object" && !Array.isArray(req.params.arguments)
+        ? req.params.arguments
+        : {};
+    const parsed = spec.inputSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      logToolCall("warning", "validation_failed");
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            code: "validation_failed",
+            error: "Invalid tool arguments.",
+            issues: parsed.error.issues.map((issue) => ({
+              path: issue.path.join("."),
+              message: issue.message,
+            })),
+          }),
+        }],
+        isError: true,
+      };
     }
-    default:
-      return isNotification
-        ? null
-        : jsonRpcError(id, -32601, `Method '${msg.method}' is not supported.`);
-  }
+
+    try {
+      const result = await spec.execute(parsed.data, deps);
+      logToolCall("info", "succeeded");
+      return {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        isError: false,
+      };
+    } catch (error) {
+      logToolCall("warning", "failed");
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            error: error instanceof Error ? error.message : "Tool execution failed.",
+          }),
+        }],
+        isError: true,
+      };
+    }
+  });
+
+  return server;
 }
 
 export async function handleControlPlaneMcpRequest(
@@ -879,42 +822,39 @@ export async function handleControlPlaneMcpRequest(
     );
   }
 
-  let body: unknown;
+  let parsedBody: unknown;
   try {
-    body = await request.json();
+    parsedBody = await request.json();
   } catch {
     return new Response(
-      JSON.stringify(jsonRpcError(null, -32700, "Invalid JSON payload.")),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Invalid JSON payload." },
+      }),
       { status: 400, headers: { "Content-Type": "application/json" } },
     );
   }
 
-  const resolvedDeps = deps ?? createControlPlaneMcpDependencies(projectId);
-  if (Array.isArray(body)) {
-    if (body.length === 0) {
-      return new Response(
-        JSON.stringify(jsonRpcError(null, -32600, "Empty JSON-RPC batch.")),
-        { status: 400, headers: { "Content-Type": "application/json" } },
-      );
-    }
-    const responses = (
-      await Promise.all(body.map((item) => dispatchJsonRpcMessage(projectId, item, resolvedDeps)))
-    ).filter((item): item is Record<string, unknown> => item !== null);
-    if (responses.length === 0) {
-      return new Response(null, { status: 202 });
-    }
-    return new Response(JSON.stringify(responses), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+  // Ensure stateless HTTP JSON clients that omit `text/event-stream` in Accept
+  // are accepted by the official Streamable HTTP transport in JSON response mode.
+  const headers = new Headers(request.headers);
+  const accept = headers.get("accept") ?? "";
+  if (!accept.includes("application/json") || !accept.includes("text/event-stream")) {
+    headers.set("accept", "application/json, text/event-stream");
   }
+  const normalizedRequest = new Request(request.url, { method: "POST", headers });
 
-  const response = await dispatchJsonRpcMessage(projectId, body, resolvedDeps);
-  if (response === null) {
-    return new Response(null, { status: 202 });
-  }
-  return new Response(JSON.stringify(response), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
+  const resolvedDeps = deps ?? createControlPlaneMcpDependencies(projectId);
+  const server = createControlPlaneMcpServer(projectId, resolvedDeps);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    enableJsonResponse: true,
   });
+  try {
+    await server.connect(transport);
+    return await transport.handleRequest(normalizedRequest, { parsedBody });
+  } finally {
+    await transport.close().catch(() => {});
+    await server.close().catch(() => {});
+  }
 }
