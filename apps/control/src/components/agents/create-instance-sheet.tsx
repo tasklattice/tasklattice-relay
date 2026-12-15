@@ -64,6 +64,7 @@ import {
   validateAgentBudgetDraft,
 } from "@/components/agents/agent-budget-step";
 import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
+import { parseAgentBlueprintConfiguration } from "@/components/agents/agent-blueprint-config";
 import {
   serializeAgentManifestYaml,
   type AgentManifestDraft,
@@ -849,33 +850,19 @@ export function CreateInstanceSheet({
     ) {
       return;
     }
-    const cfg = activeBlueprint.configuration;
-    const parseIds = (raw?: string): string[] => {
-      if (!raw) return [];
-      try {
-        const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-      } catch {
-        return [];
-      }
-    };
+    const parsed = parseAgentBlueprintConfiguration(activeBlueprint.configuration);
     const blueprintSkills = availableCapabilityIds(
-      parseIds(cfg.defaultSkillIds),
+      parsed.skillIds,
       skills.map((item) => item.id),
     );
     const blueprintMcps = availableCapabilityIds(
-      parseIds(cfg.defaultMcpServerIds),
+      parsed.mcpServerIds,
       mcpServers.map((item) => item.id),
     );
     const blueprintKnowledge = availableCapabilityIds(
-      parseIds(cfg.defaultKnowledgeSourceIds),
+      parsed.knowledgeSourceIds,
       selectableKnowledgeSources.map((item) => item.id),
     );
-    const blueprintPolicies = parseIds(cfg.defaultAccessPolicyIds);
-    const blueprintMode =
-      cfg.servingMode && (harnessServingModes as readonly string[]).includes(cfg.servingMode)
-        ? (cfg.servingMode as HarnessServingMode)
-        : undefined;
 
     if (blueprintSkills.length) {
       setSelectedSkills(specializationSelections(blueprintSkills));
@@ -886,49 +873,41 @@ export function CreateInstanceSheet({
     if (blueprintKnowledge.length) {
       setSelectedKnowledgeSources(specializationSelections(blueprintKnowledge));
     }
-    if (cfg.defaultBudget) {
-      try {
-        const parsedBudget = JSON.parse(cfg.defaultBudget) as AgentBudgetConfiguration;
-        if (parsedBudget && typeof parsedBudget === "object" && parsedBudget.preset) {
-          setBudget({ ...DEFAULT_AGENT_BUDGET, ...parsedBudget });
-        }
-      } catch {
-        // Ignore malformed budget payload
-      }
+    if (parsed.budget) {
+      setBudget(parsed.budget);
     }
-    if (blueprintMode) {
-      form.setFieldValue("servingMode", blueprintMode);
+    if (parsed.servingMode) {
+      form.setFieldValue("servingMode", parsed.servingMode);
     }
-    if (blueprintPolicies.length) {
-      form.setFieldValue("accessPolicyIds", blueprintPolicies);
+    if (parsed.accessPolicyIds.length) {
+      form.setFieldValue("accessPolicyIds", parsed.accessPolicyIds);
     }
-    if (cfg.defaultPolicyId) {
-      form.setFieldValue("policyId", cfg.defaultPolicyId);
+    if (parsed.policyId) {
+      form.setFieldValue("policyId", parsed.policyId);
     }
-    const blueprintGuardrails = parseIds(cfg.defaultGuardrailIds);
-    if (blueprintGuardrails.length) {
-      setSelectedGuardrailIds(blueprintGuardrails);
+    if (parsed.guardrailIds.length) {
+      setSelectedGuardrailIds(parsed.guardrailIds);
     }
-    if (cfg.defaultModelRoutingId) {
-      form.setFieldValue("modelRoutingId", cfg.defaultModelRoutingId);
+    if (parsed.modelRoutingId) {
+      form.setFieldValue("modelRoutingId", parsed.modelRoutingId);
     }
-    if (cfg.defaultSystemPrompt?.trim()) {
-      setSystemPrompt(cfg.defaultSystemPrompt);
-      setCustomSystemPrompt(cfg.defaultSystemPrompt);
+    if (parsed.systemPrompt) {
+      setSystemPrompt(parsed.systemPrompt);
+      setCustomSystemPrompt(parsed.systemPrompt);
       setSystemPromptInitialized(true);
     }
-    if (cfg.defaultDurableMemoryId && durableMemoryAvailable) {
-      setDurableMemoryId(cfg.defaultDurableMemoryId);
+    if (parsed.durableMemoryId && durableMemoryAvailable) {
+      setDurableMemoryId(parsed.durableMemoryId);
     }
     if (activeBlueprint.description) {
       form.setFieldValue("description", activeBlueprint.description);
     }
     setDraftFormValues((current) => ({
       ...current,
-      ...(blueprintMode ? { servingMode: blueprintMode } : {}),
-      ...(blueprintPolicies.length ? { accessPolicyIds: blueprintPolicies } : {}),
-      ...(cfg.defaultPolicyId ? { policyId: cfg.defaultPolicyId } : {}),
-      ...(cfg.defaultModelRoutingId ? { modelRoutingId: cfg.defaultModelRoutingId } : {}),
+      ...(parsed.servingMode ? { servingMode: parsed.servingMode } : {}),
+      ...(parsed.accessPolicyIds.length ? { accessPolicyIds: parsed.accessPolicyIds } : {}),
+      ...(parsed.policyId ? { policyId: parsed.policyId } : {}),
+      ...(parsed.modelRoutingId ? { modelRoutingId: parsed.modelRoutingId } : {}),
       ...(activeBlueprint.description ? { description: activeBlueprint.description } : {}),
     }));
     blueprintAppliedRef.current = activeBlueprint.id;

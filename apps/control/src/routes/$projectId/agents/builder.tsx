@@ -47,6 +47,7 @@ import {
 import { CapabilityRow } from "@/components/agents/agent-creation-steps";
 import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
 import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
+import { parseAgentBlueprintConfiguration } from "@/components/agents/agent-blueprint-config";
 import { SystemPromptViewer } from "@/components/agents/system-prompt-viewer";
 import { PageHeader } from "@/components/layout/page-header";
 import { CreationFlow, type CreationStep } from "@/components/shared/creation-flow";
@@ -130,18 +131,6 @@ function mcpStatusTone(
   if (server.status === "PERMISSION_REQUIRED") return "warning";
   if (server.status === "UNAVAILABLE") return "danger";
   return "neutral";
-}
-
-function parseJsonStringArray(raw?: string): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((v): v is string => typeof v === "string")
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 function AgentStudioBuilder() {
@@ -265,7 +254,7 @@ function AgentStudioBuilder() {
   // Hydrate when editing an existing Developer Agent Card
   useEffect(() => {
     if (!editingCard || hydratedCardRef.current === editingCard.id) return;
-    const cfg = editingCard.configuration;
+    const parsed = parseAgentBlueprintConfiguration(editingCard.configuration);
     const platform = (
       ["codex", "claude"].includes(editingCard.integrationType)
         ? editingCard.integrationType
@@ -279,32 +268,24 @@ function AgentStudioBuilder() {
     setTagsText(editingCard.tags.join(", "));
     setDescription(editingCard.description);
     setSpecializationId(editingCard.specializationId ?? "");
-    const savedPrompt = cfg.defaultSystemPrompt ?? "";
+    const savedPrompt = parsed.systemPrompt ?? "";
     if (savedPrompt) {
       setSystemPrompt(savedPrompt);
     } else if (editingCard.specializationId) {
       const matchedSpec = specializations.find((s) => s.id === editingCard.specializationId);
       if (matchedSpec?.systemPrompt) setSystemPrompt(matchedSpec.systemPrompt);
     }
-    setSkillIds(parseJsonStringArray(cfg.defaultSkillIds));
-    setMcpServerIds(parseJsonStringArray(cfg.defaultMcpServerIds));
-    setKnowledgeSourceIds(parseJsonStringArray(cfg.defaultKnowledgeSourceIds));
-    setAccessPolicyIds(parseJsonStringArray(cfg.defaultAccessPolicyIds));
-    if (cfg.defaultPolicyId) setPolicyId(cfg.defaultPolicyId);
-    const savedGuardrails = parseJsonStringArray(cfg.defaultGuardrailIds);
-    if (savedGuardrails.length) setGuardrailIds(savedGuardrails);
-    setModelRoutingId(cfg.defaultModelRoutingId ?? "");
-    setDurableMemoryId(cfg.defaultDurableMemoryId ?? "");
-    setEvaluationSuiteId(cfg.evaluationSuiteId ?? "");
-    if (cfg.defaultBudget) {
-      try {
-        const parsed = JSON.parse(cfg.defaultBudget) as AgentBudgetConfiguration;
-        if (parsed && typeof parsed === "object" && parsed.preset) {
-          setBudget({ ...DEFAULT_AGENT_BUDGET, ...parsed });
-        }
-      } catch {
-        setBudget(DEFAULT_AGENT_BUDGET);
-      }
+    setSkillIds(parsed.skillIds);
+    setMcpServerIds(parsed.mcpServerIds);
+    setKnowledgeSourceIds(parsed.knowledgeSourceIds);
+    setAccessPolicyIds(parsed.accessPolicyIds);
+    if (parsed.policyId) setPolicyId(parsed.policyId);
+    if (parsed.guardrailIds.length) setGuardrailIds(parsed.guardrailIds);
+    setModelRoutingId(parsed.modelRoutingId ?? "");
+    setDurableMemoryId(parsed.durableMemoryId ?? "");
+    setEvaluationSuiteId(parsed.evaluationSuiteId ?? "");
+    if (editingCard.configuration.defaultBudget) {
+      setBudget(parsed.budget ?? DEFAULT_AGENT_BUDGET);
     }
     hydratedCardRef.current = editingCard.id;
   }, [editingCard, specializations]);

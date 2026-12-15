@@ -247,16 +247,9 @@ function costSearch(params: CostQueryParams, extra: Record<string, string> = {})
   });
 }
 
-function auditLogSearch(params: PlatformAuditLogQuery): string {
-  const search = new URLSearchParams();
-  for (const [name, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") search.set(name, String(value));
-  }
-  const query = search.toString();
-  return query ? `?${query}` : "";
-}
-
-function memorySearch(params: Record<string, string | number | readonly string[] | null | undefined>): string {
+function buildQueryString(
+  params: Record<string, string | number | readonly string[] | null | undefined>,
+): string {
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) {
     if (Array.isArray(value)) {
@@ -269,6 +262,43 @@ function memorySearch(params: Record<string, string | number | readonly string[]
   return query ? `?${query}` : "";
 }
 
+const auditLogSearch = (params: PlatformAuditLogQuery): string =>
+  buildQueryString(params as Record<string, string | number | null | undefined>);
+
+const memorySearch = buildQueryString;
+
+const getData = async <T>(path: string, preserveProject = false): Promise<T> =>
+  (await request<{ data: T }>(path, undefined, preserveProject)).data;
+
+const sendJson = <T>(
+  method: "POST" | "PUT" | "PATCH",
+  path: string,
+  body?: unknown,
+  headers?: HeadersInit,
+  preserveProject = false,
+): Promise<T> =>
+  request<T>(
+    path,
+    {
+      method,
+      body: JSON.stringify(body ?? {}),
+      ...(headers ? { headers } : {}),
+    },
+    preserveProject,
+  );
+
+const postJson = <T>(path: string, body?: unknown, headers?: HeadersInit, preserveProject = false) =>
+  sendJson<T>("POST", path, body, headers, preserveProject);
+
+const putJson = <T>(path: string, body?: unknown, headers?: HeadersInit, preserveProject = false) =>
+  sendJson<T>("PUT", path, body, headers, preserveProject);
+
+const patchJson = <T>(path: string, body?: unknown, headers?: HeadersInit, preserveProject = false) =>
+  sendJson<T>("PATCH", path, body, headers, preserveProject);
+
+const deleteJson = <T>(path: string, headers?: HeadersInit, preserveProject = false) =>
+  request<T>(path, { method: "DELETE", ...(headers ? { headers } : {}) }, preserveProject);
+
 function browserIdempotencyKey(prefix: string): string {
   return `${prefix}:${crypto.randomUUID()}`;
 }
@@ -276,30 +306,20 @@ function browserIdempotencyKey(prefix: string): string {
 export const api = {
   listRuntimeInventory: () =>
     request<RuntimeInventoryResponse>("/api/v1/runtime-inventory"),
-  listExpertAgents: async () =>
-    (await request<{ data: ExpertAgentListItem[] }>("/api/v1/agents")).data,
+  listExpertAgents: () => getData<ExpertAgentListItem[]>("/api/v1/agents"),
   getExpertAgent: (agentId: string) =>
     request<ExpertAgentDetail>(`/api/v1/agents/${encodeURIComponent(agentId)}`),
   draftExpertAgentContract: (intention: string) =>
-    request<ExpertAgentContractDraftResult>("/api/v1/agents/contract-drafts", {
-      method: "POST",
-      body: JSON.stringify({ intention }),
-    }),
+    postJson<ExpertAgentContractDraftResult>("/api/v1/agents/contract-drafts", { intention }),
   tryExpertAgentDraft: (input: {
     contract: ExpertAgentContractDraft;
     message: string;
-  }) => request<ExpertAgentDraftTryResult>("/api/v1/agents/draft-tries", {
-    method: "POST",
-    body: JSON.stringify(input),
-  }),
+  }) => postJson<ExpertAgentDraftTryResult>("/api/v1/agents/draft-tries", input),
   createExpertAgent: (input: {
     slug: string;
     executionMode: "AGENTIC" | "WORKFLOW";
     definition: ExpertAgentDefinitionInput;
-  }) => request<{ id: string; revision: number }>("/api/v1/agents", {
-    method: "POST",
-    body: JSON.stringify(input),
-  }),
+  }) => postJson<{ id: string; revision: number }>("/api/v1/agents", input),
   updateExpertAgent: (agentId: string, input: ExpertAgentDefinitionInput) =>
     request<{ id: string; revision: number; updatedAt: string }>(
       `/api/v1/agents/${encodeURIComponent(agentId)}`,
@@ -323,10 +343,7 @@ export const api = {
   publishExpertAgent: (agentId: string, input: {
     expectedRevision: number;
     publicationNotes?: string | null;
-  }) => request<AgentVersion>(`/api/v1/agents/${encodeURIComponent(agentId)}/publications`, {
-      method: "POST",
-      body: JSON.stringify(input),
-  }),
+  }) => postJson<AgentVersion>(`/api/v1/agents/${encodeURIComponent(agentId)}/publications`, input),
   getExpertAgentResourceRevisions: async (agentId: string) =>
     (await request<{ data: ExpertAgentResourceRevision[] }>(
       `/api/v1/agents/${encodeURIComponent(agentId)}/resource-revisions`,
@@ -373,42 +390,31 @@ export const api = {
       `/api/v1/audit-logs/export${auditLogSearch(params)}`,
       "audit-logs.csv",
     ),
-  listAccessPolicies: async () =>
-    (await request<{ data: AccessPolicy[] }>("/api/v1/access-policies")).data,
+  listAccessPolicies: () => getData<AccessPolicy[]>("/api/v1/access-policies"),
   getAccessPolicy: (id: string) =>
     request<AccessPolicy>(`/api/v1/access-policies/${encodeURIComponent(id)}`),
   createAccessPolicy: (input: CreateAccessPolicyInput) =>
-    request<AccessPolicy>("/api/v1/access-policies", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<AccessPolicy>("/api/v1/access-policies", input),
   updateAccessPolicy: (id: string, input: UpdateAccessPolicyInput) =>
-    request<AccessPolicy>(`/api/v1/access-policies/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<AccessPolicy>(`/api/v1/access-policies/${encodeURIComponent(id)}`, input),
   deleteAccessPolicy: (id: string) =>
-    request<void>(`/api/v1/access-policies/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    deleteJson<void>(`/api/v1/access-policies/${encodeURIComponent(id)}`),
   listAccessPolicyVersions: async (id: string) =>
     (await request<{ data: AccessPolicyVersion[] }>(
       `/api/v1/access-policies/${encodeURIComponent(id)}/versions`,
     )).data,
-  listInferenceGateways: async () =>
-    (await request<{ data: InferenceGateway[] }>("/api/v1/inference-gateways")).data,
-  listModelRoutings: async () =>
-    (await request<{ data: ModelRouting[] }>("/api/v1/model-routings")).data,
+  listInferenceGateways: () => getData<InferenceGateway[]>("/api/v1/inference-gateways"),
+  listModelRoutings: () => getData<ModelRouting[]>("/api/v1/model-routings"),
   getModelRouting: (id: string) =>
     request<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}`),
   createModelRouting: (input: CreateModelRoutingInput) =>
-    request<ModelRouting>("/api/v1/model-routings", { method: "POST", body: JSON.stringify(input) }),
+    postJson<ModelRouting>("/api/v1/model-routings", input),
   updateModelRouting: (id: string, input: UpdateModelRoutingInput) =>
-    request<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
+    putJson<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}`, input),
   refreshModelRouting: (id: string) =>
-    request<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}/refresh`, { method: "POST", body: "{}" }),
+    postJson<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}/refresh`),
   deleteModelRouting: (id: string) =>
-    request<{ message: string }>(`/api/v1/model-routings/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    deleteJson<{ message: string }>(`/api/v1/model-routings/${encodeURIComponent(id)}`),
   listModelRoutingConsumers: async (id: string) =>
     (await request<{ data: ModelRoutingConsumer[] }>(`/api/v1/model-routings/${encodeURIComponent(id)}/consumers`)).data,
   listModelRoutingAudit: async (id: string) =>
@@ -417,10 +423,7 @@ export const api = {
   getAgentGarden: () =>
     request<AgentGardenSnapshot>("/api/v1/agent-garden"),
   onboardGardenAgent: (input: OnboardAgentInput) =>
-    request<AgentGardenEntry>("/api/v1/agent-garden/onboard", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<AgentGardenEntry>("/api/v1/agent-garden/onboard", input),
   discoverGardenAgent: (id: string) =>
     request<AgentGardenEntry>(
       `/api/v1/agent-garden/agents/${encodeURIComponent(id)}/discover`,
@@ -456,10 +459,7 @@ export const api = {
   getSkillDiscoveryIndex: () =>
     request<AgentSkillsDiscoveryIndex>("/api/v1/skills/.well-known/agent-skills/index.json"),
   uploadSkillBundle: (input: UploadSkillBundleInput) =>
-    request<SkillDefinition>("/api/v1/skills/upload", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<SkillDefinition>("/api/v1/skills/upload", input),
   importSkillsFromRegistry: (input: ImportSkillsFromRegistryInput) =>
     request<{
       registryUrl: string;
@@ -470,15 +470,9 @@ export const api = {
       body: JSON.stringify(input),
     }),
   createSkill: (input: CreateSkillDefinitionInput) =>
-    request<SkillDefinition>("/api/v1/catalog/skills", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<SkillDefinition>("/api/v1/catalog/skills", input),
   updateSkill: (id: string, input: UpdateSkillDefinitionInput) =>
-    request<SkillDefinition>(`/api/v1/catalog/skills/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<SkillDefinition>(`/api/v1/catalog/skills/${encodeURIComponent(id)}`, input),
   verifySkillArtifact: (id: string) =>
     request<SkillDefinition>(
       `/api/v1/catalog/skills/${encodeURIComponent(id)}/verify`,
@@ -495,60 +489,30 @@ export const api = {
       `${id}${version ? `-${version}` : ""}.tar.gz`,
     ),
   createMcpServer: (input: CreateMcpServerDefinitionInput) =>
-    request<McpServerDefinition>("/api/v1/catalog/mcp-servers", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<McpServerDefinition>("/api/v1/catalog/mcp-servers", input),
   updateMcpServer: (id: string, input: UpdateMcpServerDefinitionInput) =>
-    request<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${encodeURIComponent(id)}`, input),
   discoverMcpServer: (id: string) =>
-    request<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${encodeURIComponent(id)}/discover`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${encodeURIComponent(id)}/discover`),
   listMcpRegistryServers: (search?: string) => {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
     return request<McpRegistryListResponse>(`/api/v1/mcp-registry/v0.1/servers${query}`);
   },
   discoverExternalMcpRegistry: (input: DiscoverMcpRegistryInput) =>
-    request<McpRegistryListResponse>("/api/v1/mcp-registry/discover", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<McpRegistryListResponse>("/api/v1/mcp-registry/discover", input),
   publishMcpRegistryServer: (manifest: McpRegistryServer) =>
-    request<McpRegistryServerResponse>("/api/v1/mcp-registry/v0.1/publish", {
-      method: "POST",
-      body: JSON.stringify(manifest),
-    }),
-  listProfiles: async () =>
-    (await request<{ data: AgentProfile[] }>("/api/v1/profiles")).data,
+    postJson<McpRegistryServerResponse>("/api/v1/mcp-registry/v0.1/publish", manifest),
+  listProfiles: () => getData<AgentProfile[]>("/api/v1/profiles"),
   createProfile: (input: CreateAgentProfileInput) =>
-    request<AgentProfile>("/api/v1/profiles", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<AgentProfile>("/api/v1/profiles", input),
   updateProfile: (profileId: string, input: UpdateAgentProfileInput) =>
-    request<AgentProfile>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<AgentProfile>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, input),
   deleteProfile: (profileId: string) =>
-    request<{ message: string }>(`/api/v1/profiles/${encodeURIComponent(profileId)}`, {
-      method: "DELETE",
-    }),
+    deleteJson<{ message: string }>(`/api/v1/profiles/${encodeURIComponent(profileId)}`),
   createVectorDatabase: (input: CreateVectorDatabaseDefinitionInput) =>
-    request<VectorDatabaseDefinition>("/api/v1/catalog/vector-databases", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<VectorDatabaseDefinition>("/api/v1/catalog/vector-databases", input),
   updateVectorDatabase: (id: string, input: UpdateVectorDatabaseDefinitionInput) =>
-    request<VectorDatabaseDefinition>(`/api/v1/catalog/vector-databases/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<VectorDatabaseDefinition>(`/api/v1/catalog/vector-databases/${encodeURIComponent(id)}`, input),
   getVectorDatabase: (id: string) =>
     request<VectorDatabaseOverview>(`/api/v1/catalog/vector-databases/${encodeURIComponent(id)}`),
   upsertVectorChunks: (id: string, input: UpsertVectorChunksInput) =>
@@ -609,16 +573,10 @@ export const api = {
       { method: "DELETE" },
     ),
   deleteResource: (kind: ResourceKind, id: string) =>
-    request<{ message: string }>(`/api/v1/catalog/${kind}/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
-  listProviderAccounts: async () =>
-    (await request<{ data: ProviderAccount[] }>("/api/v1/providers")).data,
+    deleteJson<{ message: string }>(`/api/v1/catalog/${kind}/${encodeURIComponent(id)}`),
+  listProviderAccounts: () => getData<ProviderAccount[]>("/api/v1/providers"),
   discoverProviderModels: (input: ProviderConnectionDraft) =>
-    request<ProviderDiscoveryResult>("/api/v1/providers/discover", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<ProviderDiscoveryResult>("/api/v1/providers/discover", input),
   discoverProviderAccountModels: (id: string) =>
     request<ProviderDiscoveryResult>(
       `/api/v1/providers/${encodeURIComponent(id)}/discover`,
@@ -628,30 +586,16 @@ export const api = {
       },
     ),
   registerProviderAccount: (input: CreateProviderConnectionInput) =>
-    request<ProviderConnectionCreationResult>("/api/v1/providers", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<ProviderConnectionCreationResult>("/api/v1/providers", input),
   revalidateProviderAccount: (id: string) =>
-    request<ProviderAccount>(`/api/v1/providers/${id}/validate`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<ProviderAccount>(`/api/v1/providers/${id}/validate`),
   deleteProviderAccount: (id: string) =>
-    request<{ message: string }>(`/api/v1/providers/${id}`, {
-      method: "DELETE",
-    }),
-  listModelDeployments: async () =>
-    (await request<{ data: ModelDeployment[] }>("/api/v1/models")).data,
+    deleteJson<{ message: string }>(`/api/v1/providers/${id}`),
+  listModelDeployments: () => getData<ModelDeployment[]>("/api/v1/models"),
   registerModelDeployment: (input: CreateModelDeploymentInput) =>
-    request<ModelDeployment>("/api/v1/models", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<ModelDeployment>("/api/v1/models", input),
   deleteModelDeployment: (id: string) =>
-    request<{ message: string }>(`/api/v1/models/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    deleteJson<{ message: string }>(`/api/v1/models/${encodeURIComponent(id)}`),
   getModelRemovalImpact: (id: string) =>
     request<ModelRemovalImpact>(
       `/api/v1/models/${encodeURIComponent(id)}/removal-impact`,
@@ -661,27 +605,17 @@ export const api = {
       "/api/v1/models/inheritable",
     ),
   inheritDepartmentModel: (id: string) =>
-    request<ModelDeployment>(`/api/v1/models/${encodeURIComponent(id)}/inherit`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<ModelDeployment>(`/api/v1/models/${encodeURIComponent(id)}/inherit`),
   removeDepartmentModelInheritance: (id: string) =>
-    request<{ message: string }>(`/api/v1/models/${encodeURIComponent(id)}/inherit`, {
-      method: "DELETE",
-    }),
+    deleteJson<{ message: string }>(`/api/v1/models/${encodeURIComponent(id)}/inherit`),
   listInheritableRoutings: () =>
     request<Pick<DepartmentInferenceAvailability, "departmentId" | "departmentName" | "routings">>(
       "/api/v1/model-routings/inheritable",
     ),
   inheritDepartmentRouting: (id: string) =>
-    request<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}/inherit`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<ModelRouting>(`/api/v1/model-routings/${encodeURIComponent(id)}/inherit`),
   removeDepartmentRoutingInheritance: (id: string) =>
-    request<{ message: string }>(`/api/v1/model-routings/${encodeURIComponent(id)}/inherit`, {
-      method: "DELETE",
-    }),
+    deleteJson<{ message: string }>(`/api/v1/model-routings/${encodeURIComponent(id)}/inherit`),
   getCostSummary: (params: CostQueryParams) =>
     request<ModelCostSummaryResponse>(`/api/v1/costs/summary?${costSearch(params)}`),
   getCostActivity: (params: CostQueryParams, granularity: ModelCostGranularity = "daily") =>
@@ -735,19 +669,11 @@ export const api = {
     };
   },
   createRuntimePolicy: (input: CreateSandboxPolicyInput) =>
-    request<SandboxPolicy>("/api/v1/runtime-policies", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<SandboxPolicy>("/api/v1/runtime-policies", input),
   updateRuntimePolicy: (id: string, input: CreateSandboxPolicyInput) =>
-    request<SandboxPolicy>(`/api/v1/runtime-policies/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    putJson<SandboxPolicy>(`/api/v1/runtime-policies/${encodeURIComponent(id)}`, input),
   deleteRuntimePolicy: (id: string) =>
-    request<{ message: string }>(`/api/v1/runtime-policies/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    deleteJson<{ message: string }>(`/api/v1/runtime-policies/${encodeURIComponent(id)}`),
   listMemories: (params: {
     cursor?: string;
     limit?: number;
@@ -770,10 +696,7 @@ export const api = {
   getMemory: (memoryId: string) =>
     request<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}`),
   renameMemory: (memoryId: string, displayName: string) =>
-    request<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}`, {
-      method: "PATCH",
-      body: JSON.stringify({ displayName }),
-    }),
+    patchJson<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}`, { displayName }),
   deleteMemory: (memoryId: string, confirmation: string) =>
     request<MemoryDeleteResult>(`/api/v1/memories/${encodeURIComponent(memoryId)}`, {
       method: "DELETE",
@@ -836,15 +759,12 @@ export const api = {
       async?: boolean;
     },
   ) =>
-    request<{
+    postJson<{
       success: boolean;
       itemsCount: number;
       async: boolean;
       operationId?: string | null;
-    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/retain`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/retain`, input),
   recallMemory: (
     memoryId: string,
     input: {
@@ -1021,7 +941,7 @@ export const api = {
     memoryId: string,
     input: { name: string; content: string; priority?: number; isActive?: boolean; tags?: string[] },
   ) =>
-    request<{
+    postJson<{
       id: string;
       name: string;
       content: string;
@@ -1029,10 +949,7 @@ export const api = {
       isActive: boolean;
       tags: string[];
       createdAt: string | null;
-    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/directives`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    }>(`/api/v1/memories/${encodeURIComponent(memoryId)}/directives`, input),
   deleteMemoryDirective: (memoryId: string, directiveId: string) =>
     request<{ deleted: boolean }>(
       `/api/v1/memories/${encodeURIComponent(memoryId)}/directives/${encodeURIComponent(directiveId)}`,
@@ -1051,9 +968,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
   unbindMemory: (memoryId: string, bindingId: string) =>
-    request<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/bindings/${encodeURIComponent(bindingId)}`, {
-      method: "DELETE",
-    }),
+    deleteJson<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/bindings/${encodeURIComponent(bindingId)}`),
   listMemoryConversations: (memoryId: string, params: {
     cursor?: string;
     from?: string;
@@ -1071,9 +986,7 @@ export const api = {
       body: JSON.stringify({ idempotencyKey: browserIdempotencyKey("delete-conversation") }),
     }),
   reextractMemoryConversation: (memoryId: string, conversationId: string) =>
-    request<MemoryReextractResult>(`/api/v1/memories/${encodeURIComponent(memoryId)}/conversations/${encodeURIComponent(conversationId)}/reextract`, {
-      method: "POST",
-      body: JSON.stringify({ idempotencyKey: browserIdempotencyKey("reextract-conversation") }),
+    postJson<MemoryReextractResult>(`/api/v1/memories/${encodeURIComponent(memoryId)}/conversations/${encodeURIComponent(conversationId)}/reextract`, { idempotencyKey: browserIdempotencyKey("reextract-conversation"),
     }),
   redactMemoryConversation: (
     memoryId: string,
@@ -1100,10 +1013,7 @@ export const api = {
     `/api/v1/memories/${encodeURIComponent(memoryId)}/facts${memorySearch(params)}`,
   ),
   updateMemoryFact: (memoryId: string, itemId: string, input: MemoryFactUpdateInput) =>
-    request<MemoryFact>(`/api/v1/memories/${encodeURIComponent(memoryId)}/facts/${encodeURIComponent(itemId)}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    }),
+    patchJson<MemoryFact>(`/api/v1/memories/${encodeURIComponent(memoryId)}/facts/${encodeURIComponent(itemId)}`, input),
   listMemoryExperiences: (memoryId: string, params: {
     cursor?: string;
     limit?: number;
@@ -1113,10 +1023,7 @@ export const api = {
     `/api/v1/memories/${encodeURIComponent(memoryId)}/experiences${memorySearch(params)}`,
   ),
   updateMemoryExperience: (memoryId: string, itemId: string, input: MemoryExperienceUpdateInput) =>
-    request<MemoryExperience>(`/api/v1/memories/${encodeURIComponent(memoryId)}/experiences/${encodeURIComponent(itemId)}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    }),
+    patchJson<MemoryExperience>(`/api/v1/memories/${encodeURIComponent(memoryId)}/experiences/${encodeURIComponent(itemId)}`, input),
   listMemoryInsights: (memoryId: string, params: {
     cursor?: string;
     limit?: number;
@@ -1128,10 +1035,7 @@ export const api = {
   getMemoryItem: (memoryId: string, itemId: string) =>
     request<MemoryItem>(`/api/v1/memories/${encodeURIComponent(memoryId)}/items/${encodeURIComponent(itemId)}`),
   setMemoryItemStatus: (memoryId: string, itemId: string, action: "invalidate" | "restore") =>
-    request<MemoryItem>(`/api/v1/memories/${encodeURIComponent(memoryId)}/items/${encodeURIComponent(itemId)}/${action}`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<MemoryItem>(`/api/v1/memories/${encodeURIComponent(memoryId)}/items/${encodeURIComponent(itemId)}/${action}`),
   listMemoryOutbox: (memoryId: string, params: { cursor?: string; limit?: number; statuses?: readonly string[] } = {}) =>
     request<MemoryOutboxPage>(`/api/v1/memories/${encodeURIComponent(memoryId)}/outbox${memorySearch({
       cursor: params.cursor,
@@ -1139,24 +1043,14 @@ export const api = {
       status: params.statuses,
     })}`),
   replayMemoryOutbox: (memoryId: string, outboxId: string) =>
-    request<void>(`/api/v1/memories/${encodeURIComponent(memoryId)}/outbox/${encodeURIComponent(outboxId)}/replay`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<void>(`/api/v1/memories/${encodeURIComponent(memoryId)}/outbox/${encodeURIComponent(outboxId)}/replay`),
   retryMemory: (memoryId: string) =>
-    request<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/retry`, {
-      method: "POST",
-      body: "{}",
-    }),
+    postJson<MemoryResourceDetailView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/retry`),
   authorizeMemoryExport: (memoryId: string) =>
-    request<MemoryExportGrantView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/exports`, {
-      method: "POST",
-      body: JSON.stringify({ format: "json" }),
-    }),
+    postJson<MemoryExportGrantView>(`/api/v1/memories/${encodeURIComponent(memoryId)}/exports`, { format: "json" }),
   downloadMemoryExport: (downloadUrl: string, fallbackFileName: string) =>
     requestBinary(downloadUrl, fallbackFileName),
-  listInstances: async () =>
-    (await request<{ data: Agent[] }>("/api/v1/instances")).data,
+  listInstances: () => getData<Agent[]>("/api/v1/instances"),
   getInstance: (id: string) =>
     request<AgentInstanceDetail>(`/api/v1/instances/${id}`),
   getInstanceInteraction: (id: string) =>
@@ -1181,21 +1075,15 @@ export const api = {
       )
     ).data,
   createInstance: (input: CreateInstanceInput) =>
-    request<InstanceCreationAccepted>("/api/v1/instances", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    postJson<InstanceCreationAccepted>("/api/v1/instances", input),
   getInstanceLifecycleOperation: (instanceId: string, operationId: string) =>
     request<InstanceLifecycleOperation>(
       `/api/v1/instances/${encodeURIComponent(instanceId)}/operations/${encodeURIComponent(operationId)}`,
     ),
   deleteInstance: (id: string) =>
-    request<InstanceDeletionAcceptedView>(`/api/v1/instances/${id}`, { method: "DELETE" }),
+    deleteJson<InstanceDeletionAcceptedView>(`/api/v1/instances/${id}`),
   updateAgentAccessPolicies: (id: string, accessPolicyIds: string[]) =>
-    request<Agent>(`/api/v1/instances/${encodeURIComponent(id)}/access-policies`, {
-      method: "PUT",
-      body: JSON.stringify({ accessPolicyIds }),
-    }),
+    putJson<Agent>(`/api/v1/instances/${encodeURIComponent(id)}/access-policies`, { accessPolicyIds }),
   getAgentResources: (id: string) =>
     request<{
       collectedAt: string;
@@ -1327,22 +1215,16 @@ export const api = {
       durableMemoryId?: string | null;
     },
   ) =>
-    request<{
+    putJson<{
       instance: Agent;
       reloadScheduled?: boolean;
       reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
-    }>(`/api/v1/instances/${encodeURIComponent(id)}/capabilities`, {
-      method: "PUT",
-      body: JSON.stringify(input),
-    }),
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/capabilities`, input),
   updateAgentSkills: (id: string, skillIds: string[]) =>
-    request<{
+    putJson<{
       instance: Agent;
       reload?: { status: string; platform?: string; skills: string[]; restarted: boolean };
-    }>(`/api/v1/instances/${encodeURIComponent(id)}/skills`, {
-      method: "PUT",
-      body: JSON.stringify({ skillIds }),
-    }),
+    }>(`/api/v1/instances/${encodeURIComponent(id)}/skills`, { skillIds }),
   reloadAgentSkills: (id: string) =>
     request<{
       instance: Agent;
@@ -1369,42 +1251,38 @@ export const api = {
 export function departmentInferenceApi(departmentId: string) {
   const base = `/api/v1/departments/${encodeURIComponent(departmentId)}`;
   return {
-    listInferenceGateways: async () =>
-      (await request<{ data: InferenceGateway[] }>(`${base}/inference-gateways`)).data,
-    listModelRoutings: async () =>
-      (await request<{ data: ModelRouting[] }>(`${base}/model-routings`)).data,
+    listInferenceGateways: () => getData<InferenceGateway[]>(`${base}/inference-gateways`),
+    listModelRoutings: () => getData<ModelRouting[]>(`${base}/model-routings`),
     getModelRouting: (id: string) =>
       request<ModelRouting>(`${base}/model-routings/${encodeURIComponent(id)}`),
     createModelRouting: (input: CreateModelRoutingInput) =>
-      request<ModelRouting>(`${base}/model-routings`, { method: "POST", body: JSON.stringify(input) }),
+      postJson<ModelRouting>(`${base}/model-routings`, input),
     updateModelRouting: (id: string, input: UpdateModelRoutingInput) =>
-      request<ModelRouting>(`${base}/model-routings/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
+      putJson<ModelRouting>(`${base}/model-routings/${encodeURIComponent(id)}`, input),
     refreshModelRouting: (id: string) =>
-      request<ModelRouting>(`${base}/model-routings/${encodeURIComponent(id)}/refresh`, { method: "POST", body: "{}" }),
+      postJson<ModelRouting>(`${base}/model-routings/${encodeURIComponent(id)}/refresh`),
     deleteModelRouting: (id: string) =>
-      request<{ message: string }>(`${base}/model-routings/${encodeURIComponent(id)}`, { method: "DELETE" }),
+      deleteJson<{ message: string }>(`${base}/model-routings/${encodeURIComponent(id)}`),
     listModelRoutingConsumers: async (id: string) =>
       (await request<{ data: ModelRoutingConsumer[] }>(`${base}/model-routings/${encodeURIComponent(id)}/consumers`)).data,
     listModelRoutingAudit: async (id: string) =>
       (await request<{ data: ModelRoutingAuditEvent[] }>(`${base}/model-routings/${encodeURIComponent(id)}/audit`)).data,
-    listProviderAccounts: async () =>
-      (await request<{ data: ProviderAccount[] }>(`${base}/providers`)).data,
+    listProviderAccounts: () => getData<ProviderAccount[]>(`${base}/providers`),
     discoverProviderModels: (input: ProviderConnectionDraft) =>
-      request<ProviderDiscoveryResult>(`${base}/providers/discover`, { method: "POST", body: JSON.stringify(input) }),
+      postJson<ProviderDiscoveryResult>(`${base}/providers/discover`, input),
     discoverProviderAccountModels: (id: string) =>
-      request<ProviderDiscoveryResult>(`${base}/providers/${encodeURIComponent(id)}/discover`, { method: "POST", body: "{}" }),
+      postJson<ProviderDiscoveryResult>(`${base}/providers/${encodeURIComponent(id)}/discover`),
     registerProviderAccount: (input: CreateProviderConnectionInput) =>
-      request<ProviderConnectionCreationResult>(`${base}/providers`, { method: "POST", body: JSON.stringify(input) }),
+      postJson<ProviderConnectionCreationResult>(`${base}/providers`, input),
     revalidateProviderAccount: (id: string) =>
-      request<ProviderAccount>(`${base}/providers/${encodeURIComponent(id)}/validate`, { method: "POST", body: "{}" }),
+      postJson<ProviderAccount>(`${base}/providers/${encodeURIComponent(id)}/validate`),
     deleteProviderAccount: (id: string) =>
-      request<{ message: string }>(`${base}/providers/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    listModelDeployments: async () =>
-      (await request<{ data: ModelDeployment[] }>(`${base}/models`)).data,
+      deleteJson<{ message: string }>(`${base}/providers/${encodeURIComponent(id)}`),
+    listModelDeployments: () => getData<ModelDeployment[]>(`${base}/models`),
     registerModelDeployment: (input: CreateModelDeploymentInput) =>
-      request<ModelDeployment>(`${base}/models`, { method: "POST", body: JSON.stringify(input) }),
+      postJson<ModelDeployment>(`${base}/models`, input),
     deleteModelDeployment: (id: string) =>
-      request<{ message: string }>(`${base}/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
+      deleteJson<{ message: string }>(`${base}/models/${encodeURIComponent(id)}`),
     getModelRemovalImpact: (id: string) =>
       request<ModelRemovalImpact>(
         `${base}/models/${encodeURIComponent(id)}/removal-impact`,
