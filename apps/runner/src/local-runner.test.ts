@@ -135,3 +135,46 @@ describe("Idempotent Sandbox deletion and correlated logging", () => {
     infoSpy.mockRestore();
   });
 });
+
+describe("Batch sandbox list singleflight and TTL cache", () => {
+  it("coalesces concurrent ListSandboxes RPCs, serves warm cache, and invalidates on destroy", async () => {
+    vi.stubEnv("TALI_RUNNER_CONFIG", "");
+    let listCalls = 0;
+    setOpenShellGrpcTransportForTests(async (_endpoint, methodPath) => {
+      if (methodPath.endsWith("/ListSandboxes")) {
+        listCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        const meta = encodeStringField(2, "ti-cached001");
+        const status = encodeVarintField(6, 2);
+        const sb = Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
+        return { status: GRPC_STATUS.OK, message: "", payload: encodeBytesField(1, sb) };
+      }
+      return {
+        status: GRPC_STATUS.OK,
+        message: "",
+        payload: encodeVarintField(2, DELETION_OUTCOME.COMPLETED),
+      };
+    });
+
+    const runner = new LocalOpenShellRunner();
+    // Concurrent burst coalesces into a single gRPC ListSandboxes RPC.
+    const [a, b, c] = await Promise.all([
+      runner.listObservedSandboxes(),
+      runner.listObservedSandboxes(),
+      runner.listObservedSandboxes(),
+    ]);
+    expect(listCalls).toBe(1);
+    expect(a.get("ti-cached001")?.phase).toBe("Ready");
+    expect(b.get("ti-cached001")?.phase).toBe("Ready");
+    expect(c.get("ti-cached001")?.phase).toBe("Ready");
+
+    // Warm TTL hit avoids another RPC.
+    await runner.listObservedSandboxes();
+    expect(listCalls).toBe(1);
+
+    // Mutation immediately invalidates cached list.
+    await runner.destroySandbox("ti-cached001", "codex");
+    await runner.listObservedSandboxes();
+    expect(listCalls).toBe(2);
+  });
+});

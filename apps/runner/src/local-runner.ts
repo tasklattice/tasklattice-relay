@@ -150,6 +150,15 @@ function normalizeRuntimeTarget(
   return runnerRuntimeTargetSchema.parse(runtimeTarget);
 }
 
+const LIST_OBSERVE_CACHE_TTL_MS = 2_000;
+const LIST_OBSERVE_CACHE_MAX_TARGETS = 64;
+
+function listCacheKey(target?: { gatewayEndpoint: string; workspace: string }): string {
+  return target
+    ? `${target.gatewayEndpoint}|${target.workspace}`
+    : `${openShellGatewayEndpoint()}|${openShellWorkspace()}`;
+}
+
 export class LocalOpenShellRunner {
   private readonly states = new Map<string, RunnerSandbox>();
   private readonly servingModes = new Map<string, HarnessServingMode>();
@@ -157,7 +166,23 @@ export class LocalOpenShellRunner {
   private readonly provisionTasks = new Map<string, Promise<void>>();
   private readonly activeRestarts = new Set<string>();
   private readonly restartAttempts = new Map<string, number>();
+  private readonly listCache = new Map<
+    string,
+    { expiresAt: number; sandboxes: Map<string, OpenShellSandbox> }
+  >();
+  private readonly listInFlight = new Map<
+    string,
+    Promise<Map<string, OpenShellSandbox>>
+  >();
   private shuttingDown = false;
+
+  private invalidateObservedListCache(
+    target?: { gatewayEndpoint: string; workspace: string },
+  ): void {
+    const key = listCacheKey(target);
+    this.listCache.delete(key);
+    this.listInFlight.delete(key);
+  }
 
   private mode() {
     return getRunnerConfig().server.mode;
@@ -422,10 +447,13 @@ export class LocalOpenShellRunner {
       operationId,
       logs: ["OpenShell sandbox provisioning queued."],
     };
+    const openShellTarget = resolveOpenShellTarget(runtimeTarget);
+    this.invalidateObservedListCache(openShellTarget);
     this.states.set(key, state);
     const task = this.runProvision(input, operationId, runtimeTarget).finally(
       () => {
         this.provisionTasks.delete(key);
+        this.invalidateObservedListCache(openShellTarget);
       },
     );
     this.provisionTasks.set(key, task);
@@ -440,8 +468,36 @@ export class LocalOpenShellRunner {
       return new Map();
     }
     const openShellTarget = resolveOpenShellTarget(runtimeTarget);
-    const sandboxes = await listOpenShellSandboxes(openShellTarget);
-    return new Map(sandboxes.map((sandbox) => [sandbox.name, sandbox]));
+    const cacheKey = listCacheKey(openShellTarget);
+    const now = Date.now();
+    const cached = this.listCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return new Map(cached.sandboxes);
+    }
+    const pending = this.listInFlight.get(cacheKey);
+    if (pending) {
+      return new Map(await pending);
+    }
+    const fetchPromise = listOpenShellSandboxes(openShellTarget).then((sandboxes) => {
+      const map = new Map(sandboxes.map((sandbox) => [sandbox.name, sandbox]));
+      if (this.listCache.size >= LIST_OBSERVE_CACHE_MAX_TARGETS) {
+        const oldestKey = this.listCache.keys().next().value;
+        if (oldestKey) this.listCache.delete(oldestKey);
+      }
+      this.listCache.set(cacheKey, {
+        expiresAt: Date.now() + LIST_OBSERVE_CACHE_TTL_MS,
+        sandboxes: map,
+      });
+      return map;
+    });
+    this.listInFlight.set(cacheKey, fetchPromise);
+    try {
+      return new Map(await fetchPromise);
+    } finally {
+      if (this.listInFlight.get(cacheKey) === fetchPromise) {
+        this.listInFlight.delete(cacheKey);
+      }
+    }
   }
 
   async getSandbox(
@@ -495,9 +551,11 @@ export class LocalOpenShellRunner {
         ],
       };
       this.states.set(key, restarting);
+      this.invalidateObservedListCache(openShellTarget);
       void startOpenShellSandbox(name, openShellTarget).then(
         () => {
           this.activeRestarts.delete(key);
+          this.invalidateObservedListCache(openShellTarget);
         },
         (error) => {
           this.activeRestarts.delete(key);
@@ -725,6 +783,7 @@ export class LocalOpenShellRunner {
       this.servingModes.delete(key);
       this.activeRestarts.delete(key);
       this.restartAttempts.delete(key);
+      this.invalidateObservedListCache(openShellTarget);
       logRunnerEvent("info", "sandbox.delete.completed", {
         ...logContext,
         durationMs: Date.now() - startedAt,
