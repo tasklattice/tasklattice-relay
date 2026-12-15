@@ -8,6 +8,8 @@ import {
 } from "../agent-garden/k8s-readonly-codex-seed";
 import {
   BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS,
+  BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+  DEFAULT_PERSONAL_HERMES_PERSONA_ID,
   dismissProjectBootstrapMarker,
   getProjectBootstrapMarker,
   ProjectReconciler,
@@ -145,5 +147,42 @@ describe("ProjectReconciler", () => {
     } finally {
       config.k8s_readonly_mcp = previous;
     }
+  });
+
+  it("configures Personal Hermes by default for all Projects and respects admin disable", async () => {
+    const project = createTestStore();
+    const db = project.database();
+    const reconciler = new ProjectReconciler(db);
+
+    const first = await reconciler.reconcileBuiltinResources(project.projectId);
+    expect(first.defaultPersonalHermesConfigured).toBe(true);
+
+    const rowAfterFirst = await db.project.findUniqueOrThrow({
+      where: { id: project.projectId },
+      select: { personalHermesConfig: true },
+    });
+    expect(rowAfterFirst.personalHermesConfig).toEqual({
+      personaId: DEFAULT_PERSONAL_HERMES_PERSONA_ID,
+      modelRoutingId: null,
+      memory: "native",
+    });
+    await expect(
+      getProjectBootstrapMarker(db, project.projectId, BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES),
+    ).resolves.toEqual({ status: "applied" });
+
+    // If an admin clears Personal Hermes and dismisses the marker, reconcile never re-enables it.
+    await db.project.update({
+      where: { id: project.projectId },
+      data: { personalHermesConfig: null as never },
+    });
+    await dismissProjectBootstrapMarker(db, project.projectId, BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES);
+
+    const afterDisable = await reconciler.reconcileBuiltinResources(project.projectId);
+    expect(afterDisable.defaultPersonalHermesConfigured).toBe(false);
+    const rowAfterDisable = await db.project.findUniqueOrThrow({
+      where: { id: project.projectId },
+      select: { personalHermesConfig: true },
+    });
+    expect(rowAfterDisable.personalHermesConfig).toBeNull();
   });
 });

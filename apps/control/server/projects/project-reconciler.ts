@@ -1,4 +1,4 @@
-import type { PrismaClient } from "../generated/prisma/client";
+import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { AgentGardenStore } from "../agent-garden/agent-garden-store";
 import { databaseAgentCatalog } from "../agent-garden/database-agent-catalog";
 import {
@@ -8,20 +8,25 @@ import {
   K8S_READONLY_CARD_ID,
   type DefaultCodexInstanceCreator,
 } from "../agent-garden/k8s-readonly-codex-seed";
+import { durableMemoryAvailableForProject } from "../memories/durable-memory-feature";
 import {
   createStructuredLogger,
   serializeError,
   type StructuredLogger,
 } from "../observability/structured-logger";
+import { ProjectStore } from "./project-store";
 import type { ProjectRuntimeTargetService } from "./project-runtime-target-service";
 
 export const BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS = "default_codex_ops_agent";
+export const BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES = "default_personal_hermes";
+export const DEFAULT_PERSONAL_HERMES_PERSONA_ID = "general-purpose";
 
 export type BootstrapMarkerStatus = "applied" | "dismissed";
 
 export interface ProjectBuiltinReconcileResult {
   catalogRecords: number;
   blueprintCreated: boolean;
+  defaultPersonalHermesConfigured: boolean;
   defaultCodexOpsDeployed: boolean;
   defaultCodexOpsSkippedReason?: "marker_present" | "not_default_project" | "not_ready";
 }
@@ -89,6 +94,60 @@ export class ProjectReconciler {
     return this.runtimeTargets.ensureProjectNamespace(projectId);
   }
 
+  async ensureDefaultPersonalHermes(projectId: string): Promise<boolean> {
+    const existingMarker = await getProjectBootstrapMarker(
+      this.db,
+      projectId,
+      BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+    );
+    if (existingMarker) return false;
+
+    const project = await this.db.project.findFirst({
+      where: { id: projectId, deletedAt: null },
+      select: { personalHermesConfig: true },
+    });
+    if (!project) return false;
+
+    // Backfill marker if an admin already configured Personal Hermes manually.
+    if (project.personalHermesConfig !== null) {
+      await recordProjectBootstrapMarker(
+        this.db,
+        projectId,
+        BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+        "applied",
+      );
+      return false;
+    }
+
+    const store = new ProjectStore(projectId, this.db);
+    const personas = await store.listAgentSpecializations();
+    const defaultPersona =
+      personas.find((item) => item.id === DEFAULT_PERSONAL_HERMES_PERSONA_ID)
+      ?? personas[0];
+    if (!defaultPersona) return false;
+
+    const durableAvailable = await durableMemoryAvailableForProject(projectId, store);
+    const defaultConfig = {
+      personaId: defaultPersona.id,
+      modelRoutingId: null,
+      memory: durableAvailable ? "durable" : "native",
+    } as const;
+
+    await this.db.project.update({
+      where: { id: projectId },
+      data: {
+        personalHermesConfig: defaultConfig as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await recordProjectBootstrapMarker(
+      this.db,
+      projectId,
+      BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+      "applied",
+    );
+    return true;
+  }
+
   async reconcileBuiltinResources(
     projectId: string,
     options?: {
@@ -102,11 +161,13 @@ export class ProjectReconciler {
     );
     const blueprint = await ensureK8sReadonlyCodexBlueprint(this.db, projectId);
     const blueprintCreated = Boolean(blueprint?.created);
+    const defaultPersonalHermesConfigured = await this.ensureDefaultPersonalHermes(projectId);
 
     if (projectId !== targetProjectId) {
       return {
         catalogRecords,
         blueprintCreated,
+        defaultPersonalHermesConfigured,
         defaultCodexOpsDeployed: false,
         defaultCodexOpsSkippedReason: "not_default_project",
       };
@@ -123,6 +184,7 @@ export class ProjectReconciler {
       return {
         catalogRecords,
         blueprintCreated,
+        defaultPersonalHermesConfigured,
         defaultCodexOpsDeployed: false,
         defaultCodexOpsSkippedReason: "marker_present",
       };
@@ -145,6 +207,7 @@ export class ProjectReconciler {
       return {
         catalogRecords,
         blueprintCreated,
+        defaultPersonalHermesConfigured,
         defaultCodexOpsDeployed: true,
       };
     }
@@ -165,6 +228,7 @@ export class ProjectReconciler {
       return {
         catalogRecords,
         blueprintCreated,
+        defaultPersonalHermesConfigured,
         defaultCodexOpsDeployed: false,
         defaultCodexOpsSkippedReason: "marker_present",
       };
@@ -173,6 +237,7 @@ export class ProjectReconciler {
     return {
       catalogRecords,
       blueprintCreated,
+      defaultPersonalHermesConfigured,
       defaultCodexOpsDeployed: false,
       defaultCodexOpsSkippedReason: "not_ready",
     };

@@ -17,6 +17,11 @@ import { ProblemError } from "../http/problem-error";
 import type { InstanceService } from "../instances/instance-service";
 import { durableMemoryAvailableForProject } from "../memories/durable-memory-feature";
 import type { ProjectStore } from "../projects/project-store";
+import {
+  BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+  dismissProjectBootstrapMarker,
+  recordProjectBootstrapMarker,
+} from "../projects/project-reconciler";
 import { getInstanceServiceForProject } from "../services";
 import {
   personalHermesDescription,
@@ -289,6 +294,11 @@ export class PersonalHermesService {
         where: { id: this.projectId },
         data: { personalHermesConfig: null as unknown as Prisma.InputJsonValue },
       });
+      await dismissProjectBootstrapMarker(
+        this.db,
+        this.projectId,
+        BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+      );
       return this.settings();
     }
     const persona = await this.findPersona(input.personaId);
@@ -318,6 +328,12 @@ export class PersonalHermesService {
       where: { id: this.projectId },
       data: { personalHermesConfig: nextConfig as unknown as Prisma.InputJsonValue },
     });
+    await recordProjectBootstrapMarker(
+      this.db,
+      this.projectId,
+      BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+      "applied",
+    );
     return this.settings();
   }
 

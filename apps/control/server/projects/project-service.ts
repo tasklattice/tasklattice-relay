@@ -27,6 +27,10 @@ import {
 import { type BudgetDuration, nextBudgetWindow } from "../quotas/budget-window";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
 import { ProjectStore } from "./project-store";
+import {
+  BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+  DEFAULT_PERSONAL_HERMES_PERSONA_ID,
+} from "./project-reconciler";
 import { developmentResourceCatalog } from "../catalog/development-resource-catalog";
 import { BuiltInRuntimePolicyCatalogSource } from "../runtime-policies/runtime-policy-service";
 import { loadPlatformRuntimeConfiguration } from "../platform/platform-runtime-config";
@@ -575,6 +579,11 @@ export class ProjectService {
           name: projectName,
           departmentId,
           createdBy: currentUserId,
+          personalHermesConfig: {
+            personaId: DEFAULT_PERSONAL_HERMES_PERSONA_ID,
+            modelRoutingId: null,
+            memory: "native",
+          },
           inheritedDepartmentSettingsRevision: department.settingsRevision,
           inheritedDepartmentDefaults: {
             departmentId: department.id,
@@ -747,6 +756,19 @@ export class ProjectService {
         skipDuplicates: true,
       });
     }
+    const now = new Date();
+    await database.projectBootstrapMarker.createMany({
+      data: [
+        {
+          projectId,
+          markerKey: BOOTSTRAP_MARKER_DEFAULT_PERSONAL_HERMES,
+          status: "applied",
+          appliedAt: now,
+          updatedAt: now,
+        },
+      ],
+      skipDuplicates: true,
+    });
   }
 
   async requireRole(
