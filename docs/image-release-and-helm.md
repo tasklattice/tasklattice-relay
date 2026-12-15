@@ -8,10 +8,10 @@ TaskLattice Relay publishes **seven first-party images**:
 | --- | --- | --- | --- |
 | `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime | amd64, arm64 |
 | `tali-builtin-agent` | `infra/docker/Dockerfile`, target `tali-builtin-agent` | Multi-mode MCP and managed built-in A2A Agent runtime | amd64, arm64 |
-| `tali-agent-hermes` | The same script (`hermes`) + `infra/docker/agents/Dockerfile.hermes` | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
-| `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.codex` | Codex Fabric console | amd64, arm64 |
-| `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.claude` | Claude Code Fabric console | amd64, arm64 |
-| `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.openclaw` | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
+| `tali-agent-hermes` | The same script (`hermes`) + `infra/docker/agents/Dockerfile.agent` (`--target hermes`) | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
+| `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.agent` (`--target codex`) | Codex Fabric console | amd64, arm64 |
+| `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.agent` (`--target claude`) | Claude Code Fabric console | amd64, arm64 |
+| `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.agent` (`--target openclaw`) | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
 | `tali-project-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Runs published Project Agent versions as A2A services | amd64, arm64 |
 
 Runtime dependencies include PostgreSQL, LiteLLM, Docling, Hindsight, the Agent

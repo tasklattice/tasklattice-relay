@@ -430,16 +430,31 @@ export function runtimeBridgeProviderCreateCommand(
   };
 }
 
+function openShellProviderProfileExportArguments(
+  profileId: string,
+  target?: OpenShellTarget,
+): string[] {
+  return openShellArguments(["provider", "profile", "export", "--global", profileId], target);
+}
+
+function openShellProviderProfileApplyArguments(
+  profileId: string,
+  profileFile: string,
+  resourceVersion?: number,
+  target?: OpenShellTarget,
+): string[] {
+  return openShellArguments(
+    resourceVersion !== undefined
+      ? ["provider", "profile", "update", "--global", profileId, "--file", profileFile]
+      : ["provider", "profile", "import", "--global", "--file", profileFile],
+    target,
+  );
+}
+
 export function openShellLiteLlmProfileExportArguments(
   target?: OpenShellTarget,
 ): string[] {
-  return openShellArguments([
-    "provider",
-    "profile",
-    "export",
-    "--global",
-    taliLiteLlmProviderProfileId,
-  ], target);
+  return openShellProviderProfileExportArguments(taliLiteLlmProviderProfileId, target);
 }
 
 export function openShellLiteLlmProfileApplyArguments(
@@ -447,52 +462,60 @@ export function openShellLiteLlmProfileApplyArguments(
   resourceVersion?: number,
   target?: OpenShellTarget,
 ): string[] {
-  return openShellArguments(
-    resourceVersion !== undefined
-      ? [
-          "provider",
-          "profile",
-          "update",
-          "--global",
-          taliLiteLlmProviderProfileId,
-          "--file",
-          profileFile,
-        ]
-      : [
-          "provider",
-          "profile",
-          "import",
-          "--global",
-          "--file",
-          profileFile,
-    ],
+  return openShellProviderProfileApplyArguments(
+    taliLiteLlmProviderProfileId,
+    profileFile,
+    resourceVersion,
     target,
   );
 }
 
-async function ensureLiteLlmProviderProfile(
-  inferenceEndpoint: string,
+export function openShellRuntimeBridgeProfileExportArguments(
   target?: OpenShellTarget,
-  telemetryEndpoint?: string,
-): Promise<void> {
-  const temporaryDirectory = await mkdtemp(
-    join(tmpdir(), "tali-openshell-profile-"),
+): string[] {
+  return openShellProviderProfileExportArguments(taliRuntimeBridgeProviderProfileId, target);
+}
+
+export function openShellRuntimeBridgeProfileApplyArguments(
+  profileFile: string,
+  resourceVersion?: number,
+  target?: OpenShellTarget,
+): string[] {
+  return openShellProviderProfileApplyArguments(
+    taliRuntimeBridgeProviderProfileId,
+    profileFile,
+    resourceVersion,
+    target,
   );
-  const profileFile = join(temporaryDirectory, "tali-litellm.yaml");
+}
+
+interface ProviderProfileSpec {
+  profileId: string;
+  label: string;
+  tempPrefix: string;
+  fileName: string;
+  render: (resourceVersion?: number) => string;
+}
+
+async function ensureOpenShellProviderProfile(
+  spec: ProviderProfileSpec,
+  target?: OpenShellTarget,
+  allowRetry = true,
+): Promise<void> {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), spec.tempPrefix));
+  const profileFile = join(temporaryDirectory, spec.fileName);
   try {
     const existing = await runCommand(
       openShellBinary(),
-      openShellLiteLlmProfileExportArguments(target),
+      openShellProviderProfileExportArguments(spec.profileId, target),
     );
     let resourceVersion: number | undefined;
-    const desiredProfile = parse(
-      taliLiteLlmProviderProfile(inferenceEndpoint, taliLiteLlmProviderProfileId, undefined, telemetryEndpoint),
-    ) as unknown;
+    const desiredProfile = parse(spec.render(undefined)) as unknown;
     if (existing.exitCode === 0) {
       const exported = parse(existing.stdout) as unknown;
       if (!isRecord(exported) || !Number.isInteger(exported.resource_version))
         throw new Error(
-          "OpenShell exported the TaskLattice Relay LiteLLM Provider profile without a resource version.",
+          `OpenShell exported the ${spec.label} without a resource version.`,
         );
       resourceVersion = exported.resource_version as number;
       const currentProfile = { ...exported };
@@ -503,93 +526,60 @@ async function ensureLiteLlmProviderProfile(
       delete currentProfile.scope;
       if (isDeepStrictEqual(currentProfile, desiredProfile)) return;
     }
-    await writeFile(
-      profileFile,
-      taliLiteLlmProviderProfile(
-        inferenceEndpoint,
-        taliLiteLlmProviderProfileId,
-        resourceVersion,
-        telemetryEndpoint,
-      ),
-      { mode: 0o600 },
-    );
+    await writeFile(profileFile, spec.render(resourceVersion), { mode: 0o600 });
     if (existing.exitCode !== 0) {
       const linted = await runCommand(
         openShellBinary(),
-        openShellArguments([
-          "provider",
-          "profile",
-          "lint",
-          "--file",
-          profileFile,
-        ], target),
+        openShellArguments(["provider", "profile", "lint", "--file", profileFile], target),
       );
       if (linted.exitCode !== 0)
         throw new Error(
-          linted.stderr.trim() ||
-            "OpenShell rejected the TaskLattice Relay LiteLLM Provider profile.",
+          linted.stderr.trim() || `OpenShell rejected the ${spec.label}.`,
         );
     }
-    let applied = await runCommand(
+    const applied = await runCommand(
       openShellBinary(),
-      openShellLiteLlmProfileApplyArguments(
+      openShellProviderProfileApplyArguments(
+        spec.profileId,
         profileFile,
         resourceVersion,
         target,
       ),
     );
-    if (applied.exitCode !== 0 && existing.exitCode !== 0) {
+    if (applied.exitCode !== 0 && existing.exitCode !== 0 && allowRetry) {
       // A concurrent Instance may have imported the shared profile after the
       // export probe. Re-enter once so its resource_version is preserved.
-      await ensureLiteLlmProviderProfile(inferenceEndpoint, target, telemetryEndpoint);
+      await ensureOpenShellProviderProfile(spec, target, false);
       return;
     }
     if (applied.exitCode !== 0)
       throw new Error(
-        applied.stderr.trim() ||
-          "Unable to register the TaskLattice Relay LiteLLM Provider profile.",
+        applied.stderr.trim() || `Unable to register the ${spec.label}.`,
       );
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 }
 
-export function openShellRuntimeBridgeProfileExportArguments(
+async function ensureLiteLlmProviderProfile(
+  inferenceEndpoint: string,
   target?: OpenShellTarget,
-): string[] {
-  return openShellArguments([
-    "provider",
-    "profile",
-    "export",
-    "--global",
-    taliRuntimeBridgeProviderProfileId,
-  ], target);
-}
-
-export function openShellRuntimeBridgeProfileApplyArguments(
-  profileFile: string,
-  resourceVersion?: number,
-  target?: OpenShellTarget,
-): string[] {
-  return openShellArguments(
-    resourceVersion !== undefined
-      ? [
-          "provider",
-          "profile",
-          "update",
-          "--global",
-          taliRuntimeBridgeProviderProfileId,
-          "--file",
-          profileFile,
-        ]
-      : [
-          "provider",
-          "profile",
-          "import",
-          "--global",
-          "--file",
-          profileFile,
-        ],
+  telemetryEndpoint?: string,
+): Promise<void> {
+  await ensureOpenShellProviderProfile(
+    {
+      profileId: taliLiteLlmProviderProfileId,
+      label: "TaskLattice Relay LiteLLM Provider profile",
+      tempPrefix: "tali-openshell-profile-",
+      fileName: "tali-litellm.yaml",
+      render: (resourceVersion) =>
+        taliLiteLlmProviderProfile(
+          inferenceEndpoint,
+          taliLiteLlmProviderProfileId,
+          resourceVersion,
+          telemetryEndpoint,
+        ),
+    },
     target,
   );
 }
@@ -598,74 +588,17 @@ async function ensureRuntimeBridgeProviderProfile(
   runtimeBridgeUrl: string,
   target?: OpenShellTarget,
 ): Promise<void> {
-  const temporaryDirectory = await mkdtemp(
-    join(tmpdir(), "tali-runtime-bridge-profile-"),
+  await ensureOpenShellProviderProfile(
+    {
+      profileId: taliRuntimeBridgeProviderProfileId,
+      label: "Runtime Bridge Provider profile",
+      tempPrefix: "tali-runtime-bridge-profile-",
+      fileName: "tali-runtime-bridge.yaml",
+      render: (resourceVersion) =>
+        taliRuntimeBridgeProviderProfile(runtimeBridgeUrl, resourceVersion),
+    },
+    target,
   );
-  const profileFile = join(temporaryDirectory, "tali-runtime-bridge.yaml");
-  try {
-    const existing = await runCommand(
-      openShellBinary(),
-      openShellRuntimeBridgeProfileExportArguments(target),
-    );
-    let resourceVersion: number | undefined;
-    const desiredProfile = parse(
-      taliRuntimeBridgeProviderProfile(runtimeBridgeUrl),
-    ) as unknown;
-    if (existing.exitCode === 0) {
-      const exported = parse(existing.stdout) as unknown;
-      if (!isRecord(exported) || !Number.isInteger(exported.resource_version))
-        throw new Error(
-          "OpenShell exported the Runtime Bridge Provider profile without a resource version.",
-        );
-      resourceVersion = exported.resource_version as number;
-      const currentProfile = { ...exported };
-      delete currentProfile.resource_version;
-      delete currentProfile.source;
-      delete currentProfile.scope;
-      if (isDeepStrictEqual(currentProfile, desiredProfile)) return;
-    }
-    await writeFile(
-      profileFile,
-      taliRuntimeBridgeProviderProfile(runtimeBridgeUrl, resourceVersion),
-      { mode: 0o600 },
-    );
-    if (existing.exitCode !== 0) {
-      const linted = await runCommand(
-        openShellBinary(),
-        openShellArguments([
-          "provider",
-          "profile",
-          "lint",
-          "--file",
-          profileFile,
-        ], target),
-      );
-      if (linted.exitCode !== 0)
-        throw new Error(
-          linted.stderr.trim()
-            || "OpenShell rejected the Runtime Bridge Provider profile.",
-        );
-    }
-    const applied = await runCommand(
-      openShellBinary(),
-      openShellRuntimeBridgeProfileApplyArguments(
-        profileFile,
-        resourceVersion,
-        target,
-      ),
-    );
-    if (applied.exitCode !== 0 && existing.exitCode !== 0) {
-      await ensureRuntimeBridgeProviderProfile(runtimeBridgeUrl, target);
-      return;
-    }
-    if (applied.exitCode !== 0)
-      throw new Error(
-        applied.stderr.trim()
-          || "Unable to register the Runtime Bridge Provider profile.",
-      );
-  } finally {
-    await rm(temporaryDirectory, { recursive: true, force: true });
-  }
 }
 
 export function openShellProviderName(sandboxName: string): string {

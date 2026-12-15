@@ -449,6 +449,7 @@ export const testModules = [
     nodeTests: [
       "scripts/testing/nemoclaw-source-cache.test.mjs",
       "scripts/testing/openshell-nodes.test.mjs",
+      "scripts/testing/upstream-compat-contract.test.mjs",
     ],
     runnerTestPatterns: [
       "apps/runner/src/local-runner.test.ts",

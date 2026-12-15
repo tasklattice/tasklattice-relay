@@ -56,7 +56,8 @@ describe("NemoClaw Agent Configs image build", () => {
     expect(commands[0]).toContain(`--build-arg STAGE=${stage} --target catalog --output type=local`);
     expect(commands[1]).toContain("--target labeled --build-arg CATALOG=");
     expect(commands[1]).toContain(`--tag tali-agent-${platform}-upstream:0.1.0-rc.7`);
-    expect(commands[2]).toContain(`--file ${root}/infra/docker/agents/Dockerfile.${platform}`);
+    expect(commands[2]).toContain(`--file ${root}/infra/docker/agents/Dockerfile.agent`);
+    expect(commands[2]).toContain(`--target ${platform}`);
     expect(commands[2]).toContain(`--build-arg BASE_IMAGE=tali-agent-${platform}-upstream:0.1.0-rc.7`);
     expect(commands[2]).toContain(":dev");
     expect(commands.some(command => command.startsWith("pull "))).toBe(false);

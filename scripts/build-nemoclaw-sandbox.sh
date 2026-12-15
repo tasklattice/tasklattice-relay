@@ -36,7 +36,7 @@ case "$AGENT_PLATFORM" in
   *) echo "Unsupported NEMOCLAW_AGENT_PLATFORM: $AGENT_PLATFORM" >&2; exit 2 ;;
 esac
 readonly DEFAULT_UPSTREAM_IMAGE="tali-agent-${AGENT_PLATFORM}-upstream:${NEMOCLAW_VERSION#v}"
-readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/infra/docker/agents/Dockerfile.${AGENT_PLATFORM}"
+readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/infra/docker/agents/Dockerfile.agent"
 
 case "$BUILD_OUTPUT" in
   local)
@@ -126,5 +126,5 @@ else
 fi
 catalog="$(cat "$build_context/.tali-catalog/catalog.json")"
 build_image "${upstream_args[@]}" --target labeled --build-arg "CATALOG=$catalog" --tag "$UPSTREAM_IMAGE" "$build_context"
-build_image --file "$WRAPPER_DOCKERFILE" --build-arg "BASE_IMAGE=$UPSTREAM_IMAGE" \
+build_image --file "$WRAPPER_DOCKERFILE" --target "$AGENT_PLATFORM" --build-arg "BASE_IMAGE=$UPSTREAM_IMAGE" \
   --build-context "sources=$build_context/.build/image-sources/fabric" --tag "$NEMOCLAW_IMAGE" "$REPOSITORY_ROOT"
