@@ -191,4 +191,25 @@ describe("KubernetesManagedAgentLogStream", () => {
       { onData: vi.fn(), onError: vi.fn(), onEnd: vi.fn() },
     )).rejects.toThrow("missing-container");
   });
+
+  it("returns a clean error when the Sandbox Pod does not exist (404)", async () => {
+    const core = {
+      readNamespacedPod: vi.fn(async () => {
+        const error = new Error("HTTP-Code: 404 Message: Unknown API Status Code!") as Error & { code: number };
+        error.code = 404;
+        throw error;
+      }),
+      listNamespacedPod: vi.fn(),
+    };
+    const logs = { log: vi.fn() };
+    const client = new KubernetesManagedAgentLogStream(core, logs);
+
+    await expect(client.openSandbox(
+      { namespace: "tp-v3i65n4c7jslo", sandboxName: "ti-v5af7buwnumwf" },
+      { container: "agent", tailLines: 200, timestamps: true, previous: false },
+      { onData: vi.fn(), onError: vi.fn(), onEnd: vi.fn() },
+    )).rejects.toThrow(
+      "Pod tp-v3i65n4c7jslo/tp-v3i65n4c7jslo--ti-v5af7buwnumwf was not found. Review the Lifecycle timeline for provisioning or failure details.",
+    );
+  });
 });

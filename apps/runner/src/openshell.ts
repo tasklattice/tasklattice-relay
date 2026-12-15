@@ -20,6 +20,11 @@ import {
   runCommand,
   type ProvisionInput,
 } from "./nemoclaw.js";
+import {
+  logRunnerEvent,
+  serializeRunnerError,
+  type RunnerLogContext,
+} from "./runner-log.js";
 
 const nemoClawGatewayPort = getRunnerConfig().openshell.dashboardPort ?? "18789";
 const hermesDashboardUpstreamPort =
@@ -671,6 +676,13 @@ export function isOpenShellWorkspaceNotFoundError(output: string): boolean {
   return normalized.includes("workspace '") && normalized.includes("not found");
 }
 
+export function isOpenShellNotFoundError(output: string): boolean {
+  if (isOpenShellWorkspaceNotFoundError(output)) return true;
+  return /\b(not[\s_-]?found|does not exist|no such|unknown (?:sandbox|provider|service|endpoint))\b/i.test(
+    output,
+  );
+}
+
 function openShellDeletionTiming(): { pollMs: number; timeoutMs: number } {
   return {
     pollMs: Math.max(
@@ -1248,18 +1260,54 @@ export function tokenizedHermesDashboardUrl(
 export async function deleteOpenShellWebUiEndpoint(
   name: string,
   target?: OpenShellTarget,
-): Promise<void> {
+  logContext?: RunnerLogContext,
+): Promise<boolean> {
+  const startedAt = Date.now();
+  const baseFields = {
+    ...logContext,
+    sandboxName: name,
+    namespace: target?.workspace ?? logContext?.namespace,
+    step: "webui_endpoint",
+  };
+  const existing = await runCommand(
+    openShellBinary(),
+    openShellWebUiServiceArguments(name, "get", target),
+  );
+  const existingOutput = `${existing.stdout}\n${existing.stderr}`;
+  if (existing.exitCode !== 0 && isOpenShellNotFoundError(existingOutput)) {
+    logRunnerEvent("info", "sandbox.delete.step", {
+      ...baseFields,
+      status: "skipped_not_found",
+      durationMs: Date.now() - startedAt,
+    });
+    return false;
+  }
   const result = await runCommand(
     openShellBinary(),
     openShellWebUiServiceArguments(name, "delete", target),
   );
   const output = `${result.stdout}\n${result.stderr}`;
-  if (result.exitCode !== 0 && !output.includes("service endpoint not found"))
-    throw new Error(
+  if (result.exitCode !== 0 && !isOpenShellNotFoundError(output)) {
+    const error = new Error(
       result.stderr.trim() ||
         result.stdout.trim() ||
         "Unable to delete the Web UI endpoint.",
     );
+    logRunnerEvent("error", "sandbox.delete.step", {
+      ...baseFields,
+      status: "failed",
+      durationMs: Date.now() - startedAt,
+      ...serializeRunnerError(error),
+    });
+    throw error;
+  }
+  const skipped = result.exitCode !== 0;
+  logRunnerEvent("info", "sandbox.delete.step", {
+    ...baseFields,
+    status: skipped ? "skipped_not_found" : "deleted",
+    durationMs: Date.now() - startedAt,
+  });
+  return !skipped;
 }
 
 export function parseOpenShellServiceUrl(output: string): string | undefined {
@@ -1622,16 +1670,66 @@ export async function provisionOpenShellSandbox(
   target?: OpenShellTarget,
   observer?: ProvisioningObserver,
 ): Promise<string[]> {
-  await waitForOpenShellGateway(target, observer);
-  await ensureOpenShellWorkspace(target, observer);
+  const logContext: RunnerLogContext = {
+    instanceId: input.instanceId,
+    ...(input.operationId ? { operationId: input.operationId } : {}),
+    sandboxName: input.name,
+    agentPlatform: input.agentPlatform,
+    ...(target?.workspace ? { namespace: target.workspace } : {}),
+  };
+  const runStep = async <T>(
+    stage: ProvisioningStage,
+    step: string,
+    fn: () => Promise<T>,
+  ): Promise<T> => {
+    const startedAt = Date.now();
+    logRunnerEvent("info", "sandbox.provision.step", {
+      ...logContext,
+      stage,
+      step,
+      status: "started",
+    });
+    try {
+      const value = await fn();
+      logRunnerEvent("info", "sandbox.provision.step", {
+        ...logContext,
+        stage,
+        step,
+        status: "completed",
+        durationMs: Date.now() - startedAt,
+      });
+      return value;
+    } catch (error) {
+      logRunnerEvent("error", "sandbox.provision.step", {
+        ...logContext,
+        stage,
+        step,
+        status: "failed",
+        durationMs: Date.now() - startedAt,
+        ...serializeRunnerError(error),
+      });
+      throw error;
+    }
+  };
+
+  await runStep("QUEUED", "gateway_wait", () =>
+    waitForOpenShellGateway(target, observer),
+  );
+  await runStep("QUEUED", "workspace_ensure", () =>
+    ensureOpenShellWorkspace(target, observer),
+  );
   observer?.onStage?.("PROVIDER", "Creating isolated LiteLLM and Runtime Bridge Providers for this Instance.");
-  await ensureInstanceProvider(input, target);
+  await runStep("PROVIDER", "provider_litellm", () =>
+    ensureInstanceProvider(input, target),
+  );
 
   const projectRuntimeBridgeUrl = target && input.projectRuntimeBridgeToken
     ? `http://tali-agent-runtime-bridge.${target.workspace}.svc.cluster.local:8080`
     : undefined;
   if (projectRuntimeBridgeUrl) {
-    await ensureRuntimeBridgeProvider(input, projectRuntimeBridgeUrl, target);
+    await runStep("PROVIDER", "provider_runtime_bridge", () =>
+      ensureRuntimeBridgeProvider(input, projectRuntimeBridgeUrl, target),
+    );
   }
 
   observer?.onStage?.("SANDBOX", "Applying the OpenShell policy and scoped Provider attachment.");
@@ -1673,58 +1771,68 @@ export async function provisionOpenShellSandbox(
         ].join("\n")
       : "") + vectorDatabaseInstructions;
   try {
-    await writeFile(
-      instructionsFile,
-      `## TaskLattice Relay Agent Instructions\n\n${input.systemPrompt.trim()}${agentMemoryInstructions(input.memory, input.agentPlatform, input.durableMemoryEnabled)}${hermesRuntimeInstructions}\n`,
-      { mode: 0o600 },
-    );
-    await writeFile(
-      bootstrapFile,
-      runtime.bootstrapScript(
-        openShellWebUiOrigin(input.name, target),
-        nemoClawGatewayPort,
-        input.inferenceEndpoint,
-        input.model,
-        input.memory,
-        projectRuntimeBridgeUrl,
-        input.instanceId,
-        Boolean(projectRuntimeBridgeUrl),
-        Boolean(input.durableMemoryEnabled),
-        input.servingMode,
-        input.instanceName,
-        Boolean(input.mcpGatewayEnabled),
-      ),
-      { mode: 0o600 },
-    );
-    await writeFile(
-      policyFile,
-      composeOpenShellInferencePolicy(
-        input.policyYaml ?? "version: 1\n",
-        input.inferenceEndpoint,
-        input.agentPlatform,
-        capabilities.embeddedRunTelemetry ? input.runTelemetry.endpoint : undefined,
-        projectRuntimeBridgeUrl,
-      ),
-      { mode: 0o600 },
-    );
-    if (telemetryFile) {
-      await writeFile(telemetryFile, runTelemetryEnvironmentFile(input), {
-        mode: 0o600,
-      });
-    }
+    await runStep("SANDBOX", "prepare_bootstrap_files", async () => {
+      await writeFile(
+        instructionsFile,
+        `## TaskLattice Relay Agent Instructions\n\n${input.systemPrompt.trim()}${agentMemoryInstructions(input.memory, input.agentPlatform, input.durableMemoryEnabled)}${hermesRuntimeInstructions}\n`,
+        { mode: 0o600 },
+      );
+      await writeFile(
+        bootstrapFile,
+        runtime.bootstrapScript(
+          openShellWebUiOrigin(input.name, target),
+          nemoClawGatewayPort,
+          input.inferenceEndpoint,
+          input.model,
+          input.memory,
+          projectRuntimeBridgeUrl,
+          input.instanceId,
+          Boolean(projectRuntimeBridgeUrl),
+          Boolean(input.durableMemoryEnabled),
+          input.servingMode,
+          input.instanceName,
+          Boolean(input.mcpGatewayEnabled),
+        ),
+        { mode: 0o600 },
+      );
+      await writeFile(
+        policyFile,
+        composeOpenShellInferencePolicy(
+          input.policyYaml ?? "version: 1\n",
+          input.inferenceEndpoint,
+          input.agentPlatform,
+          capabilities.embeddedRunTelemetry ? input.runTelemetry.endpoint : undefined,
+          projectRuntimeBridgeUrl,
+        ),
+        { mode: 0o600 },
+      );
+      if (telemetryFile) {
+        await writeFile(telemetryFile, runTelemetryEnvironmentFile(input), {
+          mode: 0o600,
+        });
+      }
+    });
     observer?.onStage?.("POD", "Creating the OpenShell Sandbox and starting its Kubernetes Pod.");
-    return await createOpenShellNemoClawSandbox(
-      input,
-      instructionsFile,
-      bootstrapFile,
-      policyFile,
-      telemetryFile,
-      target,
-      observer,
+    return await runStep("POD", "sandbox_create", () =>
+      createOpenShellNemoClawSandbox(
+        input,
+        instructionsFile,
+        bootstrapFile,
+        policyFile,
+        telemetryFile,
+        target,
+        observer,
+      ),
     );
   } catch (error) {
-    await deleteOpenShellSandbox(input.name, target).catch(() => undefined);
-    await deleteOpenShellProvider(input.name, target).catch(() => undefined);
+    logRunnerEvent("warning", "sandbox.provision.rollback", {
+      ...logContext,
+      stage: "POD",
+      step: "rollback_start",
+      ...serializeRunnerError(error),
+    });
+    await deleteOpenShellSandbox(input.name, target, logContext).catch(() => undefined);
+    await deleteOpenShellProvider(input.name, target, logContext).catch(() => undefined);
     throw error;
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
@@ -1734,12 +1842,34 @@ export async function provisionOpenShellSandbox(
 export async function deleteOpenShellProvider(
   name: string,
   target?: OpenShellTarget,
+  logContext?: RunnerLogContext,
 ): Promise<void> {
   const timing = openShellDeletionTiming();
-  for (const providerName of [
-    openShellRuntimeBridgeProviderName(name),
-    openShellProviderName(name),
-  ]) {
+  for (const [providerKind, providerName] of [
+    ["provider_runtime_bridge", openShellRuntimeBridgeProviderName(name)],
+    ["provider_inference", openShellProviderName(name)],
+  ] as const) {
+    const startedAt = Date.now();
+    const baseFields = {
+      ...logContext,
+      sandboxName: name,
+      namespace: target?.workspace ?? logContext?.namespace,
+      step: providerKind,
+      providerName,
+    };
+    const existing = await runCommand(
+      openShellBinary(),
+      openShellArguments(["provider", "get", providerName], target),
+    );
+    const existingOutput = `${existing.stdout}\n${existing.stderr}`;
+    if (existing.exitCode !== 0 && isOpenShellNotFoundError(existingOutput)) {
+      logRunnerEvent("info", "sandbox.delete.step", {
+        ...baseFields,
+        status: "skipped_not_found",
+        durationMs: Date.now() - startedAt,
+      });
+      continue;
+    }
     const deadline = Date.now() + timing.timeoutMs;
     while (true) {
       const result = await runCommand(
@@ -1747,12 +1877,26 @@ export async function deleteOpenShellProvider(
         openShellArguments(["provider", "delete", providerName], target),
       );
       const output = `${result.stdout}\n${result.stderr}`;
-      if (result.exitCode === 0 || output.toLowerCase().includes("not found"))
+      if (result.exitCode === 0 || isOpenShellNotFoundError(output)) {
+        logRunnerEvent("info", "sandbox.delete.step", {
+          ...baseFields,
+          status: result.exitCode === 0 ? "deleted" : "skipped_not_found",
+          durationMs: Date.now() - startedAt,
+        });
         break;
-      if (!isOpenShellProviderAttachedError(output) || Date.now() >= deadline)
-        throw new Error(
+      }
+      if (!isOpenShellProviderAttachedError(output) || Date.now() >= deadline) {
+        const error = new Error(
           result.stderr.trim() || "OpenShell Provider deletion failed.",
         );
+        logRunnerEvent("error", "sandbox.delete.step", {
+          ...baseFields,
+          status: "failed",
+          durationMs: Date.now() - startedAt,
+          ...serializeRunnerError(error),
+        });
+        throw error;
+      }
       await waitForDeletionPoll(timing.pollMs);
     }
   }
@@ -1772,7 +1916,7 @@ export async function observeOpenShellSandbox(
     // workspace. Treat the routed workspace as empty so provisioning can reach
     // ensureOpenShellWorkspace() and initialize it on the first Agent.
     if (target && isOpenShellWorkspaceNotFoundError(output)) return undefined;
-    if (/sandbox[^\n]*not found/i.test(output)) return undefined;
+    if (isOpenShellNotFoundError(output)) return undefined;
     throw new Error(
       result.stderr.trim() || "Unable to read OpenShell sandbox.",
     );
@@ -1802,27 +1946,70 @@ export async function startOpenShellSandbox(
 export async function deleteOpenShellSandbox(
   name: string,
   target?: OpenShellTarget,
-): Promise<void> {
+  logContext?: RunnerLogContext,
+): Promise<boolean> {
+  const startedAt = Date.now();
+  const baseFields = {
+    ...logContext,
+    sandboxName: name,
+    namespace: target?.workspace ?? logContext?.namespace,
+    step: "sandbox",
+  };
+  const existing = await observeOpenShellSandbox(name, target);
+  if (!existing) {
+    logRunnerEvent("info", "sandbox.delete.step", {
+      ...baseFields,
+      status: "skipped_not_found",
+      durationMs: Date.now() - startedAt,
+    });
+    return false;
+  }
   const result = await runCommand(
     openShellBinary(),
     openShellArguments(["sandbox", "delete", name], target),
   );
-  const output = `${result.stdout}\n${result.stderr}`.toLowerCase();
-  if (
-    result.exitCode !== 0 &&
-    !output.includes("sandbox not found") &&
-    !output.includes("not found")
-  )
-    throw new Error(
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (result.exitCode !== 0 && !isOpenShellNotFoundError(output)) {
+    const error = new Error(
       result.stderr.trim() || "OpenShell sandbox deletion failed.",
     );
+    logRunnerEvent("error", "sandbox.delete.step", {
+      ...baseFields,
+      status: "failed",
+      durationMs: Date.now() - startedAt,
+      ...serializeRunnerError(error),
+    });
+    throw error;
+  }
+  if (result.exitCode !== 0) {
+    logRunnerEvent("info", "sandbox.delete.step", {
+      ...baseFields,
+      status: "skipped_not_found",
+      durationMs: Date.now() - startedAt,
+    });
+    return false;
+  }
   const timing = openShellDeletionTiming();
   const deadline = Date.now() + timing.timeoutMs;
   while (await observeOpenShellSandbox(name, target)) {
-    if (Date.now() >= deadline)
-      throw new Error(
+    if (Date.now() >= deadline) {
+      const error = new Error(
         `OpenShell sandbox ${name} is still present after the deletion timeout.`,
       );
+      logRunnerEvent("error", "sandbox.delete.step", {
+        ...baseFields,
+        status: "failed",
+        durationMs: Date.now() - startedAt,
+        ...serializeRunnerError(error),
+      });
+      throw error;
+    }
     await waitForDeletionPoll(timing.pollMs);
   }
+  logRunnerEvent("info", "sandbox.delete.step", {
+    ...baseFields,
+    status: "deleted",
+    durationMs: Date.now() - startedAt,
+  });
+  return true;
 }

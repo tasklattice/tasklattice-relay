@@ -65,3 +65,57 @@ describe("Codex Fabric readiness", () => {
     expect(pty.spawn).not.toHaveBeenCalled();
   });
 });
+
+describe("Idempotent Sandbox deletion and correlated logging", () => {
+  it("checks existence before deleting and skips absent OpenShell resources without invoking delete", async () => {
+    vi.stubEnv("TALI_RUNNER_CONFIG", "");
+    const commands: string[][] = [];
+    vi.mocked(runCommand).mockImplementation(async (_command, args) => {
+      commands.push(args);
+      if (args.includes("service") && args.includes("get")) {
+        return { exitCode: 1, stdout: "", stderr: "service endpoint not found" };
+      }
+      if (args.includes("sandbox") && args.includes("get")) {
+        return { exitCode: 1, stdout: "", stderr: "sandbox 'ti-missing000001' not found" };
+      }
+      if (args.includes("provider") && args.includes("get")) {
+        return { exitCode: 1, stdout: "", stderr: "provider does not exist" };
+      }
+      throw new Error(`Unexpected delete command invoked for missing resource: ${args.join(" ")}`);
+    });
+
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const runner = new LocalOpenShellRunner();
+    const operationId = "11111111-1111-4111-8111-111111111111";
+
+    const result = await runner.destroySandbox(
+      "ti-missing000001",
+      "codex",
+      undefined,
+      { instanceId: "ti-missing000001", operationId },
+    );
+
+    expect(result.phase).toBe("NOT_FOUND");
+    expect(commands.some((args) => args.includes("delete"))).toBe(false);
+
+    const events = infoSpy.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events.map((item) => item.event)).toEqual([
+      "sandbox.delete.started",
+      "sandbox.delete.step",
+      "sandbox.delete.step",
+      "sandbox.delete.step",
+      "sandbox.delete.step",
+      "sandbox.delete.completed",
+    ]);
+    for (const entry of events) {
+      expect(entry.instanceId).toBe("ti-missing000001");
+      expect(entry.operationId).toBe(operationId);
+    }
+    expect(
+      events
+        .filter((item) => item.event === "sandbox.delete.step")
+        .every((item) => item.status === "skipped_not_found"),
+    ).toBe(true);
+    infoSpy.mockRestore();
+  });
+});

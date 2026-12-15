@@ -1210,6 +1210,36 @@ describe("Instance Access Policy lifecycle", () => {
     expect(setup.litellm.createInstanceServiceAccountKey).toHaveBeenCalledOnce();
     expect(setup.runner.createSandbox).toHaveBeenCalledOnce();
   });
+
+  it("completes deleteRuntime idempotently when sandbox and LiteLLM key are already absent", async () => {
+    const setup = await configuredService();
+    const agent = await createConfiguredInstance(setup);
+
+    await expect(setup.service.destroy(agent.id)).resolves.toBe(true);
+    const queuedDeletion = await setup.store.getIncludingDeleted(agent.id);
+    const operationId = queuedDeletion?.operationId;
+
+    vi.mocked(setup.runner.destroySandbox).mockRejectedValueOnce(
+      new Error("OpenShell sandbox not found"),
+    );
+    vi.mocked(setup.litellm.blockKey).mockRejectedValueOnce(
+      new Error("Key not found"),
+    );
+
+    await expect(
+      setup.service.deleteRuntime(agent.id, operationId),
+    ).resolves.toBeUndefined();
+
+    const deleted = await setup.store.getIncludingDeleted(agent.id);
+    expect(deleted?.deletionCompletedAt).toBeTruthy();
+    expect(deleted?.modelRoutingBindingRevokedAt).toBeTruthy();
+
+    vi.mocked(setup.runner.destroySandbox).mockClear();
+    await expect(
+      setup.service.deleteRuntime(agent.id, operationId),
+    ).resolves.toBeUndefined();
+    expect(setup.runner.destroySandbox).not.toHaveBeenCalled();
+  });
 });
 
 afterEach(() => setControlConfigForTests(undefined));

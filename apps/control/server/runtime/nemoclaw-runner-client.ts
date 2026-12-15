@@ -34,6 +34,7 @@ export interface CreateSandboxInput {
   systemPrompt: string;
   apiKey?: string;
   instanceId: string;
+  operationId?: string;
   projectRuntimeBridgeToken?: string;
   durableMemoryEnabled?: boolean;
   mcpGatewayEnabled?: boolean;
@@ -70,6 +71,7 @@ export interface RunnerClient {
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
+    context?: { instanceId?: string; operationId?: string },
   ): Promise<RunnerSandbox>;
   reloadSandboxSkills?(
     name: string,
@@ -217,6 +219,7 @@ export class NemoClawRunnerClient implements RunnerClient {
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
+    context?: { instanceId?: string; operationId?: string },
   ): Promise<RunnerSandbox> {
     if (this.useRemoteProbe()) {
       const query = new URLSearchParams({ agentPlatform });
@@ -231,6 +234,7 @@ export class NemoClawRunnerClient implements RunnerClient {
       name,
       agentPlatform,
       runtimeTarget,
+      context,
     );
   }
 

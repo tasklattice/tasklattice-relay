@@ -42,7 +42,12 @@ export default defineWebSocketHandler({
       session.instanceId,
     );
     const hasPod = detail?.kind === "SUPERVISOR"
-      ? Boolean(detail.runtimeView.namespace && detail.runtimeView.workloadName)
+      ? Boolean(
+          detail.runtimeView.namespace
+          && detail.runtimeView.workloadName
+          && detail.status !== "FAILED"
+          && detail.status !== "DESTROYING",
+        )
       : Boolean(
           detail
           && (detail.kind === "A2A" || detail.kind === "PROJECT_AGENT")

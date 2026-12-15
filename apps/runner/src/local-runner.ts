@@ -41,6 +41,11 @@ import {
 } from "./openshell.js";
 import { getRunnerConfig } from "./runner-config.js";
 import {
+  logRunnerEvent,
+  serializeRunnerError,
+  type RunnerLogContext,
+} from "./runner-log.js";
+import {
   projectTargetRoutingEnabled,
   resolveOpenShellTarget,
   runnerRuntimeTargetSchema,
@@ -70,6 +75,7 @@ const createSandboxInputSchema = z.object({
   policyYaml: z.string().min(10).max(64_000),
   apiKey: z.string().min(16).max(512).optional(),
   instanceId: instanceIdSchema,
+  operationId: z.string().uuid().optional(),
   projectRuntimeBridgeToken: z
     .string()
     .regex(/^tali_prc_v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
@@ -208,12 +214,29 @@ export class LocalOpenShellRunner {
     const openShellTarget = isOpenShell
       ? resolveOpenShellTarget(runtimeTarget)
       : undefined;
+    const startedAt = Date.now();
+    const logContext: RunnerLogContext = {
+      instanceId: input.instanceId,
+      operationId,
+      sandboxName: input.name,
+      agentPlatform: input.agentPlatform,
+      ...(openShellTarget?.workspace
+        ? { namespace: openShellTarget.workspace }
+        : runtimeTarget?.namespace
+          ? { namespace: runtimeTarget.namespace }
+          : {}),
+    };
     this.activeProvisions.add(key);
     const state = this.states.get(key);
     if (!state) {
       this.activeProvisions.delete(key);
       return;
     }
+    logRunnerEvent("info", "sandbox.provision.started", {
+      ...logContext,
+      mode: this.mode(),
+      ...(input.servingMode ? { servingMode: input.servingMode } : {}),
+    });
     try {
       let httpEndpoint: RunnerSandbox["httpEndpoint"];
       const platformRuntime = getAgentPlatformRuntime(input.agentPlatform);
@@ -318,12 +341,22 @@ export class LocalOpenShellRunner {
         operationId,
         ...(httpEndpoint ? { httpEndpoint } : {}),
       });
+      logRunnerEvent("info", "sandbox.provision.completed", {
+        ...logContext,
+        durationMs: Date.now() - startedAt,
+        ...(httpEndpoint ? { endpointStatus: httpEndpoint.status } : {}),
+      });
     } catch (error) {
       this.states.set(key, {
         ...state,
         phase: "FAILED",
         operationId,
         error: error instanceof Error ? error.message : "Provisioning failed.",
+      });
+      logRunnerEvent("error", "sandbox.provision.failed", {
+        ...logContext,
+        durationMs: Date.now() - startedAt,
+        ...serializeRunnerError(error),
       });
     } finally {
       this.activeProvisions.delete(key);
@@ -368,6 +401,7 @@ export class LocalOpenShellRunner {
         ? { sandboxResources: parsedInput.sandboxResources }
         : {}),
       ...(parsedInput.memory ? { memory: parsedInput.memory } : {}),
+      ...(parsedInput.operationId ? { operationId: parsedInput.operationId } : {}),
       instanceId: parsedInput.instanceId,
       runTelemetry: parsedInput.runTelemetry,
     };
@@ -377,7 +411,7 @@ export class LocalOpenShellRunner {
       throw new Error("Sandbox already exists.");
     }
 
-    const operationId = randomUUID();
+    const operationId = parsedInput.operationId ?? randomUUID();
     const state: RunnerSandbox = {
       name: input.name,
       agentPlatform: input.agentPlatform,
@@ -619,13 +653,26 @@ export class LocalOpenShellRunner {
     name: string,
     agentPlatform: AgentPlatformId = defaultAgentPlatformId,
     rawTarget?: RunnerRuntimeTarget,
+    context?: { instanceId?: string; operationId?: string },
   ): Promise<RunnerSandbox> {
+    const startedAt = Date.now();
     const runtimeTarget = normalizeRuntimeTarget(rawTarget);
     const key = sandboxStateKey(name, runtimeTarget);
     const isOpenShell = this.isOpenShell();
     const openShellTarget = isOpenShell
       ? resolveOpenShellTarget(runtimeTarget)
       : undefined;
+    const logContext: RunnerLogContext = {
+      ...(context?.instanceId ? { instanceId: context.instanceId } : {}),
+      ...(context?.operationId ? { operationId: context.operationId } : {}),
+      sandboxName: name,
+      agentPlatform,
+      ...(openShellTarget?.workspace
+        ? { namespace: openShellTarget.workspace }
+        : runtimeTarget?.namespace
+          ? { namespace: runtimeTarget.namespace }
+          : {}),
+    };
     const current = this.states.get(key) ?? {
       name,
       agentPlatform,
@@ -633,22 +680,44 @@ export class LocalOpenShellRunner {
       logs: [],
     };
     this.states.set(key, { ...current, phase: "DESTROYING" });
-    if (isOpenShell) {
-      if (getAgentPlatformRuntime(agentPlatform).endpointKind) {
-        await deleteOpenShellWebUiEndpoint(name, openShellTarget);
+    logRunnerEvent("info", "sandbox.delete.started", {
+      ...logContext,
+      mode: this.mode(),
+    });
+    try {
+      if (isOpenShell) {
+        const endpointKind = endpointKindForPlatform(
+          agentPlatform,
+          this.servingModes.get(key),
+        );
+        if (endpointKind || agentPlatform === "codex") {
+          await deleteOpenShellWebUiEndpoint(name, openShellTarget, logContext);
+        }
+        await deleteOpenShellSandbox(name, openShellTarget, logContext);
+        await deleteOpenShellProvider(name, openShellTarget, logContext);
       }
-      await deleteOpenShellSandbox(name, openShellTarget);
-      await deleteOpenShellProvider(name, openShellTarget);
+      this.states.delete(key);
+      this.servingModes.delete(key);
+      this.activeRestarts.delete(key);
+      this.restartAttempts.delete(key);
+      logRunnerEvent("info", "sandbox.delete.completed", {
+        ...logContext,
+        durationMs: Date.now() - startedAt,
+      });
+      return {
+        name,
+        agentPlatform,
+        phase: "NOT_FOUND",
+        logs: [...current.logs, "Sandbox destroyed."],
+      };
+    } catch (error) {
+      logRunnerEvent("error", "sandbox.delete.failed", {
+        ...logContext,
+        durationMs: Date.now() - startedAt,
+        ...serializeRunnerError(error),
+      });
+      throw error;
     }
-    this.states.delete(key);
-    this.activeRestarts.delete(key);
-    this.restartAttempts.delete(key);
-    return {
-      name,
-      agentPlatform,
-      phase: "NOT_FOUND",
-      logs: [...current.logs, "Sandbox destroyed."],
-    };
   }
 
   async getHealth(): Promise<RunnerHealth> {

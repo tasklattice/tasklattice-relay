@@ -68,6 +68,14 @@ function assertOwnedProjectAgentPod(
   }
 }
 
+function kubernetesStatusCode(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as { statusCode?: unknown; code?: unknown; response?: { statusCode?: unknown } };
+  const raw = candidate.statusCode ?? candidate.code ?? candidate.response?.statusCode;
+  const parsed = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function assertOwnedSandboxPod(
   pod: V1Pod,
   expectedPodName: string,
@@ -210,10 +218,20 @@ export class KubernetesManagedAgentLogStream {
   ): Promise<ManagedAgentLogHandle> {
     const podName = `${target.namespace}--${target.sandboxName}`;
     const containerName = options.container?.trim() || "agent";
-    const pod = await this.core.readNamespacedPod({
-      name: podName,
-      namespace: target.namespace,
-    });
+    let pod: V1Pod;
+    try {
+      pod = await this.core.readNamespacedPod({
+        name: podName,
+        namespace: target.namespace,
+      });
+    } catch (error) {
+      if (kubernetesStatusCode(error) === 404) {
+        throw new Error(
+          `Pod ${target.namespace}/${podName} was not found. Review the Lifecycle timeline for provisioning or failure details.`,
+        );
+      }
+      throw error;
+    }
     const { isInitContainer } = assertOwnedSandboxPod(pod, podName, containerName);
     return this.openPod(
       target.namespace,

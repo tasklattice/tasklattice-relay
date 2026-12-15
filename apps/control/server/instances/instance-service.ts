@@ -43,6 +43,10 @@ import {
   type LiteLLMVirtualKey,
 } from "../providers/litellm-client";
 import { RuntimePolicyService } from "../runtime-policies/runtime-policy-service";
+import {
+  createStructuredLogger,
+  serializeError,
+} from "../observability/structured-logger";
 import { ModelRoutingService } from "../model-routings/model-routing-service";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
 import { signRunTelemetryToken } from "../runs/run-telemetry-token";
@@ -71,6 +75,22 @@ import { personalHermesKeyPrefix } from "../works/personal-hermes-identity";
 export function agentSandboxName(id: string): string {
   return kubernetesResourceName("instance", id);
 }
+
+function isResourceNotFoundError(error: unknown): boolean {
+  if (!error) return false;
+  if (typeof error === "object" && "status" in error && (error as { status?: unknown }).status === 404) {
+    return true;
+  }
+  if (typeof error === "object" && "statusCode" in error && (error as { statusCode?: unknown }).statusCode === 404) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b(not[\s_-]?found|does not exist|no such|no keys? found|unknown (?:sandbox|provider|service|endpoint|key))\b/i.test(
+    message,
+  );
+}
+
+const lifecycleLogger = createStructuredLogger("instance-lifecycle");
 
 function costKeyIdentifier(value: string): string {
   return value.startsWith("sha256:")
@@ -317,6 +337,23 @@ export class InstanceService {
     return { namespace: target.namespace };
   }
 
+  private async runnerRuntimeTargetForDeletion(): Promise<
+    | { kind: "untargeted" }
+    | { kind: "absent" }
+    | { kind: "target"; target: RunnerRuntimeTarget }
+  > {
+    const runtime = await loadPlatformRuntimeConfiguration(
+      this.store.database(),
+    );
+    if (!runtime.runtimeNamespaces.enabled) return { kind: "untargeted" };
+    const target = await this.store.database().projectRuntimeTarget.findUnique({
+      where: { projectId: this.store.projectId },
+      select: { namespace: true },
+    });
+    if (!target?.namespace) return { kind: "absent" };
+    return { kind: "target", target: { namespace: target.namespace } };
+  }
+
   async create(
     input: CreateInstanceInput,
     ownerUserId?: string,
@@ -559,6 +596,30 @@ export class InstanceService {
     if (!agent || agent.status === "DESTROYING") return agent;
     if (agent.status === "READY" && agent.liteLLMTokenId) return agent;
 
+    const provisionStartedAt = Date.now();
+    const traceFields = {
+      projectId: this.store.projectId,
+      instanceId: id,
+      ...(operationId ? { operationId } : {}),
+      sandboxName: agent.sandboxName,
+      agentPlatform: agent.agentPlatform,
+    };
+    const logStep = (
+      step: string,
+      status: "started" | "completed" | "skipped" | "failed",
+      extra: Record<string, unknown> = {},
+    ) => {
+      lifecycleLogger.log(
+        status === "failed" ? "error" : "info",
+        "instance.provision.step",
+        { ...traceFields, step, status, ...extra },
+      );
+    };
+    logStep("start", "started", {
+      stage: "QUEUED",
+      ...(agent.servingMode ? { servingMode: agent.servingMode } : {}),
+    });
+
     const {
       error: _previousError,
       httpEndpoint: _previousHttpEndpoint,
@@ -576,7 +637,13 @@ export class InstanceService {
       updatedAt: new Date().toISOString(),
     });
 
+    const observeStartedAt = Date.now();
     let observed = await this.getRunnerSandbox(agent, true);
+    logStep("observe_existing", "completed", {
+      stage: "QUEUED",
+      observedPhase: observed.phase,
+      durationMs: Date.now() - observeStartedAt,
+    });
     if (agent.liteLLMTokenId && observed.phase === "READY") {
       if (operationId) {
         await this.lifecycle.recordStage(
@@ -586,10 +653,15 @@ export class InstanceService {
           observed.logs,
         );
       }
+      logStep("completed", "completed", {
+        stage: "READY",
+        reusedExistingSandbox: true,
+        durationMs: Date.now() - provisionStartedAt,
+      });
       return this.store.save(applyObservedState(agent, observed));
     }
     if (agent.liteLLMTokenId && observed.phase === "PROVISIONING") {
-      observed = await this.waitForRunnerProvisioning(agent);
+      observed = await this.waitForRunnerProvisioning(agent, operationId);
       agent = await this.store.save(applyObservedState(agent, observed));
       if (observed.phase === "READY") {
         if (operationId) {
@@ -600,18 +672,38 @@ export class InstanceService {
             observed.logs,
           );
         }
+        logStep("completed", "completed", {
+          stage: "READY",
+          reusedExistingSandbox: true,
+          durationMs: Date.now() - provisionStartedAt,
+        });
         return agent;
       }
     }
     if (observed.phase !== "NOT_FOUND") {
-      const removed = await this.destroyRunnerSandbox(agent);
+      const cleanupStartedAt = Date.now();
+      logStep("cleanup_previous_sandbox", "started", {
+        stage: "QUEUED",
+        previousPhase: observed.phase,
+      });
+      const removed = await this.destroyRunnerSandbox(agent, operationId);
+      logStep("cleanup_previous_sandbox", "completed", {
+        stage: "QUEUED",
+        resultPhase: removed.phase,
+        durationMs: Date.now() - cleanupStartedAt,
+      });
       if (removed.phase !== "NOT_FOUND") {
         throw new Error("Waiting for the previous Instance runtime to be removed.");
       }
     }
     if (agent.liteLLMTokenId) {
+      const revokeStartedAt = Date.now();
       await this.litellm.revokeKey(agent.liteLLMTokenId);
       await this.closeInstanceAttributions(id);
+      logStep("revoke_previous_litellm_key", "completed", {
+        stage: "PROVIDER",
+        durationMs: Date.now() - revokeStartedAt,
+      });
       const {
         liteLLMTokenId: _tokenId,
         liteLLMTeamId: _teamId,
@@ -624,6 +716,7 @@ export class InstanceService {
       });
     }
 
+    const resolveStartedAt = Date.now();
     const policy = await this.runtimePolicies.resolve(agent.policyId);
     const routing = await this.modelRoutings.resolver.resolve(
       agent.modelRoutingId,
@@ -640,8 +733,15 @@ export class InstanceService {
     const objectPermissions = await this.accessPolicies.permissionsForAgent(
       agent,
     );
+    logStep("resolve_dependencies", "completed", {
+      stage: "PROVIDER",
+      model: modelKeyRouting.runtimeModel,
+      durationMs: Date.now() - resolveStartedAt,
+    });
     let instanceKey: LiteLLMVirtualKey | undefined;
     try {
+      const keyStartedAt = Date.now();
+      logStep("litellm_key", "started", { stage: "PROVIDER" });
       await this.litellm.revokeUnboundInstanceKey?.({
         alias: agent.costKeyAlias,
         projectId: this.store.projectId,
@@ -707,6 +807,10 @@ export class InstanceService {
         createdAt: keyedAt,
         updatedAt: keyedAt,
       });
+      logStep("litellm_key", "completed", {
+        stage: "PROVIDER",
+        durationMs: Date.now() - keyStartedAt,
+      });
       const runtimeConfiguration = await loadPlatformRuntimeConfiguration(
         this.store.database(),
       );
@@ -724,6 +828,11 @@ export class InstanceService {
       const litellmBaseUrl = this.litellm.connectionBaseUrl
         ? await this.litellm.connectionBaseUrl()
         : this.litellm.baseUrl;
+      const sandboxCreateStartedAt = Date.now();
+      logStep("create_sandbox", "started", {
+        stage: "SANDBOX",
+        ...(sandboxImage ? { sandboxImage } : {}),
+      });
       let runnerState = await this.createRunnerSandbox({
         name: agent.sandboxName,
         agentPlatform: agent.agentPlatform,
@@ -736,6 +845,7 @@ export class InstanceService {
         systemPrompt: agent.systemPrompt,
         apiKey: instanceKey.secret,
         instanceId: id,
+        ...(operationId ? { operationId } : {}),
         ...(sandboxImage ? { sandboxImage } : {}),
         ...(sandboxResources ? { sandboxResources } : {}),
         runTelemetry: {
@@ -749,12 +859,24 @@ export class InstanceService {
         ...(memory.runtime ? { memory: memory.runtime } : {}),
         mcpGatewayEnabled: false,
       }, agent.durableMemoryId, (agent.skillIds?.length ?? 0) > 0);
+      logStep("create_sandbox", "completed", {
+        stage: runnerState.provisioningStage ?? "SANDBOX",
+        runnerPhase: runnerState.phase,
+        durationMs: Date.now() - sandboxCreateStartedAt,
+      });
       agent = await this.store.save(applyObservedState(agent, runnerState));
       if (operationId) {
         await this.recordObservedLifecycle(operationId, runnerState);
       }
       if (runnerState.phase === "PROVISIONING") {
-        runnerState = await this.waitForRunnerProvisioning(agent);
+        const waitStartedAt = Date.now();
+        logStep("wait_ready", "started", { stage: "POD" });
+        runnerState = await this.waitForRunnerProvisioning(agent, operationId);
+        logStep("wait_ready", "completed", {
+          stage: runnerState.provisioningStage ?? "READY",
+          runnerPhase: runnerState.phase,
+          durationMs: Date.now() - waitStartedAt,
+        });
         agent = await this.store.save(applyObservedState(agent, runnerState));
         if (operationId) {
           await this.recordObservedLifecycle(operationId, runnerState);
@@ -766,10 +888,20 @@ export class InstanceService {
             ?? `Instance provisioning ended in ${runnerState.phase}.`,
         );
       }
+      logStep("completed", "completed", {
+        stage: "READY",
+        durationMs: Date.now() - provisionStartedAt,
+      });
     } catch (error) {
+      logStep("failed", "failed", {
+        durationMs: Date.now() - provisionStartedAt,
+        ...serializeError(error),
+      });
       if (instanceKey) {
+        logStep("rollback_litellm_key", "started", { stage: "PROVIDER" });
         await this.litellm.revokeKey(instanceKey.tokenId).catch(() => undefined);
         await this.closeInstanceAttributions(id).catch(() => undefined);
+        logStep("rollback_litellm_key", "completed", { stage: "PROVIDER" });
       }
       const {
         liteLLMTokenId: _tokenId,
@@ -884,8 +1016,41 @@ export class InstanceService {
   async deleteRuntime(id: string, operationId?: string): Promise<void> {
     if (operationId) await this.lifecycle.start(operationId);
     const agent = await this.store.getIncludingDeleted(id);
-    if (!agent) return;
+    if (!agent) {
+      lifecycleLogger.log("info", "instance.delete.step", {
+        projectId: this.store.projectId,
+        instanceId: id,
+        ...(operationId ? { operationId } : {}),
+        step: "lookup_instance",
+        status: "skipped_not_found",
+      });
+      return;
+    }
+    const deleteStartedAt = Date.now();
+    const traceFields = {
+      projectId: this.store.projectId,
+      instanceId: id,
+      ...(operationId ? { operationId } : {}),
+      sandboxName: agent.sandboxName,
+      agentPlatform: agent.agentPlatform,
+    };
+    const logStep = (
+      step: string,
+      status: "started" | "completed" | "skipped_not_found" | "failed",
+      extra: Record<string, unknown> = {},
+    ) => {
+      lifecycleLogger.log(
+        status === "failed" ? "error" : "info",
+        "instance.delete.step",
+        { ...traceFields, step, status, ...extra },
+      );
+    };
+    logStep("start", "started");
     if (agent.deletionCompletedAt && agent.modelRoutingBindingRevokedAt) {
+      logStep("completed", "skipped_not_found", {
+        reason: "already_deleted",
+        durationMs: Date.now() - deleteStartedAt,
+      });
       if (operationId) {
         await this.lifecycle.recordStage(
           operationId,
@@ -895,7 +1060,48 @@ export class InstanceService {
       }
       return;
     }
-    if (!agent.deletionCompletedAt) await this.destroyRunnerSandbox(agent);
+    if (!agent.deletionCompletedAt) {
+      const targetResult = await this.runnerRuntimeTargetForDeletion();
+      if (targetResult.kind === "absent") {
+        logStep("destroy_sandbox", "skipped_not_found", {
+          reason: "runtime_target_absent",
+        });
+      } else {
+        const destroyStartedAt = Date.now();
+        logStep("destroy_sandbox", "started", {
+          ...(targetResult.kind === "target"
+            ? { namespace: targetResult.target.namespace }
+            : {}),
+        });
+        try {
+          await this.destroyRunnerSandbox(
+            agent,
+            operationId,
+            targetResult.kind === "target" ? targetResult.target : undefined,
+          );
+          logStep("destroy_sandbox", "completed", {
+            durationMs: Date.now() - destroyStartedAt,
+          });
+        } catch (error) {
+          if (isResourceNotFoundError(error)) {
+            logStep("destroy_sandbox", "skipped_not_found", {
+              durationMs: Date.now() - destroyStartedAt,
+              ...serializeError(error),
+            });
+          } else {
+            logStep("destroy_sandbox", "failed", {
+              durationMs: Date.now() - destroyStartedAt,
+              ...serializeError(error),
+            });
+            throw error;
+          }
+        }
+      }
+    } else {
+      logStep("destroy_sandbox", "skipped_not_found", {
+        reason: "already_destroyed",
+      });
+    }
     const binding = await this.store.getModelRoutingBindingForAgent(id);
     const tokensToBlock = new Set<string>();
     if (binding?.status === "ACTIVE") {
@@ -907,9 +1113,30 @@ export class InstanceService {
     ) {
       tokensToBlock.add(agent.liteLLMTokenId);
     }
-    await Promise.all(
-      [...tokensToBlock].map((tokenId) => this.litellm.blockKey(tokenId)),
-    );
+    if (tokensToBlock.size === 0) {
+      logStep("block_litellm_key", "skipped_not_found");
+    } else {
+      const keyStartedAt = Date.now();
+      await Promise.all(
+        [...tokensToBlock].map(async (tokenId) => {
+          try {
+            await this.litellm.blockKey(tokenId);
+          } catch (error) {
+            if (isResourceNotFoundError(error)) {
+              logStep("block_litellm_key", "skipped_not_found", {
+                ...serializeError(error),
+              });
+              return;
+            }
+            throw error;
+          }
+        }),
+      );
+      logStep("block_litellm_key", "completed", {
+        keyCount: tokensToBlock.size,
+        durationMs: Date.now() - keyStartedAt,
+      });
+    }
     const finalizedAt = new Date().toISOString();
     if (binding?.status === "ACTIVE") {
       await this.store.saveModelRoutingBinding({
@@ -917,9 +1144,14 @@ export class InstanceService {
         status: "REVOKED",
         revokedAt: finalizedAt,
       });
+      logStep("revoke_routing_binding", "completed");
+    } else {
+      logStep("revoke_routing_binding", "skipped_not_found");
     }
-    await this.memories.detachFromAgent(id, "control-worker");
+    const detachedMemory = await this.memories.detachFromAgent(id, "control-worker");
+    logStep("detach_memory", detachedMemory ? "completed" : "skipped_not_found");
     await this.closeInstanceAttributions(id);
+    logStep("close_attributions", "completed");
     const completedAt = agent.deletionCompletedAt ?? finalizedAt;
     const { error: _previousError, ...completed } = agent;
     await this.store.save({
@@ -945,6 +1177,9 @@ export class InstanceService {
         "Instance deletion completed.",
       );
     }
+    logStep("completed", "completed", {
+      durationMs: Date.now() - deleteStartedAt,
+    });
   }
 
   async recordDeletionFailure(
@@ -1426,20 +1661,46 @@ export class InstanceService {
     return observed;
   }
 
-  private async destroyRunnerSandbox(agent: Agent): Promise<RunnerSandbox> {
-    const target = await this.runnerRuntimeTarget();
-    return target
+  private async destroyRunnerSandbox(
+    agent: Agent,
+    operationId?: string,
+    targetOverride?: RunnerRuntimeTarget,
+  ): Promise<RunnerSandbox> {
+    const target = targetOverride ?? (await this.runnerRuntimeTarget());
+    const context = operationId
+      ? { instanceId: agent.id, operationId }
+      : undefined;
+    if (target) {
+      return context
+        ? this.runner.destroySandbox(
+            agent.sandboxName,
+            agent.agentPlatform,
+            target,
+            context,
+          )
+        : this.runner.destroySandbox(
+            agent.sandboxName,
+            agent.agentPlatform,
+            target,
+          );
+    }
+    return context
       ? this.runner.destroySandbox(
           agent.sandboxName,
           agent.agentPlatform,
-          target,
+          undefined,
+          context,
         )
       : this.runner.destroySandbox(agent.sandboxName, agent.agentPlatform);
   }
 
-  private async waitForRunnerProvisioning(agent: Agent): Promise<RunnerSandbox> {
+  private async waitForRunnerProvisioning(
+    agent: Agent,
+    operationId?: string,
+  ): Promise<RunnerSandbox> {
     const timeoutMs = getWorkerConfig().provisioning.timeoutMs;
     const deadline = Date.now() + timeoutMs;
+    let lastStage: string | undefined;
     let observed: RunnerSandbox = {
       name: agent.sandboxName,
       agentPlatform: agent.agentPlatform,
@@ -1449,6 +1710,12 @@ export class InstanceService {
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
       observed = await this.getRunnerSandbox(agent, true);
+      if (observed.provisioningStage && observed.provisioningStage !== lastStage) {
+        lastStage = observed.provisioningStage;
+        if (operationId) {
+          await this.recordObservedLifecycle(operationId, observed).catch(() => undefined);
+        }
+      }
       if (observed.phase === "READY" || observed.phase === "FAILED") {
         return observed;
       }

@@ -4,7 +4,7 @@ import type {
   InstanceLifecycleOperation,
   SupervisorAgentInstanceDetail,
 } from "@tali/contracts";
-import { ShieldCheck, SquareTerminal } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -21,7 +21,6 @@ import { PublishInstanceCardSheet } from "@/components/instances/publish-instanc
 import { InstanceCapabilitiesTab } from "@/components/instances/instance-capabilities-tab";
 import { InstanceConfigurationTab } from "@/components/instances/instance-configuration-tab";
 import { InstanceHeader } from "@/components/instances/instance-detail-header";
-import { InstanceUnavailablePanel } from "@/components/instances/instance-detail-layout";
 import {
   instanceDetailTabs,
   getInstanceAccessState,
@@ -36,6 +35,7 @@ import {
   InstanceNotFoundState,
 } from "@/components/instances/instance-detail-states";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
+import { InstanceLifecycleLogs } from "@/components/instances/instance-lifecycle-logs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -195,6 +195,9 @@ function SupervisorInstanceDetail({
   const [publishCardOpen, setPublishCardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMinimized, setDrawerMinimized] = useState(false);
+  const [logView, setLogView] = useState<"pod" | "lifecycle">(
+    agent.status === "READY" ? "pod" : "lifecycle",
+  );
   const modelRouting = useQuery({
     queryKey: scope.key("model-routing", agent.modelRoutingId),
     queryFn: () => api.getModelRouting(agent.modelRoutingId),
@@ -502,37 +505,92 @@ function SupervisorInstanceDetail({
       ) : null}
       {renderedTab === "logs" ? (
         <div role="tabpanel" aria-label="Logs" className="space-y-4 pt-5">
-          {detail.capabilities.liveLogs && (detail.runtimeView.podName || detail.runtimeView.workloadName) ? (
-            <AgentLiveLogs
-              instanceId={visibleAgent.id}
-              podName={detail.runtimeView.podName ?? detail.runtimeView.workloadName!}
-              containers={["agent"]}
-              initContainers={["openshell-sandbox-bootstrap", "workspace-init"]}
-              extraActions={isAuditor && permissions.canViewAuditLogs ? (
-                <Button
-                  asChild
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <Link
-                    to="/$projectId/audit-logs"
-                    params={{ projectId }}
-                    search={{ view: "sandbox", instanceId: visibleAgent.id }}
-                  >
-                    <ShieldCheck className="size-3.5" />
-                    {t("openSandboxAudit")}
-                  </Link>
-                </Button>
-              ) : undefined}
-            />
-          ) : (
-            <InstanceUnavailablePanel
-              icon={SquareTerminal}
-              title="Pod logs unavailable"
-              reason="The Kubernetes Pod for this Sandbox is not available yet."
-            />
-          )}
+          {(() => {
+            const canStreamPod =
+              detail.capabilities.liveLogs &&
+              Boolean(detail.runtimeView.podName || detail.runtimeView.workloadName) &&
+              visibleAgent.status !== "FAILED" &&
+              visibleAgent.status !== "DESTROYING";
+            const activeLogView = canStreamPod ? logView : "lifecycle";
+            const podTarget =
+              detail.runtimeView.namespace &&
+              (detail.runtimeView.podName || detail.runtimeView.workloadName)
+                ? `${detail.runtimeView.namespace}/${detail.runtimeView.podName ?? detail.runtimeView.workloadName}`
+                : undefined;
+
+            return (
+              <>
+                {canStreamPod ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      role="tablist"
+                      aria-label="Log source"
+                      className="inline-flex rounded-md border bg-muted/40 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeLogView === "pod"}
+                        onClick={() => setLogView("pod")}
+                        className={cn(
+                          "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                          activeLogView === "pod"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Pod logs
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeLogView === "lifecycle"}
+                        onClick={() => setLogView("lifecycle")}
+                        className={cn(
+                          "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                          activeLogView === "lifecycle"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Lifecycle
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {activeLogView === "pod" && canStreamPod ? (
+                  <AgentLiveLogs
+                    instanceId={visibleAgent.id}
+                    podName={detail.runtimeView.podName ?? detail.runtimeView.workloadName!}
+                    containers={["agent"]}
+                    initContainers={["openshell-sandbox-bootstrap", "workspace-init"]}
+                    extraActions={isAuditor && permissions.canViewAuditLogs ? (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <Link
+                          to="/$projectId/audit-logs"
+                          params={{ projectId }}
+                          search={{ view: "sandbox", instanceId: visibleAgent.id }}
+                        >
+                          <ShieldCheck className="size-3.5" />
+                          {t("openSandboxAudit")}
+                        </Link>
+                      </Button>
+                    ) : undefined}
+                  />
+                ) : (
+                  <InstanceLifecycleLogs
+                    agent={visibleAgent}
+                    {...(podTarget ? { podTarget } : {})}
+                  />
+                )}
+              </>
+            );
+          })()}
         </div>
       ) : null}
       {renderedTab === "terminal" && terminalWorkspace.tabs.length > 0 ? (

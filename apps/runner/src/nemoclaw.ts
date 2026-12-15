@@ -16,6 +16,7 @@ export interface ProvisionInput {
   systemPrompt: string;
   apiKey?: string;
   instanceId: string;
+  operationId?: string;
   projectRuntimeBridgeToken?: string;
   durableMemoryEnabled?: boolean;
   mcpGatewayEnabled?: boolean;

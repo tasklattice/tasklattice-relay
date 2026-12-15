@@ -1044,6 +1044,14 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     await this.revokeKey(key.token);
   }
 
+  private isKeyNotFoundError(error: unknown): boolean {
+    if (!(error instanceof LiteLLMRequestError)) return false;
+    if (error.status === 404) return true;
+    return /\b(not[\s_-]?found|does not exist|no keys? found|unknown key)\b/i.test(
+      error.message,
+    );
+  }
+
   async revokeKey(tokenId: string): Promise<void> {
     this.assertConfigured();
     try {
@@ -1054,7 +1062,7 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     } catch (error) {
       // Lifecycle jobs are delivered at least once. A missing key means a
       // previous attempt already completed this external side effect.
-      if (error instanceof LiteLLMRequestError && error.status === 404) return;
+      if (this.isKeyNotFoundError(error)) return;
       throw error;
     }
   }
@@ -1070,7 +1078,7 @@ export class LiteLLMClient implements LiteLLMAdminClient {
       // Lifecycle jobs are delivered at least once. Older deployments may
       // already have hard-deleted the key, which is also non-callable and
       // must not leave the cleanup job retrying forever.
-      if (error instanceof LiteLLMRequestError && error.status === 404) return;
+      if (this.isKeyNotFoundError(error)) return;
       throw error;
     }
   }
