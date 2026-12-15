@@ -15,6 +15,8 @@ import {
 import {
   auth,
   authSessionIdleTimeoutSeconds,
+  BUILTIN_LOCAL_USER1_ID,
+  DEFAULT_SEEDED_PROJECT_ID,
   ensureInitialPlatformAdministrator,
   resetBetterAuthForTests,
   ssoAuth,
@@ -219,6 +221,76 @@ describe("Better Auth platform authentication", () => {
       await db.user.update({ where: { id: original.id }, data: {
         username: original.username, email: original.email, displayName: original.displayName, emailVerified: original.emailVerified,
       } });
+    }
+  });
+
+  it("grants admin all five proj1 roles and seeds user1 with ROLE_USER and matching password", async () => {
+    await db.project.create({
+      data: {
+        id: DEFAULT_SEEDED_PROJECT_ID,
+        name: "proj1",
+        departmentId: "dep1",
+        createdBy: "local-admin",
+      },
+    });
+    try {
+      await ensureInitialPlatformAdministrator();
+
+      const adminRoles = await db.projectMemberRoleAssignment.findMany({
+        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: "local-admin" },
+        select: { role: true },
+      });
+      expect(adminRoles.map((row) => row.role).sort()).toEqual([
+        "admin",
+        "auditor",
+        "developer",
+        "reviewer",
+        "user",
+      ]);
+
+      const user1 = await db.user.findUniqueOrThrow({ where: { id: BUILTIN_LOCAL_USER1_ID } });
+      expect(user1).toMatchObject({
+        username: "user1",
+        email: "user1@tasklattice.local",
+        systemRole: "user",
+        status: "active",
+      });
+
+      const user1Roles = await db.projectMemberRoleAssignment.findMany({
+        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: BUILTIN_LOCAL_USER1_ID },
+        select: { role: true },
+      });
+      expect(user1Roles.map((row) => row.role)).toEqual(["user"]);
+
+      const signInRequest = new Request("http://tali.local/api/auth/sign-in/username", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://tali.local" },
+        body: JSON.stringify({ username: "user1", password: "correct-horse-battery" }),
+      });
+      const signInResponse = await (await auth(signInRequest)).handler(signInRequest);
+      expect(signInResponse.status).toBe(200);
+
+      // Re-running bootstrap with a different configured password does not reset user1's credential.
+      const before = await db.authAccount.findUniqueOrThrow({
+        where: { providerId_accountId: { providerId: "credential", accountId: BUILTIN_LOCAL_USER1_ID } },
+      });
+      const config = developmentControlConfig();
+      config.server.public_urls = ["http://tali.local"];
+      config.auth.local.initial_platform_administrator_password = "different-password-value";
+      setControlConfigForTests(config);
+      await ensureInitialPlatformAdministrator();
+      const after = await db.authAccount.findUniqueOrThrow({
+        where: { id: before.id },
+      });
+      expect(after.password).toBe(before.password);
+    } finally {
+      await db.authSession.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.authAccount.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.projectMemberRoleAssignment.deleteMany({ where: { projectId: DEFAULT_SEEDED_PROJECT_ID } });
+      await db.projectMember.deleteMany({ where: { projectId: DEFAULT_SEEDED_PROJECT_ID } });
+      await db.departmentMember.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.project.deleteMany({ where: { id: DEFAULT_SEEDED_PROJECT_ID } });
+      await db.user.deleteMany({ where: { id: BUILTIN_LOCAL_USER1_ID } });
     }
   });
 

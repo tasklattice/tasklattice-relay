@@ -242,6 +242,123 @@ export function resetBetterAuthForTests(): void {
   invalidateAuthInstances();
 }
 
+export const DEFAULT_SEEDED_PROJECT_ID = "tp-v3i65n4c7jslo";
+export const BUILTIN_LOCAL_USER1_ID = "local-user1";
+const ALL_PROJECT_ROLES = ["admin", "developer", "user", "reviewer", "auditor"] as const;
+
+async function ensureDefaultProjectBuiltinIdentities(password: string): Promise<void> {
+  const db = prisma();
+  const defaultProject = await db.project.findFirst({
+    where: { id: DEFAULT_SEEDED_PROJECT_ID, deletedAt: null },
+    select: { id: true, departmentId: true },
+  });
+  if (!defaultProject) return;
+
+  // 1. Ensure local-admin holds all five Project roles in proj1 (idempotent).
+  await db.projectMember.createMany({
+    data: [
+      {
+        projectId: defaultProject.id,
+        userId: "local-admin",
+        role: "admin",
+        manualAccess: true,
+        externalAccessActive: false,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  await db.projectMemberRoleAssignment.createMany({
+    data: ALL_PROJECT_ROLES.map((role) => ({
+      projectId: defaultProject.id,
+      userId: "local-admin",
+      role,
+      manualAssignment: true,
+      externalAssignmentActive: false,
+    })),
+    skipDuplicates: true,
+  });
+
+  // 2. Ensure built-in local end user `user1` exists with ROLE_USER in proj1
+  //    and shares the initial bootstrap password (create-only, never resets).
+  let user1 = await db.user.findUnique({ where: { id: BUILTIN_LOCAL_USER1_ID } });
+  if (!user1) {
+    const conflicting = await db.user.findFirst({
+      where: {
+        OR: [{ username: "user1" }, { email: "user1@tasklattice.local" }],
+      },
+      select: { id: true },
+    });
+    if (conflicting) return;
+    user1 = await db.user.create({
+      data: {
+        id: BUILTIN_LOCAL_USER1_ID,
+        username: "user1",
+        email: "user1@tasklattice.local",
+        emailVerified: true,
+        displayName: "Project User",
+        systemRole: "user",
+        status: "active",
+      },
+    });
+  }
+
+  if (defaultProject.departmentId) {
+    await db.departmentMember.createMany({
+      data: [
+        {
+          departmentId: defaultProject.departmentId,
+          userId: user1.id,
+          role: "member",
+          status: "active",
+          manualAccess: true,
+          externalAccessActive: false,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+  await db.projectMember.createMany({
+    data: [
+      {
+        projectId: defaultProject.id,
+        userId: user1.id,
+        role: "user",
+        manualAccess: true,
+        externalAccessActive: false,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  await db.projectMemberRoleAssignment.createMany({
+    data: [
+      {
+        projectId: defaultProject.id,
+        userId: user1.id,
+        role: "user",
+        manualAssignment: true,
+        externalAssignmentActive: false,
+      },
+    ],
+    skipDuplicates: true,
+  });
+
+  const existingUser1Credential = await db.authAccount.findUnique({
+    where: { providerId_accountId: { providerId: "credential", accountId: user1.id } },
+  });
+  if (!existingUser1Credential) {
+    await db.authAccount.create({
+      data: {
+        id: randomUUID(),
+        userId: user1.id,
+        providerId: "credential",
+        issuer: "credential",
+        accountId: user1.id,
+        password: await hashPassword(password),
+      },
+    });
+  }
+}
+
 export async function ensureInitialPlatformAdministrator(): Promise<void> {
   await ensureBuiltinRoleCatalog();
   const local = getControlConfig().auth.local;
@@ -274,32 +391,34 @@ export async function ensureInitialPlatformAdministrator(): Promise<void> {
   const existingCredential = await prisma().authAccount.findUnique({
     where: { providerId_accountId: { providerId: "credential", accountId: administrator.id } },
   });
-  if (existingCredential) return;
+  if (!existingCredential) {
+    // The initial SQL migration contains an uninitialized local-admin placeholder.
+    // Adopt configured identity only for that placeholder, before issuing its first
+    // credential. Existing deployments and manually renamed users stay untouched.
+    await prisma().user.updateMany({
+      where: {
+        id: administrator.id,
+        username: "admin",
+        email: "admin@tasklattice.local",
+        displayName: "Local Administrator",
+        emailVerified: false,
+      },
+      data: { username, email, emailVerified: true, displayName: "Platform Administrator" },
+    });
 
-  // The initial SQL migration contains an uninitialized local-admin placeholder.
-  // Adopt configured identity only for that placeholder, before issuing its first
-  // credential. Existing deployments and manually renamed users stay untouched.
-  await prisma().user.updateMany({
-    where: {
-      id: administrator.id,
-      username: "admin",
-      email: "admin@tasklattice.local",
-      displayName: "Local Administrator",
-      emailVerified: false,
-    },
-    data: { username, email, emailVerified: true, displayName: "Platform Administrator" },
-  });
+    await prisma().authAccount.create({
+      data: {
+        id: randomUUID(),
+        userId: administrator.id,
+        providerId: "credential",
+        issuer: "credential",
+        accountId: administrator.id,
+        password: await hashPassword(password),
+      },
+    });
+  }
 
-  await prisma().authAccount.create({
-    data: {
-      id: randomUUID(),
-      userId: administrator.id,
-      providerId: "credential",
-      issuer: "credential",
-      accountId: administrator.id,
-      password: await hashPassword(password),
-    },
-  });
+  await ensureDefaultProjectBuiltinIdentities(password);
 }
 
 export const betterAuthOidcProviderId = corporateSsoProviderId;
