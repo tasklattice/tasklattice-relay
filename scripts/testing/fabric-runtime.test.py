@@ -482,9 +482,11 @@ class FabricConfigurationTests(unittest.TestCase):
                 patch.object(runtime.http.client, 'HTTPConnection', FakeConnection):
             runtime.command('check')
             self.assertEqual(runtime.codex_bridge_invoke(18789, 'ping'), 'bridge-ok')
+            runtime.codex_bridge_reload(18789)
             self.assertEqual([item[:2] for item in FakeConnection.requests], [
                 ('GET', '/health'),
                 ('POST', '/v1/turns'),
+                ('POST', '/internal/reload'),
             ])
 
 

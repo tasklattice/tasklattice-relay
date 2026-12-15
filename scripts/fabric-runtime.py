@@ -790,6 +790,50 @@ def codex_bridge_invoke(port, prompt):
         connection.close()
 
 
+def codex_bridge_reload(port):
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+    try:
+        connection.request('POST', '/internal/reload', '{}', {'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        response.read()
+        if response.status != 200:
+            raise RuntimeError(f'Codex bridge reload failed: HTTP {response.status}')
+    finally:
+        connection.close()
+
+
+def sync_codex_tui_state(options, environment, skill_paths, bound_mcp_servers):
+    codex_home = ARTIFACTS / '.fabric/codex/tui-home'
+    private_directory(codex_home)
+    write_private_text(
+        codex_home / 'config.toml',
+        codex_tui_config(options, environment, bound_mcp_servers=bound_mcp_servers),
+    )
+    mirror_skills(skill_paths, codex_home / 'skills')
+    mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
+
+
+def sync_claude_tui_state(options, environment, skill_paths, bound_mcp_servers, write_onboarding=False):
+    claude_home = ARTIFACTS / '.fabric/claude/tui-home'
+    private_directory(claude_home)
+    claude_json, settings_json, launch, mcp_json = claude_tui_state(
+        options,
+        environment.get('ANTHROPIC_API_KEY', ''),
+        environment,
+        bound_mcp_servers=bound_mcp_servers,
+    )
+    if write_onboarding:
+        write_private(claude_home / '.claude.json', claude_json)
+    write_private(claude_home / 'settings.json', settings_json)
+    write_private(claude_home / 'launch.json', launch)
+    if mcp_json is not None:
+        write_private(claude_home / 'mcp.json', mcp_json)
+    elif (claude_home / 'mcp.json').exists():
+        (claude_home / 'mcp.json').unlink()
+    mirror_skills(skill_paths, claude_home / 'skills')
+    mirror_skills(skill_paths, ROOT / 'workspace' / '.claude' / 'skills')
+
+
 def reload_skills(options_path=None, handle_path=None, instructions_path=None):
     opt_file = options_path or SERVE_OPTIONS
     hdl_file = handle_path or HANDLE
@@ -801,30 +845,12 @@ def reload_skills(options_path=None, handle_path=None, instructions_path=None):
     bound_mcp_servers = fetch_bound_mcp_servers(options, os.environ)
     restarted = False
     if platform == 'codex':
-        codex_home = ARTIFACTS / '.fabric/codex/tui-home'
-        private_directory(codex_home)
-        write_private_text(
-            codex_home / 'config.toml',
-            codex_tui_config(options, os.environ, bound_mcp_servers=bound_mcp_servers),
-        )
-        mirror_skills(skill_paths, codex_home / 'skills')
-        mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
+        sync_codex_tui_state(options, os.environ, skill_paths, bound_mcp_servers)
+        if handle.get('runtime_id') == CODEX_BRIDGE_RUNTIME_ID:
+            codex_bridge_reload(int(handle.get('service_port', 18789)))
+            restarted = True
     elif platform == 'claude':
-        claude_home = ARTIFACTS / '.fabric/claude/tui-home'
-        private_directory(claude_home)
-        claude_json, settings_json, launch, mcp_json = claude_tui_state(
-            options,
-            os.environ.get('ANTHROPIC_API_KEY', ''),
-            os.environ,
-            bound_mcp_servers=bound_mcp_servers,
-        )
-        write_private(claude_home / 'launch.json', launch)
-        if mcp_json is not None:
-            write_private(claude_home / 'mcp.json', mcp_json)
-        elif (claude_home / 'mcp.json').exists():
-            (claude_home / 'mcp.json').unlink()
-        mirror_skills(skill_paths, claude_home / 'skills')
-        mirror_skills(skill_paths, ROOT / 'workspace' / '.claude' / 'skills')
+        sync_claude_tui_state(options, os.environ, skill_paths, bound_mcp_servers, write_onboarding=False)
     elif platform in ('hermes', 'openclaw'):
         if platform == 'hermes':
             overlay_path = STATE / 'hermes-overlay.json'
@@ -1149,31 +1175,10 @@ def serve(options):
             overlay['memory'] = {'provider': 'hindsight', 'memory_enabled': True}
     write_private(STATE / 'hermes-overlay.json', overlay)
     if options['platform'] == 'codex':
-        codex_home = ARTIFACTS / '.fabric/codex/tui-home'
-        private_directory(codex_home)
-        write_private_text(
-            codex_home / 'config.toml',
-            codex_tui_config(options, os.environ, bound_mcp_servers=bound_mcp_servers),
-        )
-        mirror_skills(skill_paths, codex_home / 'skills')
-        mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
+        sync_codex_tui_state(options, os.environ, skill_paths, bound_mcp_servers)
     elif options['platform'] == 'claude':
         os.environ.update(claude_model_env(options['model']))
-        claude_home = ARTIFACTS / '.fabric/claude/tui-home'
-        private_directory(claude_home)
-        claude_json, settings_json, launch, mcp_json = claude_tui_state(
-            options,
-            os.environ['ANTHROPIC_API_KEY'],
-            os.environ,
-            bound_mcp_servers=bound_mcp_servers,
-        )
-        write_private(claude_home / '.claude.json', claude_json)
-        write_private(claude_home / 'settings.json', settings_json)
-        write_private(claude_home / 'launch.json', launch)
-        if mcp_json is not None:
-            write_private(claude_home / 'mcp.json', mcp_json)
-        mirror_skills(skill_paths, claude_home / 'skills')
-        mirror_skills(skill_paths, ROOT / 'workspace' / '.claude' / 'skills')
+        sync_claude_tui_state(options, os.environ, skill_paths, bound_mcp_servers, write_onboarding=True)
     if options['platform'] != 'hermes' and options.get('durableMemoryEnabled'):
         private_directory(ROOT / '.hindsight')
         write_private(ROOT / '.hindsight/coding-agent.json', {

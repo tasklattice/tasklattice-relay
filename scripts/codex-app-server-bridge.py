@@ -112,7 +112,12 @@ class CodexAppServerClient:
 
     def close(self) -> None:
         self._closed = True
+        self._stop_process()
+
+    def _stop_process(self) -> None:
         proc = self._proc
+        self._proc = None
+        self._ready = False
         if proc and proc.poll() is None:
             proc.terminate()
             try:
@@ -120,6 +125,18 @@ class CodexAppServerClient:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+    def restart(self) -> None:
+        """Restart the child `codex app-server` cleanly after config/MCP updates."""
+        with self._turn_lock:
+            if self._closed:
+                raise RuntimeError('codex bridge is closed')
+            _log('INFO', 'codex-bridge', 'reloading codex app-server process')
+            self._stop_process()
+            with self._lock:
+                self._pending.clear()
+                self._subscribers.clear()
+            self._start_process()
 
     def _send(self, payload: dict) -> None:
         proc = self._proc
@@ -499,6 +516,18 @@ def make_handler(client: CodexAppServerClient, args: argparse.Namespace):
                 self._send_json(400, {'error': str(error)})
                 return
 
+            if path == '/internal/reload':
+                client_ip = (self.client_address[0] or '') if self.client_address else ''
+                if client_ip not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+                    self._send_json(403, {'error': 'Loopback access required'})
+                    return
+                try:
+                    client.restart()
+                    self._send_json(200, {'status': 'reloaded'})
+                except Exception as error:
+                    _log('ERROR', 'codex-bridge', f'reload failed error={error}')
+                    self._send_json(500, {'error': str(error)})
+                return
             if path == '/a2a':
                 self._handle_a2a(body)
                 return
