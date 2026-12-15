@@ -11,7 +11,7 @@ Agent records, sessions or workspaces.
 | --- | --- |
 | NemoClaw | `v0.1.0-rc.7`, `fa6f2638c4f92fade9e3e1ac0805609c04a23892` |
 | Fabric | `76bde16c40747062001bd6ea5f5d13cadab3d706` |
-| OpenShell | `0.1.10`, `152c59d3178039e3fbb4a5595f9fff7216a6be92` |
+| OpenShell | `0.1.11`, `2b03ec2d43c574ebe8df85426ddb7ceb98fc50c2` |
 | Hermes | `v0.22.7` |
 | Pi | `1.0.3` |
 | Codex Python SDK / app-server | `0.154.0` (upstream Fabric lock) |
@@ -84,13 +84,13 @@ until its existing binding lifecycle succeeds. Deployment now includes a third
 Sandbox image and the Codex memory/run source database migration.
 
 OpenShell CLI, chart, gateway, supervisor and trusted Sandbox runtime all use
-0.1.10. The gateway chart is packaged from the exact source revision, uses
+0.1.11. The gateway chart is packaged from the exact source revision, uses
 schema-v2 configuration and non-root UID/GID 10001, and enables internal service
-routing. Air-gap inventory includes `quay.io/ai-openshell/sandbox:0.1.10`.
+routing. Air-gap inventory includes `quay.io/ai-openshell/sandbox:0.1.11`.
 
 ## Cluster requirement
 
-OpenShell 0.1.10 creates Sandboxes with `supplementalGroupsPolicy: Strict`.
+OpenShell 0.1.11 creates Sandboxes with `supplementalGroupsPolicy: Strict`.
 Container runtimes that report
 `Node.status.features.supplementalGroupsPolicy: true` (containerd 2.0+ and
 CRI-O 1.31+) enforce that field directly.
@@ -102,7 +102,7 @@ installing a Kubernetes GA `MutatingAdmissionPolicy`
 (`openshell.sandboxCompatibility.omitSupplementalGroupsPolicy=true`) that strips
 `/spec/podTemplate/spec/securityContext/supplementalGroupsPolicy` from
 `agents.x-k8s.io/v1beta1` `Sandbox` resources before Pod creation. OpenShell
-0.1.10 explicitly accepts an omitted `supplementalGroupsPolicy` and still
+0.1.11 explicitly accepts an omitted `supplementalGroupsPolicy` and still
 enforces exact numeric UID, GID, and empty supplementary groups inside its
 sandbox boundary confirmation.
 

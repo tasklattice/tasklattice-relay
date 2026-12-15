@@ -534,10 +534,10 @@ openshell:
   imagePullSecrets: []
   image:
     repository: quay.io/ai-openshell/gateway
-    tag: 0.1.10
+    tag: 0.1.11
     pullPolicy: IfNotPresent
   sandboxRuntime:
-    image: quay.io/ai-openshell/sandbox:0.1.10
+    image: quay.io/ai-openshell/sandbox:0.1.11
   # Compatibility controls for container runtimes (such as OrbStack's
   # cri-dockerd) that cannot enforce supplementalGroupsPolicy: Strict.
   # Leave false on containerd 2.0+ / CRI-O 1.31+ clusters.
@@ -546,7 +546,7 @@ openshell:
   supervisor:
     image:
       repository: quay.io/ai-openshell/supervisor
-      tag: 0.1.10
+      tag: 0.1.11
       pullPolicy: IfNotPresent
   resources:
     requests:
@@ -556,7 +556,7 @@ openshell:
       cpu: "1"
       memory: 1Gi
   server:
-    # NemoClaw v0.1.0-rc.7 declares OpenShell 0.1.10 as its supported runtime.
+    # OpenShell 0.1.11 patches the 0.1.10 RHEL 9 / <6.4 kernel EIO egress regression (#6076).
     sandboxImage: ""
     sandboxImagePullPolicy: IfNotPresent
     sandboxImagePullSecrets: []

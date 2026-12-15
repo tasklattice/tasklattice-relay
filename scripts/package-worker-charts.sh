@@ -6,7 +6,7 @@ for command_name in helm tar; do
 done
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="${OPENSHELL_VERSION:-0.1.10}"
+version="${OPENSHELL_VERSION:-0.1.11}"
 chart="$repository_root/.helm-dependencies/openshell"
 output="$repository_root/dist/worker-charts"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/tali-worker-charts.XXXXXX")"

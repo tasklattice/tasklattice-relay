@@ -12,7 +12,7 @@ const releaseNamespace = "tali-airgap-validation";
 const chartPath = process.env.TALI_CHART_PATH ?? "charts/tali-relay";
 const expectedRegistry = "registry.airgap.example.com/";
 const expectedPullSecret = "airgap-registry";
-const expectedOpenShellVersion = process.env.OPENSHELL_VERSION ?? "0.1.10";
+const expectedOpenShellVersion = process.env.OPENSHELL_VERSION ?? "0.1.11";
 const forbiddenRegistries = [
   "docker.io/",
   "ghcr.io/",

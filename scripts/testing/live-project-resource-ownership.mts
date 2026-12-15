@@ -50,8 +50,8 @@ const run = async (input: CommandInput) => {
 const client = new HelmProjectOpenShellGatewayClient({
   enabled: true, chart: resolve(".helm-dependencies/openshell"), releaseName: "openshell",
   gatewayResources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "1Gi" } },
-  gatewayImageRepository: "quay.io/ai-openshell/gateway", gatewayImageTag: "0.1.10",
-  supervisorImageRepository: "quay.io/ai-openshell/supervisor", supervisorImageTag: "0.1.10",
+  gatewayImageRepository: "quay.io/ai-openshell/gateway", gatewayImageTag: "0.1.11",
+  supervisorImageRepository: "quay.io/ai-openshell/supervisor", supervisorImageTag: "0.1.11",
   supervisorImagePullPolicy: "IfNotPresent",
   imagePullSecrets: [], imagePullPolicy: "IfNotPresent", sandboxImagePullSecrets: [],
   sandboxImage: "ghcr.io/tasklattice/tali-agent-hermes:dev", sandboxImagePullPolicy: "IfNotPresent",

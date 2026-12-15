@@ -141,7 +141,7 @@ export function projectOpenShellGatewayValues(
       "openshell.gateway.gateway_jwt": { ttl_secs: null },
       "openshell.drivers.kubernetes": {
         default_image: configuration.sandboxImage,
-        sandbox_runtime_image: configuration.sandboxRuntimeImage ?? "quay.io/ai-openshell/sandbox:0.1.10",
+        sandbox_runtime_image: configuration.sandboxRuntimeImage ?? "quay.io/ai-openshell/sandbox:0.1.11",
         sandbox_uid: 10001, sandbox_gid: 10001, allow_driver_config: true,
       },
     },

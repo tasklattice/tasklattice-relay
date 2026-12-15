@@ -46,8 +46,8 @@ fi
 
 helm upgrade --install "$release_name" "$repository_root/.helm-dependencies/openshell" \
   --kube-context "$kube_context" --namespace "$namespace" \
-  --set gateway.image.tag=0.1.10 --set supervisor.image.tag=0.1.10 \
-  --set sandboxRuntime.image.tag=0.1.10 \
+  --set gateway.image.tag=0.1.11 --set supervisor.image.tag=0.1.11 \
+  --set sandboxRuntime.image.tag=0.1.11 \
   --set server.disableTls=true --set server.auth.allowUnauthenticatedUsers=true \
   --set server.telemetryEnabled=false --set server.sandboxImagePullPolicy=IfNotPresent \
   --set server.workspaceDefaultStorageSize=1Gi --set service.type=ClusterIP \
@@ -55,7 +55,7 @@ helm upgrade --install "$release_name" "$repository_root/.helm-dependencies/open
 k run openshell-client --image="$runner_image" --image-pull-policy=IfNotPresent \
   --restart=Never --command -- sleep 1800
 k wait pod/openshell-client --for=condition=Ready --timeout=120s
-[[ "$(k exec openshell-client -- openshell --version)" == "openshell 0.1.10" ]]
+[[ "$(k exec openshell-client -- openshell --version)" == "openshell 0.1.11" ]]
 # Endpoint publication can briefly lag behind Pod readiness.
 for attempt in {1..15}; do
   if cli sandbox list -o json >/dev/null 2>&1; then break; fi
@@ -83,4 +83,4 @@ k wait sandbox/"$resource_name" --for=condition=Ready --timeout=120s
 [[ "$(cli sandbox exec --name "$sandbox_name" --timeout 30 -- cat /sandbox/compat-marker)" == "agent-sandbox-v1.0.2" ]]
 cli sandbox delete "$sandbox_name"
 k wait --for=delete sandbox/"$resource_name" pod/"$resource_name" pvc/"$workspace_name" --timeout=120s
-echo "PASS: OpenShell 0.1.10 + Agent Sandbox v1beta1: create, exec, suspend, resume, persistent workspace, delete."
+echo "PASS: OpenShell 0.1.11 + Agent Sandbox v1beta1: create, exec, suspend, resume, persistent workspace, delete."

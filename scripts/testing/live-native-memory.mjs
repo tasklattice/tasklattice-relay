@@ -69,8 +69,8 @@ try {
   }
   console.log(`[native-memory] Installing test Gateway in ${namespace}`);
   helm("upgrade", "--install", namespace, ".helm-dependencies/openshell",
-    "--set", "gateway.image.tag=0.1.10", "--set", "supervisor.image.tag=0.1.10",
-    "--set", "sandboxRuntime.image.tag=0.1.10",
+    "--set", "gateway.image.tag=0.1.11", "--set", "supervisor.image.tag=0.1.11",
+    "--set", "sandboxRuntime.image.tag=0.1.11",
     "--set", "server.disableTls=true", "--set", "server.auth.allowUnauthenticatedUsers=true",
     "--set-json", JSON.stringify({
       "openshell": { version: 2 }, "openshell.gateway": { enable_gateway_service_routing: true },

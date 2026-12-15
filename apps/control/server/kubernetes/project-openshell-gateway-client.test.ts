@@ -20,7 +20,7 @@ const configuration: ProjectOpenShellGatewayConfiguration = {
     requests: { cpu: "100m", memory: "128Mi" },
   },
   gatewayImageRepository: "registry.example/openshell/gateway",
-  gatewayImageTag: "0.1.10",
+  gatewayImageTag: "0.1.11",
   imagePullSecrets: [{ name: "gateway-pull" }],
   imagePullPolicy: "IfNotPresent",
   releaseName: "openshell",
@@ -30,7 +30,7 @@ const configuration: ProjectOpenShellGatewayConfiguration = {
   serviceNamePrefix: "openshell-",
   supervisorImageRepository: "registry.example/openshell/supervisor",
   supervisorImagePullPolicy: "Never",
-  supervisorImageTag: "0.1.10",
+  supervisorImageTag: "0.1.11",
   workspaceDefaultStorageSize: "2Gi",
 };
 
@@ -97,7 +97,8 @@ describe("HelmProjectOpenShellGatewayClient", () => {
     expect(deployment.spec.template.spec.containers.find((container: { name: string }) => container.name === "openshell-gateway")
       .securityContext).toEqual({
       runAsNonRoot: false, runAsUser: 0,
-      allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] },
+      allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+      capabilities: { drop: ["ALL"] },
       seccompProfile: { type: "RuntimeDefault" },
     });
   });
@@ -149,7 +150,7 @@ describe("HelmProjectOpenShellGatewayClient", () => {
       gatewayConfig: { openshell: { version: 2 }, "openshell.gateway": { enable_gateway_service_routing: true },
         "openshell.gateway.gateway_jwt": { ttl_secs: null },
         "openshell.drivers.kubernetes": { default_image: configuration.sandboxImage,
-          sandbox_runtime_image: "quay.io/ai-openshell/sandbox:0.1.10", sandbox_uid: 10001, sandbox_gid: 10001 },
+          sandbox_runtime_image: "quay.io/ai-openshell/sandbox:0.1.11", sandbox_uid: 10001, sandbox_gid: 10001 },
       },
       gateway: { image: {
         repository: configuration.gatewayImageRepository,

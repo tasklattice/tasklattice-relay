@@ -1,10 +1,10 @@
 FROM alpine:3.22 AS openshell-cli
 ARG TARGETARCH
-ARG OPENSHELL_VERSION=0.1.10
+ARG OPENSHELL_VERSION=0.1.11
 RUN apk add --no-cache ca-certificates curl tar \
     && case "${TARGETARCH}" in \
-      amd64) asset="openshell-x86_64-unknown-linux-musl.tar.gz"; checksum="2467a09d839bb9af43bf1d649d72e77e596578cbd8e567b6e55a0c504c222f5f" ;; \
-      arm64) asset="openshell-aarch64-unknown-linux-musl.tar.gz"; checksum="a6ad4833ca22a077d844e8405eae4092b32c9ae1e53b1b2151d77374117ff4c0" ;; \
+      amd64) asset="openshell-x86_64-unknown-linux-musl.tar.gz"; checksum="2e967c253b3dcd1a2e8a46d1fba87204e47959c3afa4bea5bd53d48e57481c00" ;; \
+      arm64) asset="openshell-aarch64-unknown-linux-musl.tar.gz"; checksum="d1aa7dc4c729ca40eece0491405120c545bc3e23150623a76c53ac3711e007b8" ;; \
       *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl --fail --location --retry 5 \

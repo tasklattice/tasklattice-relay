@@ -9,7 +9,9 @@ const release = JSON.parse(await readFile(new URL("../infra/nemoclaw-release.jso
 const revision = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 if (revision !== release.revision) throw new Error("NemoClaw source does not match the reviewed release revision.");
 const pins = JSON.parse(await readFile(join(source, "versions.json"), "utf8"));
-if (pins.openshell !== release.openshellVersion || pins.openshellRevision !== release.openshellRevision
+const expectedOpenShellVersion = release.openshellBaseVersion ?? release.openshellVersion;
+const expectedOpenShellRevision = release.openshellBaseRevision ?? release.openshellRevision;
+if (pins.openshell !== expectedOpenShellVersion || pins.openshellRevision !== expectedOpenShellRevision
   || !pins.imageSources.fabric["fabric.tar.gz"].url.endsWith(`/${release.fabricRevision}`)) {
   throw new Error("NemoClaw, Fabric and OpenShell must use one reviewed release cohort.");
 }

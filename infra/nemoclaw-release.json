@@ -2,8 +2,10 @@
   "version": "v0.1.0-rc.7",
   "revision": "fa6f2638c4f92fade9e3e1ac0805609c04a23892",
   "fabricRevision": "76bde16c40747062001bd6ea5f5d13cadab3d706",
-  "openshellVersion": "0.1.10",
-  "openshellRevision": "152c59d3178039e3fbb4a5595f9fff7216a6be92",
+  "openshellBaseVersion": "0.1.10",
+  "openshellBaseRevision": "152c59d3178039e3fbb4a5595f9fff7216a6be92",
+  "openshellVersion": "0.1.11",
+  "openshellRevision": "2b03ec2d43c574ebe8df85426ddb7ceb98fc50c2",
   "hermesHindsight": {
     "version": "1.2.3",
     "revision": "d952b6e655fccab4581ee0722b51c5f103873d12",
