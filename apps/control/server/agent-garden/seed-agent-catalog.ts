@@ -23,7 +23,7 @@ export async function seedAgentCatalogForExistingProjects(
       project.id,
       database,
     ).ensureAgents(databaseAgentCatalog);
-    if (await ensureK8sReadonlyCodexBlueprint(database, project.id)) {
+    if ((await ensureK8sReadonlyCodexBlueprint(database, project.id))?.created) {
       records += 1;
     }
   }

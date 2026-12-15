@@ -3,11 +3,16 @@ import {
   mcpServerDefinitionSchema,
   type AccessPolicy,
   type AccessPolicyVersion,
+  type AgentGardenEntry,
   type CreateInstanceInput,
   type McpToolDefinition,
 } from "@tali/contracts";
 import { getControlConfig } from "../config/control-config";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
+import {
+  createStructuredLogger,
+  serializeError,
+} from "../observability/structured-logger";
 import { ProjectStore } from "../projects/project-store";
 import { AgentGardenStore } from "./agent-garden-store";
 
@@ -17,6 +22,14 @@ export const K8S_READONLY_MCP_ALIAS = "self_k8s";
 export const K8S_READONLY_POLICY_ID = "self-k8s-readonly";
 export const K8S_READONLY_CARD_ID = "sre-k8s-readonly-codex";
 const inFlightDefaultInstantiations = new Set<string>();
+const seedLogger = createStructuredLogger("control");
+
+export interface K8sReadonlyCodexBlueprintResult {
+  created: boolean;
+  mcpServerId: string;
+  policyId: string;
+  card: AgentGardenEntry;
+}
 
 export const K8S_READONLY_TOOL_SPECS = [
   {
@@ -128,24 +141,42 @@ function json(value: unknown): Prisma.InputJsonValue {
 export async function ensureK8sReadonlyCodexBlueprint(
   database: PrismaClient,
   projectId: string,
-): Promise<boolean> {
+): Promise<K8sReadonlyCodexBlueprintResult | null> {
   const cfg = getControlConfig().k8s_readonly_mcp;
   if (!cfg.enabled || !cfg.endpoint || !cfg.auth_reference) {
-    return false;
+    return null;
   }
 
   const now = new Date().toISOString();
   const projectStore = new ProjectStore(projectId, database);
+  const gardenStore = new AgentGardenStore(projectId, database);
 
-  // 1. Ensure read-only Kubernetes MCP server in project catalog
-  const existingServers = await projectStore.listMcpServerDefinitions();
+  // Batch the three read checks in one round-trip (hot path on every Agent Garden snapshot).
+  const [existingServers, policyRows, existingCard] = await Promise.all([
+    projectStore.listMcpServerDefinitions(),
+    database.accessPolicyRecord.findMany({
+      where: { projectId, deletedAt: null },
+      select: { id: true, payload: true },
+    }),
+    gardenStore.getAgent(K8S_READONLY_CARD_ID),
+  ]);
+
   let mcpServer = existingServers.find(
     (s) =>
       s.id === K8S_READONLY_MCP_ID ||
       s.name === K8S_READONLY_MCP_ID ||
       s.alias === K8S_READONLY_MCP_ALIAS,
   );
+  let policyId = policyRows.find((row) => {
+    const payload = row.payload as Partial<AccessPolicy> | null;
+    return row.id === K8S_READONLY_POLICY_ID || payload?.name === K8S_READONLY_POLICY_ID;
+  })?.id;
 
+  if (mcpServer && policyId && existingCard) {
+    return { created: false, mcpServerId: mcpServer.id, policyId, card: existingCard };
+  }
+
+  // 1. Ensure read-only Kubernetes MCP server in project catalog
   if (!mcpServer) {
     const tools: McpToolDefinition[] = K8S_READONLY_TOOL_SPECS.map((spec) => ({
       name: spec.name,
@@ -190,15 +221,6 @@ export async function ensureK8sReadonlyCodexBlueprint(
   }
 
   // 2. Ensure read-only Access Policy restricted to the 7 diagnostic tools
-  const policyRows = await database.accessPolicyRecord.findMany({
-    where: { projectId, deletedAt: null },
-    select: { id: true, payload: true },
-  });
-  let policyId = policyRows.find((row) => {
-    const payload = row.payload as Partial<AccessPolicy> | null;
-    return row.id === K8S_READONLY_POLICY_ID || payload?.name === K8S_READONLY_POLICY_ID;
-  })?.id;
-
   if (!policyId) {
     const policy: AccessPolicy = {
       id: K8S_READONLY_POLICY_ID,
@@ -257,10 +279,8 @@ export async function ensureK8sReadonlyCodexBlueprint(
   }
 
   // 3. Ensure Hybrid Codex SRE Inspector Agent Card in Agent Garden
-  const gardenStore = new AgentGardenStore(projectId, database);
-  const existingCard = await gardenStore.getAgent(K8S_READONLY_CARD_ID);
   if (existingCard) {
-    return false;
+    return { created: false, mcpServerId: mcpServer.id, policyId, card: existingCard };
   }
 
   const card = agentGardenEntrySchema.parse({
@@ -326,7 +346,7 @@ export async function ensureK8sReadonlyCodexBlueprint(
   });
 
   await gardenStore.saveAgent(card);
-  return true;
+  return { created: true, mcpServerId: mcpServer.id, policyId, card };
 }
 
 export type DefaultCodexInstanceCreator = (
@@ -362,94 +382,56 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
   inFlightDefaultInstantiations.add(projectId);
 
   try {
-    const project = await database.project.findFirst({
-      where: { id: projectId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!project) return false;
+    const projectStore = new ProjectStore(projectId, database);
+    // Batch all precondition lookups into a single parallel round-trip.
+    const [project, existingByKey, activeAgents, routings, skillRows, ownerUser, fallbackAdmin] =
+      await Promise.all([
+        database.project.findFirst({
+          where: { id: projectId, deletedAt: null },
+          select: { id: true },
+        }),
+        database.agentRecord.findFirst({
+          where: { projectId, creationIdempotencyKey: K8S_READONLY_CARD_ID },
+          select: { id: true },
+        }),
+        database.agentRecord.findMany({
+          where: { projectId, deletedAt: null },
+          select: { id: true, payload: true },
+        }),
+        projectStore.listModelRoutings(),
+        database.skillRecord.findMany({
+          where: { projectId, deletedAt: null, id: { in: [...K8S_READONLY_SKILLS] } },
+          select: { id: true },
+        }),
+        database.user.findUnique({ where: { id: "local-admin" }, select: { id: true } }),
+        database.projectMember.findFirst({
+          where: { projectId, role: "admin" },
+          select: { userId: true },
+        }),
+      ]);
 
-    // Never recreate if an instance with this idempotency key ever existed
-    // (including soft-deleted rows) or an active instance with the same name exists.
-    const existingByKey = await database.agentRecord.findFirst({
-      where: {
-        projectId,
-        creationIdempotencyKey: K8S_READONLY_CARD_ID,
-      },
-      select: { id: true },
-    });
-    if (existingByKey) return false;
-
-    const activeAgents = await database.agentRecord.findMany({
-      where: { projectId, deletedAt: null },
-      select: { id: true, payload: true },
-    });
+    if (!project || existingByKey) return false;
     if (
-      activeAgents.some((row) => {
-        const payload = row.payload as { name?: unknown } | null;
-        return payload?.name === K8S_READONLY_CARD_ID;
-      })
+      activeAgents.some(
+        (row) => (row.payload as { name?: unknown } | null)?.name === K8S_READONLY_CARD_ID,
+      )
     ) {
       return false;
     }
 
-    // Ensure MCP server, Access Policy, and Agent Garden card exist first.
-    await ensureK8sReadonlyCodexBlueprint(database, projectId);
-
-    const projectStore = new ProjectStore(projectId, database);
-    const routings = await projectStore.listModelRoutings();
     const readyRouting =
       routings.find((routing) => routing.status === "READY" && routing.isDefault)
       ?? routings.find((routing) => routing.status === "READY");
     if (!readyRouting) return false;
 
-    const mcpServers = await projectStore.listMcpServerDefinitions();
-    const mcpServer = mcpServers.find(
-      (server) =>
-        server.id === K8S_READONLY_MCP_ID
-        || server.name === K8S_READONLY_MCP_ID
-        || server.alias === K8S_READONLY_MCP_ALIAS,
-    );
-    if (!mcpServer) return false;
+    const ownerUserId = ownerUser?.id ?? fallbackAdmin?.userId;
+    if (!ownerUserId) return false;
 
-    const policyRows = await database.accessPolicyRecord.findMany({
-      where: { projectId, deletedAt: null },
-      select: { id: true, payload: true },
-    });
-    const policyId = policyRows.find((row) => {
-      const payload = row.payload as Partial<AccessPolicy> | null;
-      return row.id === K8S_READONLY_POLICY_ID || payload?.name === K8S_READONLY_POLICY_ID;
-    })?.id;
-    if (!policyId) return false;
+    const blueprint = await ensureK8sReadonlyCodexBlueprint(database, projectId);
+    if (!blueprint) return false;
 
-    const availableSkills = new Set(
-      (
-        await database.skillRecord.findMany({
-          where: { projectId, deletedAt: null },
-          select: { id: true },
-        })
-      ).map((skill) => skill.id),
-    );
+    const availableSkills = new Set(skillRows.map((skill) => skill.id));
     const skillIds = K8S_READONLY_SKILLS.filter((skillId) => availableSkills.has(skillId));
-
-    // Backfill defaultModelRoutingId on the built-in Agent Garden card if empty.
-    const gardenStore = new AgentGardenStore(projectId, database);
-    const card = await gardenStore.getAgent(K8S_READONLY_CARD_ID);
-    if (card && !card.configuration.defaultModelRoutingId) {
-      await gardenStore.saveAgent({
-        ...card,
-        configuration: {
-          ...card.configuration,
-          defaultModelRoutingId: readyRouting.id,
-        },
-        updatedAt: new Date().toISOString(),
-      });
-    }
-
-    const ownerUser = await database.user.findUnique({
-      where: { id: "local-admin" },
-      select: { id: true },
-    });
-    const ownerUserId = ownerUser?.id ?? "local-admin";
 
     const createInput: CreateInstanceInput = {
       name: K8S_READONLY_CARD_ID,
@@ -461,20 +443,59 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
       modelRoutingId: readyRouting.id,
       systemPrompt: K8S_READONLY_SYSTEM_PROMPT,
       skillIds,
-      mcpServerIds: [mcpServer.id],
-      accessPolicyIds: [policyId],
+      mcpServerIds: [blueprint.mcpServerId],
+      accessPolicyIds: [blueprint.policyId],
     };
 
     if (options?.createInstance) {
       await options.createInstance(createInput, ownerUserId, K8S_READONLY_CARD_ID);
     } else {
       const { InstanceService } = await import("../instances/instance-service");
-      const instances = new InstanceService(projectStore);
-      await instances.create(createInput, ownerUserId, K8S_READONLY_CARD_ID);
+      await new InstanceService(projectStore).create(
+        createInput,
+        ownerUserId,
+        K8S_READONLY_CARD_ID,
+      );
+    }
+
+    // Backfill defaultModelRoutingId only after instance creation succeeds.
+    if (!blueprint.card.configuration.defaultModelRoutingId) {
+      await new AgentGardenStore(projectId, database).saveAgent({
+        ...blueprint.card,
+        configuration: {
+          ...blueprint.card.configuration,
+          defaultModelRoutingId: readyRouting.id,
+        },
+        updatedAt: new Date().toISOString(),
+      });
     }
 
     return true;
   } finally {
     inFlightDefaultInstantiations.delete(projectId);
   }
+}
+
+export function triggerDefaultK8sReadonlyCodexInstance(
+  database: PrismaClient,
+  projectId: string,
+  trigger: "startup" | "project-routing" | "department-routing",
+): void {
+  if (projectId !== DEFAULT_K8S_READONLY_PROJECT_ID) return;
+  void ensureDefaultK8sReadonlyCodexInstance(database, projectId)
+    .then((deployed) => {
+      if (deployed) {
+        seedLogger.log("info", "catalog.default_codex_ops_deployed", {
+          projectId,
+          trigger,
+        });
+      }
+    })
+    .catch((error) => {
+      seedLogger.log("warning", "catalog.default_codex_ops_failed", {
+        projectId,
+        trigger,
+        ...serializeError(error),
+      });
+    });
 }

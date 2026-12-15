@@ -8,7 +8,7 @@ import type {
 import { prisma } from "../db/prisma";
 import {
   DEFAULT_K8S_READONLY_PROJECT_ID,
-  ensureDefaultK8sReadonlyCodexInstance,
+  triggerDefaultK8sReadonlyCodexInstance,
 } from "../agent-garden/k8s-readonly-codex-seed";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { ProjectStore, routingDeploymentIds } from "../projects/project-store";
@@ -261,10 +261,11 @@ export class DepartmentResourceAssignmentService {
       kind === "ROUTING"
       && input.projectIds.includes(DEFAULT_K8S_READONLY_PROJECT_ID)
     ) {
-      void ensureDefaultK8sReadonlyCodexInstance(
+      triggerDefaultK8sReadonlyCodexInstance(
         this.db,
         DEFAULT_K8S_READONLY_PROJECT_ID,
-      ).catch(() => {});
+        "department-routing",
+      );
     }
     return this.list(kind, resourceId);
   }

@@ -49,27 +49,57 @@ jobs.boss.on("warning", (warning) => {
   logger.log("warning", "queue.warning", { warning });
 });
 
+async function waitForControlDatabaseSchema(): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  let loggedWaiting = false;
+  while (!healthState.stopping) {
+    try {
+      const rows = await database.$queryRawUnsafe<Array<{ ready: number }>>(
+        "SELECT 1 AS ready FROM tasklattice._prisma_migrations WHERE finished_at IS NOT NULL LIMIT 1",
+      );
+      if (rows.length > 0) return;
+    } catch {
+      // Schema or _prisma_migrations table is not created yet while control runs migrations.
+    }
+    if (Date.now() >= deadline) {
+      throw new Error("Timed out waiting for control database migrations to complete.");
+    }
+    if (!loggedWaiting) {
+      loggedWaiting = true;
+      logger.log("info", "worker.waiting_for_schema", {
+        reason: "Waiting for control Pod to finish Prisma database migrations.",
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
 let stopWorkWorker: (() => void) | undefined;
 let reportTimer: ReturnType<typeof setInterval> | undefined;
 try {
-  await jobs.start();
-  stopWorkWorker = startWorkWorker();
-  const tasks = new ControlWorkerTasks({ db: database, jobs, logger });
-  const registrations = await tasks.register();
-  await jobs.scheduleMaintenance();
-  healthState.queueReady = true;
-  await reportWorkerRuntime(healthState);
-  reportTimer = setInterval(() => {
-    void reportWorkerRuntime(healthState).catch((error) => logger.log("warning", "worker.report-failed", serializeError(error)));
-  }, 30000);
-  reportTimer.unref();
-  await jobs.enqueueMaintenance("startup");
-  healthState.queueReady = true;
-  logger.log("info", "worker.started", {
-    healthPort: getWorkerConfig().healthPort,
-    registrations,
-  });
-  await shutdown;
+  await waitForControlDatabaseSchema();
+  if (healthState.stopping) {
+    logger.log("info", "worker.stopped_before_start");
+  } else {
+    await jobs.start();
+    stopWorkWorker = startWorkWorker();
+    const tasks = new ControlWorkerTasks({ db: database, jobs, logger });
+    const registrations = await tasks.register();
+    await jobs.scheduleMaintenance();
+    healthState.queueReady = true;
+    await reportWorkerRuntime(healthState);
+    reportTimer = setInterval(() => {
+      void reportWorkerRuntime(healthState).catch((error) => logger.log("warning", "worker.report-failed", serializeError(error)));
+    }, 30000);
+    reportTimer.unref();
+    await jobs.enqueueMaintenance("startup");
+    healthState.queueReady = true;
+    logger.log("info", "worker.started", {
+      healthPort: getWorkerConfig().healthPort,
+      registrations,
+    });
+    await shutdown;
+  }
 } catch (error) {
   process.exitCode = 1;
   logger.log("critical", "worker.failed", serializeError(error));

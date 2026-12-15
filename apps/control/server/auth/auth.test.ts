@@ -224,7 +224,7 @@ describe("Better Auth platform authentication", () => {
     }
   });
 
-  it("grants admin all five proj1 roles and seeds user1 with ROLE_USER and matching password", async () => {
+  it("issues user1 credential matching admin without resurrecting deleted users or revoked roles on restart", async () => {
     await db.project.create({
       data: {
         id: DEFAULT_SEEDED_PROJECT_ID,
@@ -233,34 +233,40 @@ describe("Better Auth platform authentication", () => {
         createdBy: "local-admin",
       },
     });
-    try {
-      await ensureInitialPlatformAdministrator();
-
-      const adminRoles = await db.projectMemberRoleAssignment.findMany({
-        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: "local-admin" },
-        select: { role: true },
-      });
-      expect(adminRoles.map((row) => row.role).sort()).toEqual([
-        "admin",
-        "auditor",
-        "developer",
-        "reviewer",
-        "user",
-      ]);
-
-      const user1 = await db.user.findUniqueOrThrow({ where: { id: BUILTIN_LOCAL_USER1_ID } });
-      expect(user1).toMatchObject({
+    // Simulate the one-time Prisma migration (`20261215000000_builtin_users_and_proj1_roles`).
+    await db.user.create({
+      data: {
+        id: BUILTIN_LOCAL_USER1_ID,
         username: "user1",
         email: "user1@tasklattice.local",
+        displayName: "Project User",
+        emailVerified: true,
         systemRole: "user",
         status: "active",
-      });
-
-      const user1Roles = await db.projectMemberRoleAssignment.findMany({
-        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: BUILTIN_LOCAL_USER1_ID },
-        select: { role: true },
-      });
-      expect(user1Roles.map((row) => row.role)).toEqual(["user"]);
+      },
+    });
+    await db.projectMember.createMany({
+      data: [
+        { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: "local-admin", role: "admin" },
+        { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: BUILTIN_LOCAL_USER1_ID, role: "user" },
+      ],
+    });
+    await db.projectMemberRoleAssignment.createMany({
+      data: [
+        ...(["admin", "developer", "user", "reviewer", "auditor"] as const).map((role) => ({
+          projectId: DEFAULT_SEEDED_PROJECT_ID,
+          userId: "local-admin",
+          role,
+        })),
+        { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: BUILTIN_LOCAL_USER1_ID, role: "user" },
+      ],
+    });
+    try {
+      // Concurrent boots (multi-replica) succeed without unique constraint races.
+      await Promise.all([
+        ensureInitialPlatformAdministrator(),
+        ensureInitialPlatformAdministrator(),
+      ]);
 
       const signInRequest = new Request("http://tali.local/api/auth/sign-in/username", {
         method: "POST",
@@ -279,10 +285,29 @@ describe("Better Auth platform authentication", () => {
       config.auth.local.initial_platform_administrator_password = "different-password-value";
       setControlConfigForTests(config);
       await ensureInitialPlatformAdministrator();
-      const after = await db.authAccount.findUniqueOrThrow({
-        where: { id: before.id },
-      });
+      const after = await db.authAccount.findUniqueOrThrow({ where: { id: before.id } });
       expect(after.password).toBe(before.password);
+
+      // Manually revoking a role or deleting user1 must stay revoked across restarts.
+      await db.projectMemberRoleAssignment.deleteMany({
+        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: "local-admin", role: "auditor" },
+      });
+      await db.authSession.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.authAccount.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.projectMemberRoleAssignment.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.projectMember.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
+      await db.user.deleteMany({ where: { id: BUILTIN_LOCAL_USER1_ID } });
+
+      await ensureInitialPlatformAdministrator();
+
+      const adminRolesAfter = await db.projectMemberRoleAssignment.findMany({
+        where: { projectId: DEFAULT_SEEDED_PROJECT_ID, userId: "local-admin" },
+        select: { role: true },
+      });
+      expect(adminRolesAfter.map((row) => row.role)).not.toContain("auditor");
+      await expect(
+        db.user.findUnique({ where: { id: BUILTIN_LOCAL_USER1_ID } }),
+      ).resolves.toBeNull();
     } finally {
       await db.authSession.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });
       await db.authAccount.deleteMany({ where: { userId: BUILTIN_LOCAL_USER1_ID } });

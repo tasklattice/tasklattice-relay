@@ -11,10 +11,7 @@ import type {
   UpdateModelRoutingInput,
 } from "@tali/contracts";
 import { ProjectStore } from "../projects/project-store";
-import {
-  DEFAULT_K8S_READONLY_PROJECT_ID,
-  ensureDefaultK8sReadonlyCodexInstance,
-} from "../agent-garden/k8s-readonly-codex-seed";
+import { triggerDefaultK8sReadonlyCodexInstance } from "../agent-garden/k8s-readonly-codex-seed";
 import {
   LiteLLMClient,
   type LiteLLMAdminClient,
@@ -303,14 +300,12 @@ export class ModelRoutingService {
       const changed = current.status !== next.status || JSON.stringify(current.capabilities) !== JSON.stringify(next.capabilities) || JSON.stringify(current.conditions) !== JSON.stringify(next.conditions);
       if (changed) await this.audit(next, "model_routing.sync_changed", actor, "SUCCESS", "Effective LiteLLM status or capabilities changed.");
       await this.audit(next, status === "NON_COMPLIANT" ? "model_routing.compliance_failed" : "model_routing.validated", actor, status === "READY" ? "SUCCESS" : "FAILED", conditions.find((condition) => condition.status !== "PASS")?.reason ?? "Binding is ready.");
-      if (
-        status === "READY"
-        && this.store.projectId === DEFAULT_K8S_READONLY_PROJECT_ID
-      ) {
-        void ensureDefaultK8sReadonlyCodexInstance(
+      if (status === "READY") {
+        triggerDefaultK8sReadonlyCodexInstance(
           this.store.database(),
           this.store.projectId,
-        ).catch(() => {});
+          "project-routing",
+        );
       }
       return this.withConsumerCount(next);
     } catch (error) {
