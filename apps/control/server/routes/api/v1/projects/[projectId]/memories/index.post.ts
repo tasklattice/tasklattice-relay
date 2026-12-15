@@ -1,10 +1,10 @@
 import { memoryCreateInputSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { assertDurableMemoryAvailableForProject } from "../../../../../../memories/durable-memory-feature";
-import { requiredIdempotencyKey } from "../../../../../../memories/memory-http";
-import { getMemoryService, getProjectStore } from "../../../../../../services";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { assertDurableMemoryAvailableForProject } from "#server/memories/durable-memory-feature";
+import { requiredIdempotencyKey } from "#server/memories/memory-http";
+import { getMemoryService, getProjectStore } from "#server/services";
 
 export default defineHandler(async (event) => {
   let actorId: string;

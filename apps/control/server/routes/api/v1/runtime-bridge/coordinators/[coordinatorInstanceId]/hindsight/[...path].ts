@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { problemResponse } from "../../../../../../../http/responses";
-import { proxyHindsightRuntime } from "../../../../../../../runtime-bridge/project-hindsight-runtime";
-import { requireProjectRuntimeBridge, requireProjectRuntimeCoordinator } from "../../../../../../../runtime-bridge/project-runtime-bridge-auth";
+import { problemResponse } from "#server/http/responses";
+import { proxyHindsightRuntime } from "#server/runtime-bridge/project-hindsight-runtime";
+import { requireProjectRuntimeBridge, requireProjectRuntimeCoordinator } from "#server/runtime-bridge/project-runtime-bridge-auth";
 
 export default defineHandler(async (event) => {
   try {

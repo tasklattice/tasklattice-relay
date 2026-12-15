@@ -3,12 +3,12 @@ import {
   errorResponse,
   jsonResponse,
   problemResponse,
-} from "../../../../../../../../http/responses";
+} from "#server/http/responses";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "../../../../../../../../runtime-bridge/project-runtime-bridge-auth";
-import { ProjectMcpGatewayService } from "../../../../../../../../runtime-bridge/project-mcp-gateway-service";
+} from "#server/runtime-bridge/project-runtime-bridge-auth";
+import { ProjectMcpGatewayService } from "#server/runtime-bridge/project-mcp-gateway-service";
 
 export default defineHandler(async (event) => {
   let projectId: string;

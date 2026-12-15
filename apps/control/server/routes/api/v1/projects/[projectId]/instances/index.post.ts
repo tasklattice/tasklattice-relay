@@ -1,10 +1,10 @@
 import { createInstanceSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { getInstanceService } from "../../../../../../services";
-import { ProblemError } from "../../../../../../http/problem-error";
-import { personalHermesKeyPrefix } from "../../../../../../works/personal-hermes-identity";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { getInstanceService } from "#server/services";
+import { ProblemError } from "#server/http/problem-error";
+import { personalHermesKeyPrefix } from "#server/works/personal-hermes-identity";
 
 export default defineHandler(async (event) => {
   let actorId: string;

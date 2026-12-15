@@ -1,10 +1,10 @@
 import {
   requestOrigin,
   sameOriginCallback,
-} from "../../../http/request-origin";
+} from "#server/http/request-origin";
 import { defineHandler } from "nitro";
-import { ssoAuth } from "../../../auth/better-auth";
-import { problemResponse } from "../../../http/responses";
+import { ssoAuth } from "#server/auth/better-auth";
+import { problemResponse } from "#server/http/responses";
 
 export default defineHandler(async (event) => {
   const requestUrl = new URL(event.req.url);

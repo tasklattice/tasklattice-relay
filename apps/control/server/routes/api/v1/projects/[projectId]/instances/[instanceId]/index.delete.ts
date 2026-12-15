@@ -1,9 +1,9 @@
-import { ResourceOperationService } from "../../../../../../../projects/resource-operation-service";
+import { ResourceOperationService } from "#server/projects/resource-operation-service";
 import { defineHandler } from "nitro";
-import { instanceParamsSchema } from "../../../../../../../api-contracts/schemas";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../http/responses";
-import { getAgentGardenService, getInstanceService } from "../../../../../../../services";
+import { instanceParamsSchema } from "#server/api-contracts/schemas";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
+import { getAgentGardenService, getInstanceService } from "#server/services";
 
 export default defineHandler(async (event) => {
   let actorId: string;

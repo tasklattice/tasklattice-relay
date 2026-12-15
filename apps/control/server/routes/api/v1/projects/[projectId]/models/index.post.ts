@@ -1,15 +1,11 @@
+import { defineControlRoute } from "#server/http/control-route";
 import { createModelDeploymentSchema } from "@tali/contracts";
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { getProviderService, requireProjectRole } from "../../../../../../services";
+import { jsonResponse } from "#server/http/responses";
+import { getProviderService, requireProjectRole } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try { await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    await requireProjectRole(event.req, ["admin"]);
-    const input = createModelDeploymentSchema.parse(await event.req.json());
-    const model = await (await getProviderService(event.req)).registerModel(input);
-    return jsonResponse(model, { status: 201 });
-  } catch (error) { return errorResponse(error); }
+export default defineControlRoute(async ({ event }) => {
+  await requireProjectRole(event.req, ["admin"]);
+  const input = createModelDeploymentSchema.parse(await event.req.json());
+  const model = await (await getProviderService(event.req)).registerModel(input);
+  return jsonResponse(model, { status: 201 });
 });

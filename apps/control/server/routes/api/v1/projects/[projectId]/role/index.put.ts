@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { projectRoleInputSchema } from "../../../../../../api-contracts/schemas";
-import { unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { ProjectService } from "../../../../../../projects/project-service";
+import { projectRoleInputSchema } from "#server/api-contracts/schemas";
+import { unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { ProjectService } from "#server/projects/project-service";
 
 export default defineHandler(async (event) => {
   const projects = new ProjectService();

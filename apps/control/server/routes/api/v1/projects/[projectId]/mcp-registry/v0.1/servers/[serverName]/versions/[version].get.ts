@@ -1,32 +1,22 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../../../../auth/auth";
-import { getProjectMcpRegistryServerVersion } from "../../../../../../../../../../catalog/mcp-registry";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../../../../http/responses";
-import { getResourceCatalogService } from "../../../../../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { getProjectMcpRegistryServerVersion } from "#server/catalog/mcp-registry";
+import { jsonResponse, problemResponse } from "#server/http/responses";
+import { getResourceCatalogService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
+export default defineControlRoute(async ({ event }) => {
+  const projectId = event.context.params?.projectId ?? "";
+  const serverName = decodeURIComponent(event.context.params?.serverName ?? "");
+  const version = decodeURIComponent(event.context.params?.version ?? "latest");
+  const service = await getResourceCatalogService(event.req);
+  const catalog = await service.catalog();
+  const entry = getProjectMcpRegistryServerVersion(
+    catalog.mcpServers,
+    serverName,
+    version,
+    projectId,
+  );
+  if (!entry) {
+    return problemResponse(404, `MCP Registry server ${serverName}@${version} was not found.`);
   }
-  try {
-    const projectId = event.context.params?.projectId ?? "";
-    const serverName = decodeURIComponent(event.context.params?.serverName ?? "");
-    const version = decodeURIComponent(event.context.params?.version ?? "latest");
-    const service = await getResourceCatalogService(event.req);
-    const catalog = await service.catalog();
-    const entry = getProjectMcpRegistryServerVersion(
-      catalog.mcpServers,
-      serverName,
-      version,
-      projectId,
-    );
-    if (!entry) {
-      return problemResponse(404, `MCP Registry server ${serverName}@${version} was not found.`);
-    }
-    return jsonResponse(entry, { status: 200 });
-  } catch (error) {
-    return errorResponse(error);
-  }
+  return jsonResponse(entry, { status: 200 });
 });

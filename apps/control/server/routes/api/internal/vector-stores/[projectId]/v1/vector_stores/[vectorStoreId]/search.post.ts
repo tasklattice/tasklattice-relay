@@ -1,10 +1,10 @@
 import { defineHandler } from "nitro";
-import { ElasticsearchVectorStoreBridge } from "../../../../../../../../catalog/elasticsearch-vector-store-bridge";
-import { KnowledgeVectorDatabase } from "../../../../../../../../catalog/knowledge-vector-database";
-import { isVectorStoreBridgeAuthorized } from "../../../../../../../../catalog/vector-store-bridge-auth";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../../http/responses";
-import { ProjectStore } from "../../../../../../../../projects/project-store";
-import { LiteLLMClient } from "../../../../../../../../providers/litellm-client";
+import { ElasticsearchVectorStoreBridge } from "#server/catalog/elasticsearch-vector-store-bridge";
+import { KnowledgeVectorDatabase } from "#server/catalog/knowledge-vector-database";
+import { isVectorStoreBridgeAuthorized } from "#server/catalog/vector-store-bridge-auth";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
+import { ProjectStore } from "#server/projects/project-store";
+import { LiteLLMClient } from "#server/providers/litellm-client";
 
 export default defineHandler(async (event) => {
   if (!isVectorStoreBridgeAuthorized(event.req.headers.get("authorization"))) {

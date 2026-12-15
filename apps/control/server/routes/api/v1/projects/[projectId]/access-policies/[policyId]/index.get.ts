@@ -1,13 +1,9 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
-import { getAccessPolicyService } from "../../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { getAccessPolicyService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try { await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    return jsonResponse(await (await getAccessPolicyService(event.req)).get(
-      decodeURIComponent(event.context.params?.policyId ?? ""),
-    ));
-  } catch (error) { return errorResponse(error); }
+export default defineControlRoute(async ({ event }) => {
+  return jsonResponse(await (await getAccessPolicyService(event.req)).get(
+    decodeURIComponent(event.context.params?.policyId ?? ""),
+  ));
 });

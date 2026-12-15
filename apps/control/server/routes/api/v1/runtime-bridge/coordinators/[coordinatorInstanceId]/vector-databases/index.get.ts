@@ -1,10 +1,10 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../http/responses";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "../../../../../../../runtime-bridge/project-runtime-bridge-auth";
-import { ProjectVectorDatabaseRuntimeService } from "../../../../../../../runtime-bridge/project-vector-database-runtime-service";
+} from "#server/runtime-bridge/project-runtime-bridge-auth";
+import { ProjectVectorDatabaseRuntimeService } from "#server/runtime-bridge/project-vector-database-runtime-service";
 
 export default defineHandler(async (event) => {
   let projectId: string;

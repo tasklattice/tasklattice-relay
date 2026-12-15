@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../../../../http/responses";
-import { requireProjectRuntimeBridge, requireProjectRuntimeExpertAgent } from "../../../../../../../../../../runtime-bridge/project-runtime-bridge-auth";
-import { ExpertAgentRuntimeResourceService } from "../../../../../../../../../../runtime-bridge/expert-agent-runtime-resource-service";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
+import { requireProjectRuntimeBridge, requireProjectRuntimeExpertAgent } from "#server/runtime-bridge/project-runtime-bridge-auth";
+import { ExpertAgentRuntimeResourceService } from "#server/runtime-bridge/expert-agent-runtime-resource-service";
 
 export default defineHandler(async (event) => {
   const agentId = decodeURIComponent(event.context.params?.agentId ?? "");

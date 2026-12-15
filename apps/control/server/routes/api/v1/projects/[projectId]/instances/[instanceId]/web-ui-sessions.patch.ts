@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
-import { renewAgentUiSession } from "../../../../../../../agent-ui/access";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
+import { renewAgentUiSession } from "#server/agent-ui/access";
+import { errorResponse, jsonResponse } from "#server/http/responses";
 export default defineHandler(async (event) => {
   try {
     const { projectId = "", instanceId = "" } = event.context.params ?? {};

@@ -81,6 +81,30 @@ export function agentSandboxName(id: string): string {
   return kubernetesResourceName("instance", id);
 }
 
+function normalizeInstanceSkillIds(
+  skillIds: readonly string[] | undefined,
+  agentPlatform: Agent["agentPlatform"],
+  hasDurableMemory: boolean,
+): string[] {
+  const base = skillIds ?? [];
+  return hasDurableMemory && agentPlatform !== "hermes"
+    ? [...new Set([...base, hindsightCodingSkillId])]
+    : [...new Set(base.filter((skillId) => skillId !== hindsightCodingSkillId))];
+}
+
+function assertCatalogResourceIds(
+  ids: readonly string[] | undefined,
+  available: ReadonlyArray<{ id: string }>,
+  formatError: (missing: string[]) => string,
+): void {
+  if (!ids?.length) return;
+  const availableIds = new Set(available.map((item) => item.id));
+  const missing = ids.filter((id) => !availableIds.has(id));
+  if (missing.length) {
+    throw new Error(formatError(missing));
+  }
+}
+
 function isResourceNotFoundError(error: unknown): boolean {
   if (!error) return false;
   if (typeof error === "object" && "status" in error && (error as { status?: unknown }).status === 404) {
@@ -415,28 +439,15 @@ export class InstanceService {
       throw new Error(
         "Select an available Agent Role before creating an Instance.",
       );
-    const references: Array<
-      [string, readonly string[] | undefined, Set<string>]
-    > = [
-      ["Skill", input.skillIds, new Set(catalog.skills.map((item) => item.id))],
-      [
-        "MCP server",
-        input.mcpServerIds,
-        new Set(catalog.mcpServers.map((item) => item.id)),
-      ],
-      [
-        "Vector Database",
-        input.knowledgeSourceIds,
-        new Set(catalog.vectorDatabases.map((item) => item.id)),
-      ],
-    ];
-    for (const [label, ids, available] of references) {
-      const missing = (ids ?? []).filter((id) => !available.has(id));
-      if (missing.length)
-        throw new Error(
-          `${label} configuration is unavailable: ${missing.join(", ")}.`,
-        );
-    }
+    assertCatalogResourceIds(input.skillIds, catalog.skills, (missing) =>
+      `Skill configuration is unavailable: ${missing.join(", ")}.`,
+    );
+    assertCatalogResourceIds(input.mcpServerIds, catalog.mcpServers, (missing) =>
+      `MCP server configuration is unavailable: ${missing.join(", ")}.`,
+    );
+    assertCatalogResourceIds(input.knowledgeSourceIds, catalog.vectorDatabases, (missing) =>
+      `Vector Database configuration is unavailable: ${missing.join(", ")}.`,
+    );
     const policy = await this.runtimePolicies.resolve(input.policyId);
     const id = generateKubernetesResourceId("instance");
     const effectiveRequestKey = requestKey ?? `instance:${id}`;
@@ -511,9 +522,11 @@ export class InstanceService {
       servingMode,
       ...(resolvedMemory ? { durableMemoryId: resolvedMemory.memory.id } : {}),
       ...(input.agentPlatform !== "hermes" ? {
-        skillIds: resolvedMemory
-          ? [...new Set([...(input.skillIds ?? []), hindsightCodingSkillId])]
-          : (input.skillIds ?? []).filter(id => id !== hindsightCodingSkillId),
+        skillIds: normalizeInstanceSkillIds(
+          input.skillIds,
+          input.agentPlatform,
+          Boolean(resolvedMemory),
+        ),
       } : {}),
       ...(memoryConfiguration ? { memory: memoryConfiguration } : {}),
       policyId: policy.id,
@@ -1291,30 +1304,21 @@ export class InstanceService {
     if (!current) throw new Error("Agent Instance not found.");
     const catalog = await this.catalog.catalog();
 
-    if (input.skillIds) {
-      const publishedSkillIds = new Set(catalog.skills.map((item) => item.id));
-      for (const skillId of input.skillIds) {
-        if (!publishedSkillIds.has(skillId)) {
-          throw new Error(`Skill "${skillId}" is not available in this Project catalog.`);
-        }
-      }
-    }
-    if (input.mcpServerIds) {
-      const validMcpIds = new Set(catalog.mcpServers.map((item) => item.id));
-      for (const mcpId of input.mcpServerIds) {
-        if (!validMcpIds.has(mcpId)) {
-          throw new Error(`MCP Server "${mcpId}" is not registered in this Project.`);
-        }
-      }
-    }
-    if (input.knowledgeSourceIds) {
-      const validVdbIds = new Set(catalog.vectorDatabases.map((item) => item.id));
-      for (const vdbId of input.knowledgeSourceIds) {
-        if (!validVdbIds.has(vdbId)) {
-          throw new Error(`Vector Database "${vdbId}" is not registered in this Project.`);
-        }
-      }
-    }
+    assertCatalogResourceIds(
+      input.skillIds,
+      catalog.skills,
+      ([missing]) => `Skill "${missing}" is not available in this Project catalog.`,
+    );
+    assertCatalogResourceIds(
+      input.mcpServerIds,
+      catalog.mcpServers,
+      ([missing]) => `MCP Server "${missing}" is not registered in this Project.`,
+    );
+    assertCatalogResourceIds(
+      input.knowledgeSourceIds,
+      catalog.vectorDatabases,
+      ([missing]) => `Vector Database "${missing}" is not registered in this Project.`,
+    );
 
     let nextDurableMemoryId = current.durableMemoryId;
     let nextMemory = current.memory;
@@ -1351,12 +1355,11 @@ export class InstanceService {
       }
     }
 
-    const baseSkillIds = input.skillIds ?? current.skillIds ?? [];
-    const preserveHindsight =
-      Boolean(nextDurableMemoryId) && current.agentPlatform !== "hermes";
-    const normalizedSkillIds = preserveHindsight
-      ? [...new Set([...baseSkillIds, hindsightCodingSkillId])]
-      : [...new Set(baseSkillIds.filter((sid) => sid !== hindsightCodingSkillId))];
+    const normalizedSkillIds = normalizeInstanceSkillIds(
+      input.skillIds ?? current.skillIds,
+      current.agentPlatform,
+      Boolean(nextDurableMemoryId),
+    );
 
     const nextMcpServerIds = input.mcpServerIds
       ? [...new Set(input.mcpServerIds)]
@@ -1411,17 +1414,16 @@ export class InstanceService {
     const current = await this.store.get(id);
     if (!current) throw new Error("Agent Instance not found.");
     const catalog = await this.catalog.catalog();
-    const publishedSkillIds = new Set(catalog.skills.map((item) => item.id));
-    for (const skillId of skillIds) {
-      if (!publishedSkillIds.has(skillId)) {
-        throw new Error(`Skill "${skillId}" is not available in this Project catalog.`);
-      }
-    }
-    const preserveHindsight =
-      Boolean(current.durableMemoryId) && current.agentPlatform !== "hermes";
-    const normalizedSkillIds = preserveHindsight
-      ? [...new Set([...skillIds, hindsightCodingSkillId])]
-      : [...new Set(skillIds.filter((sid) => sid !== hindsightCodingSkillId))];
+    assertCatalogResourceIds(
+      skillIds,
+      catalog.skills,
+      ([missing]) => `Skill "${missing}" is not available in this Project catalog.`,
+    );
+    const normalizedSkillIds = normalizeInstanceSkillIds(
+      skillIds,
+      current.agentPlatform,
+      Boolean(current.durableMemoryId),
+    );
     const updatedAt = new Date().toISOString();
     let saved = await this.store.save({
       ...current,

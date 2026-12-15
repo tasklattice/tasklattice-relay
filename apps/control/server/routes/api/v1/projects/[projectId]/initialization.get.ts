@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse } from "../../../../../http/responses";
-import { ProjectService } from "../../../../../projects/project-service";
-import { ProjectRuntimeStatusService } from "../../../../../projects/project-runtime-status";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { ProjectService } from "#server/projects/project-service";
+import { ProjectRuntimeStatusService } from "#server/projects/project-runtime-status";
 
 export default defineHandler(async (event) => {
   try {

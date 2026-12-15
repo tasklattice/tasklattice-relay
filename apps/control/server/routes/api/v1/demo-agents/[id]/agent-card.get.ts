@@ -1,9 +1,9 @@
 import { defineHandler } from "nitro";
-import { demoAgentCard } from "../../../../../agent-garden/demo-agent-runtime";
+import { demoAgentCard } from "#server/agent-garden/demo-agent-runtime";
 import {
   errorResponse,
   jsonResponse,
-} from "../../../../../http/responses";
+} from "#server/http/responses";
 
 export default defineHandler((event) => {
   try {

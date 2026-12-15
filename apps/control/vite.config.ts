@@ -13,7 +13,10 @@ export default defineConfig({
     external: ["node-pty"],
   },
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "#server": fileURLToPath(new URL("./server", import.meta.url)),
+    },
   },
   plugins: [
     nitro({

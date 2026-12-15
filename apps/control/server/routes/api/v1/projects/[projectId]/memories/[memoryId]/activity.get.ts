@@ -1,16 +1,10 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
-import { memoryIdFromParams } from "../../../../../../../memories/memory-http";
-import { getMemoryService } from "../../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { memoryIdFromParams } from "#server/memories/memory-http";
+import { getMemoryService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try { await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    return jsonResponse({ items: await (await getMemoryService(event.req)).listActivity(
-      memoryIdFromParams(event.context.params),
-    ) });
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  return jsonResponse({ items: await (await getMemoryService(event.req)).listActivity(
+    memoryIdFromParams(event.context.params),
+  ) });
 });

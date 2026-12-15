@@ -1,30 +1,20 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../http/responses";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse, problemResponse } from "#server/http/responses";
 import {
   getProviderService,
   requireProjectRole,
-} from "../../../../../../../services";
+} from "#server/services";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
+export default defineControlRoute(async ({ event }) => {
+  await requireProjectRole(event.req, ["admin"]);
+  const providerId = event.context.params?.providerId;
+  if (!providerId) {
+    return problemResponse(400, "Provider id is required.");
   }
-  try {
-    await requireProjectRole(event.req, ["admin"]);
-    const providerId = event.context.params?.providerId;
-    if (!providerId) {
-      return problemResponse(400, "Provider id is required.");
-    }
-    const discovery = await (
-      await getProviderService(event.req)
-    ).discoverAccount(providerId);
-    return discovery
-      ? jsonResponse(discovery)
-      : problemResponse(404, "Saved Provider not found.");
-  } catch (error) {
-    return errorResponse(error);
-  }
+  const discovery = await (
+    await getProviderService(event.req)
+  ).discoverAccount(providerId);
+  return discovery
+    ? jsonResponse(discovery)
+    : problemResponse(404, "Saved Provider not found.");
 });

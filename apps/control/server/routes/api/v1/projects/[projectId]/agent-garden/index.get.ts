@@ -1,28 +1,12 @@
-import { defineHandler } from "nitro";
-import {
-  requireAuth,
-  unauthorizedResponse,
-} from "../../../../../../auth/auth";
-import {
-  errorResponse,
-  jsonResponse,
-} from "../../../../../../http/responses";
-import { getAgentGardenService } from "../../../../../../services";
-import { ownerFilterForCapability } from "../../../../../../authorization/authorization-context";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { getAgentGardenService } from "#server/services";
+import { ownerFilterForCapability } from "#server/authorization/authorization-context";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
-  }
-  try {
-    return jsonResponse(
-      await (await getAgentGardenService(event.req)).snapshot(
-        ownerFilterForCapability(event.req, "CAP_AGENT_REGISTRATION_VIEW"),
-      ),
-    );
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  return jsonResponse(
+    await (await getAgentGardenService(event.req)).snapshot(
+      ownerFilterForCapability(event.req, "CAP_AGENT_REGISTRATION_VIEW"),
+    ),
+  );
 });

@@ -1,10 +1,10 @@
 import { memoryExportRequestInputSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../../../http/responses";
-import { signMemoryExportToken } from "../../../../../../../../memories/memory-export-token";
-import { memoryIdFromParams } from "../../../../../../../../memories/memory-http";
-import { getMemoryService } from "../../../../../../../../services";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { signMemoryExportToken } from "#server/memories/memory-export-token";
+import { memoryIdFromParams } from "#server/memories/memory-http";
+import { getMemoryService } from "#server/services";
 
 export default defineHandler(async (event) => {
   let actorId: string;

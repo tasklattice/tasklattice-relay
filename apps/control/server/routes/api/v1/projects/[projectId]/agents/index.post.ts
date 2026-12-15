@@ -1,9 +1,9 @@
 import { expertAgentDefinitionInputSchema, expertAgentExecutionModes } from "@tali/contracts";
 import { defineHandler } from "nitro";
 import { z } from "zod";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { ExpertAgentLifecycleService } from "../../../../../../expert-agents/expert-agent-lifecycle-service";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { ExpertAgentLifecycleService } from "#server/expert-agents/expert-agent-lifecycle-service";
+import { errorResponse, jsonResponse } from "#server/http/responses";
 
 const inputSchema = z.object({
   slug: z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(120),

@@ -1,11 +1,11 @@
 import { defineHandler } from "nitro";
-import { prisma } from "../../db/prisma";
-import { createMemoryProvider } from "../../memories/memory-provider-factory";
+import { prisma } from "#server/db/prisma";
+import { createMemoryProvider } from "#server/memories/memory-provider-factory";
 import {
   memoryMetrics,
   metricsRequestAuthorized,
   renderMemoryMetrics,
-} from "../../memories/memory-metrics";
+} from "#server/memories/memory-metrics";
 
 export default defineHandler(async (event) => {
   if (!metricsRequestAuthorized(event.req)) {

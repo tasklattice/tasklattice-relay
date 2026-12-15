@@ -1,14 +1,9 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { getDepartmentInferenceServices } from "../../../../../../../departments/department-inference-service";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
+import { defineControlRoute } from "#server/http/control-route";
+import { getDepartmentInferenceServices } from "#server/departments/department-inference-service";
+import { jsonResponse } from "#server/http/responses";
 
-export default defineHandler(async (event) => {
-  let auth;
-  try { auth = await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    const services = await getDepartmentInferenceServices(auth, event.context.params?.departmentId ?? "", true);
-    await services.modelRoutings.delete(decodeURIComponent(event.context.params?.routingId ?? ""));
-    return jsonResponse({ message: "Routing deleted." });
-  } catch (error) { return errorResponse(error); }
+export default defineControlRoute(async ({ event, auth }) => {
+  const services = await getDepartmentInferenceServices(auth, event.context.params?.departmentId ?? "", true);
+  await services.modelRoutings.delete(decodeURIComponent(event.context.params?.routingId ?? ""));
+  return jsonResponse({ message: "Routing deleted." });
 });

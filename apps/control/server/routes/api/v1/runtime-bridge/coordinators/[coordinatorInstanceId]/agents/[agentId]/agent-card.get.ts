@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../../http/responses";
-import { ProjectAgentRuntimeService } from "../../../../../../../../runtime-bridge/project-agent-runtime-service";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
+import { ProjectAgentRuntimeService } from "#server/runtime-bridge/project-agent-runtime-service";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "../../../../../../../../runtime-bridge/project-runtime-bridge-auth";
+} from "#server/runtime-bridge/project-runtime-bridge-auth";
 
 export default defineHandler(async (event) => {
   let projectId: string;

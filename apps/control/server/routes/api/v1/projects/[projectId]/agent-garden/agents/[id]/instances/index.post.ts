@@ -2,21 +2,21 @@ import {
   K8S_DNS_LABEL_MAX_LENGTH,
   createK8sResourceNameSchema,
 } from "@tali/contracts";
-import { ResourceOperationService } from "../../../../../../../../../projects/resource-operation-service";
+import { ResourceOperationService } from "#server/projects/resource-operation-service";
 import { defineHandler } from "nitro";
 import { z } from "zod";
 import {
   requireAuth,
   unauthorizedResponse,
-} from "../../../../../../../../../auth/auth";
+} from "#server/auth/auth";
 import {
   errorResponse,
   jsonResponse,
-} from "../../../../../../../../../http/responses";
+} from "#server/http/responses";
 import {
   getAgentGardenService,
   requireProjectRole,
-} from "../../../../../../../../../services";
+} from "#server/services";
 
 export default defineHandler(async (event) => {
   let actorId: string;

@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
 import { z } from "zod";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { ExpertAgentContractDraftService } from "../../../../../../expert-agents/expert-agent-contract-draft-service";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { ExpertAgentContractDraftService } from "#server/expert-agents/expert-agent-contract-draft-service";
+import { errorResponse, jsonResponse } from "#server/http/responses";
 
 const schema = z.object({ intention: z.string().trim().min(20).max(12_000) }).strict();
 

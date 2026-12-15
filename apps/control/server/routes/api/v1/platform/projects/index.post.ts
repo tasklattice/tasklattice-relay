@@ -1,36 +1,23 @@
-import { defineHandler } from "nitro";
-import { createProjectInputSchema } from "../../../../../api-contracts/schemas";
-import {
-  requireAuth,
-  requirePlatformAdministrator,
-  unauthorizedResponse,
-} from "../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../http/responses";
-import { ProjectService } from "../../../../../projects/project-service";
+import { defineControlRoute } from "#server/http/control-route";
+import { createProjectInputSchema } from "#server/api-contracts/schemas";
+import { requirePlatformAdministrator } from "#server/auth/auth";
+import { jsonResponse } from "#server/http/responses";
+import { ProjectService } from "#server/projects/project-service";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
-  }
-  try {
-    const auth = await requirePlatformAdministrator(
-      event.req,
-      "CAP_PLATFORM_PROJECT_CREATE",
-    );
-    const input = createProjectInputSchema.parse(await event.req.json());
-    return jsonResponse(
-      await new ProjectService().create(
-        auth,
-        input.departmentId,
-        input.name,
-        input.invitations,
-        "platform",
-      ),
-      { status: 201 },
-    );
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  const auth = await requirePlatformAdministrator(
+    event.req,
+    "CAP_PLATFORM_PROJECT_CREATE",
+  );
+  const input = createProjectInputSchema.parse(await event.req.json());
+  return jsonResponse(
+    await new ProjectService().create(
+      auth,
+      input.departmentId,
+      input.name,
+      input.invitations,
+      "platform",
+    ),
+    { status: 201 },
+  );
 });

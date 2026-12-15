@@ -1,23 +1,13 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { getInstanceService } from "../../../../../../services";
-import { ownerFilterForCapability } from "../../../../../../authorization/authorization-context";
-import { instanceConfigurationView } from "../../../../../../instances/instance-http-view";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { getInstanceService } from "#server/services";
+import { ownerFilterForCapability } from "#server/authorization/authorization-context";
+import { instanceConfigurationView } from "#server/instances/instance-http-view";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
-  }
-  try {
-    return jsonResponse({
-      data: (await (await getInstanceService(event.req)).list(
-        ownerFilterForCapability(event.req, "CAP_AGENT_INSTANCE_CONFIG_VIEW"),
-      )).map(instanceConfigurationView),
-    });
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  return jsonResponse({
+    data: (await (await getInstanceService(event.req)).list(
+      ownerFilterForCapability(event.req, "CAP_AGENT_INSTANCE_CONFIG_VIEW"),
+    )).map(instanceConfigurationView),
+  });
 });

@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../../../../http/responses";
-import { getResourceCatalogService, requireProjectRole } from "../../../../../../../../../services";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { getResourceCatalogService, requireProjectRole } from "#server/services";
 
 const MAX_MULTIPART_BYTES = 26 * 1024 * 1024;
 

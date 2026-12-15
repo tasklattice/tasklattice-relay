@@ -1,14 +1,8 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { getProjectQuotaService, requireProjectRole } from "../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { getProjectQuotaService, requireProjectRole } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try { await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    await requireProjectRole(event.req, ["admin", "user"]);
-    return jsonResponse(await (await getProjectQuotaService(event.req)).get());
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  await requireProjectRole(event.req, ["admin", "user"]);
+  return jsonResponse(await (await getProjectQuotaService(event.req)).get());
 });

@@ -1,4 +1,4 @@
 import { defineHandler } from "nitro";
-import { handleHindsightInference } from "../../../../../hindsight-inference/hindsight-inference-route";
+import { handleHindsightInference } from "#server/hindsight-inference/hindsight-inference-route";
 
 export default defineHandler((event) => handleHindsightInference(event.req, "chat"));

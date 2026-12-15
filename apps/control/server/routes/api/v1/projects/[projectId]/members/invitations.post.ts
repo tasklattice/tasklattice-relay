@@ -1,9 +1,9 @@
-import { requestOrigin } from "../../../../../../http/request-origin";
+import { requestOrigin } from "#server/http/request-origin";
 import { defineHandler } from "nitro";
-import { projectInvitationInputSchema } from "../../../../../../api-contracts/schemas";
-import { unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { ProjectService } from "../../../../../../projects/project-service";
+import { projectInvitationInputSchema } from "#server/api-contracts/schemas";
+import { unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { ProjectService } from "#server/projects/project-service";
 
 export default defineHandler(async (event) => {
   const service = new ProjectService();

@@ -1,8 +1,8 @@
 import { expertAgentDefinitionInputSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { ExpertAgentLifecycleService } from "../../../../../../../expert-agents/expert-agent-lifecycle-service";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { ExpertAgentLifecycleService } from "#server/expert-agents/expert-agent-lifecycle-service";
+import { errorResponse, jsonResponse } from "#server/http/responses";
 
 export default defineHandler(async (event) => {
   let actorId: string;

@@ -1,24 +1,14 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../http/responses";
-import { getResourceCatalogService, requireProjectRole } from "../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse, problemResponse } from "#server/http/responses";
+import { getResourceCatalogService, requireProjectRole } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try {
-    await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
+export default defineControlRoute(async ({ event }) => {
+  await requireProjectRole(event.req, ["admin"]);
+  const profileId = event.context.params?.profileId ?? "";
+  const service = await getResourceCatalogService(event.req);
+  const deleted = await service.deleteProfile(profileId);
+  if (!deleted) {
+    return problemResponse(404, `Agent Profile ${profileId} was not found.`);
   }
-  try {
-    await requireProjectRole(event.req, ["admin"]);
-    const profileId = event.context.params?.profileId ?? "";
-    const service = await getResourceCatalogService(event.req);
-    const deleted = await service.deleteProfile(profileId);
-    if (!deleted) {
-      return problemResponse(404, `Agent Profile ${profileId} was not found.`);
-    }
-    return jsonResponse({ message: "Agent Profile removed." }, { status: 200 });
-  } catch (error) {
-    return errorResponse(error);
-  }
+  return jsonResponse({ message: "Agent Profile removed." }, { status: 200 });
 });

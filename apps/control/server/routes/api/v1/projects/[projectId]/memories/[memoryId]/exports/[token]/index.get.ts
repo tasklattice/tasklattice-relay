@@ -1,9 +1,9 @@
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../../../auth/auth";
-import { errorResponse, problemResponse } from "../../../../../../../../../http/responses";
-import { verifyMemoryExportToken } from "../../../../../../../../../memories/memory-export-token";
-import { memoryIdFromParams } from "../../../../../../../../../memories/memory-http";
-import { getMemoryService } from "../../../../../../../../../services";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, problemResponse } from "#server/http/responses";
+import { verifyMemoryExportToken } from "#server/memories/memory-export-token";
+import { memoryIdFromParams } from "#server/memories/memory-http";
+import { getMemoryService } from "#server/services";
 
 function safeFilename(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 160) || "memory-export";

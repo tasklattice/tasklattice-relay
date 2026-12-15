@@ -1,18 +1,7 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../auth/auth";
-import { DepartmentService } from "../../../../departments/department-service";
-import { errorResponse, jsonResponse } from "../../../../http/responses";
+import { defineControlRoute } from "#server/http/control-route";
+import { DepartmentService } from "#server/departments/department-service";
+import { jsonResponse } from "#server/http/responses";
 
-export default defineHandler(async (event) => {
-  let auth;
-  try {
-    auth = await requireAuth(event.req);
-  } catch (error) {
-    return unauthorizedResponse(error);
-  }
-  try {
-    return jsonResponse(await new DepartmentService().list(auth));
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event, auth }) => {
+  return jsonResponse(await new DepartmentService().list(auth));
 });

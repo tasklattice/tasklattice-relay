@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { changePasswordInputSchema } from "../../../../api-contracts/schemas";
-import { requireAuth, unauthorizedResponse } from "../../../../auth/auth";
-import { auth as betterAuth } from "../../../../auth/better-auth";
-import { noContentResponse, problemResponse } from "../../../../http/responses";
+import { changePasswordInputSchema } from "#server/api-contracts/schemas";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { auth as betterAuth } from "#server/auth/better-auth";
+import { noContentResponse, problemResponse } from "#server/http/responses";
 
 export default defineHandler(async (event) => {
   let auth;

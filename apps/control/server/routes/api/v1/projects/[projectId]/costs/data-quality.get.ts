@@ -1,14 +1,8 @@
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../http/responses";
-import { parseCostQuery } from "../../../../../../providers/cost-request";
-import { getCostService } from "../../../../../../services";
+import { defineControlRoute } from "#server/http/control-route";
+import { jsonResponse } from "#server/http/responses";
+import { parseCostQuery } from "#server/providers/cost-request";
+import { getCostService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  try { await requireAuth(event.req); } catch (error) { return unauthorizedResponse(error); }
-  try {
-    return jsonResponse(await (await getCostService(event.req)).dataQuality(parseCostQuery(event.req)));
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event }) => {
+  return jsonResponse(await (await getCostService(event.req)).dataQuality(parseCostQuery(event.req)));
 });

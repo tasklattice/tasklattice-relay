@@ -1,18 +1,18 @@
-import { ResourceOperationService } from "../../../../../../../projects/resource-operation-service";
+import { ResourceOperationService } from "#server/projects/resource-operation-service";
 import { onboardAgentSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
 import {
   requireAuth,
   unauthorizedResponse,
-} from "../../../../../../../auth/auth";
+} from "#server/auth/auth";
 import {
   errorResponse,
   jsonResponse,
-} from "../../../../../../../http/responses";
+} from "#server/http/responses";
 import {
   getAgentGardenService,
   requireProjectRole,
-} from "../../../../../../../services";
+} from "#server/services";
 
 export default defineHandler(async (event) => {
   let actorId: string;

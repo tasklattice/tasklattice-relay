@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "../../../../../../../auth/auth";
-import { errorResponse, jsonResponse } from "../../../../../../../http/responses";
-import { builtinProjectRoles } from "../../../../../../../authorization/builtin-roles";
+import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
+import { errorResponse, jsonResponse } from "#server/http/responses";
+import { builtinProjectRoles } from "#server/authorization/builtin-roles";
 
 export default defineHandler(async (event) => {
   try {

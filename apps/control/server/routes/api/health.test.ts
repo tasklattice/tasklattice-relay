@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { developmentControlConfig, setControlConfigForTests } from "../../config/control-config";
+import { developmentControlConfig, setControlConfigForTests } from "#server/config/control-config";
 import health from "./health.get";
 
 const handler = health as unknown as

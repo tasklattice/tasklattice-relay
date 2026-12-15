@@ -9,7 +9,8 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "#server/*": ["./server/*"]
     }
   },
   "include": ["src", "server", "vite.config.ts", "vite.worker.config.ts", "vite.hindsight-router.config.ts", "vitest.config.ts"]

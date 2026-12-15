@@ -1,14 +1,14 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../http/responses";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
 import {
   memoryRuntimeRetainInputSchema,
   MemoryRuntimeAccessDeniedError,
   ProjectMemoryRuntimeService,
-} from "../../../../../../../runtime-bridge/project-memory-runtime-service";
+} from "#server/runtime-bridge/project-memory-runtime-service";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "../../../../../../../runtime-bridge/project-runtime-bridge-auth";
+} from "#server/runtime-bridge/project-runtime-bridge-auth";
 
 export default defineHandler(async (event) => {
   const coordinatorInstanceId = decodeURIComponent(

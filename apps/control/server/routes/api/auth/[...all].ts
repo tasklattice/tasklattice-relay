@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
-import { auth, ssoAuth } from "../../../auth/better-auth";
-import { handleSsoSignOut } from "../../../auth/sso-sign-out";
+import { auth, ssoAuth } from "#server/auth/better-auth";
+import { handleSsoSignOut } from "#server/auth/sso-sign-out";
 
 const ssoPaths = new Set([
   "/api/auth/sign-in/social",

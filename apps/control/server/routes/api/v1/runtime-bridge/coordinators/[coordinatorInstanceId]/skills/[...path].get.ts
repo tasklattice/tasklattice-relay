@@ -1,11 +1,11 @@
 import { defineHandler } from "nitro";
-import { ResourceCatalogService } from "../../../../../../../catalog/resource-catalog-service";
-import { errorResponse, jsonResponse, problemResponse } from "../../../../../../../http/responses";
-import { ProjectStore } from "../../../../../../../projects/project-store";
+import { ResourceCatalogService } from "#server/catalog/resource-catalog-service";
+import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
+import { ProjectStore } from "#server/projects/project-store";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "../../../../../../../runtime-bridge/project-runtime-bridge-auth";
+} from "#server/runtime-bridge/project-runtime-bridge-auth";
 
 export default defineHandler(async (event) => {
   let projectId: string;
