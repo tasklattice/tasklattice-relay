@@ -78,12 +78,34 @@ describe("providerAdapterRegistry", () => {
     } as const;
 
     for (const kind of providerKinds) {
-      const params = providerAdapterRegistry[kind].toLiteLLMParams(
+      const adapter = providerAdapterRegistry[kind];
+      const params = adapter.toLiteLLMParams(
         createProviderDraft(kind),
         { modelId: "model-id", displayName: "Model", modelType: "llm" },
       );
       expect(params.model).toBe(expectedModels[kind]);
+      expect(adapter.protocolCapabilities.nativeEndpoints.length).toBeGreaterThan(0);
+      if (adapter.protocolCapabilities.dropUnsupportedParams) {
+        expect(params.drop_params).toBe(true);
+      } else {
+        expect(params.drop_params).toBeUndefined();
+      }
     }
+    expect(providerAdapterRegistry["custom-openai-compatible"].protocolCapabilities).toEqual({
+      nativeEndpoints: ["/v1/chat/completions"],
+      dropUnsupportedParams: true,
+      anthropicMessagesMode: "chat_completions",
+    });
+    expect(providerAdapterRegistry.anthropic.protocolCapabilities).toEqual({
+      nativeEndpoints: ["/v1/messages"],
+      dropUnsupportedParams: false,
+      anthropicMessagesMode: "native",
+    });
+    expect(providerAdapterRegistry.deepseek.protocolCapabilities).toEqual({
+      nativeEndpoints: ["/v1/chat/completions", "/v1/messages"],
+      dropUnsupportedParams: true,
+      anthropicMessagesMode: "native",
+    });
   });
 
   it("maps Provider-specific cloud and gateway credentials", () => {

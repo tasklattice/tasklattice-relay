@@ -9,12 +9,14 @@ import {
   type ProviderKind,
   type ProviderModelSelection,
   type ProviderPresetModel,
+  type ProviderProtocolCapabilities,
   type ProviderValidationCheck,
 } from "@tali/contracts";
 import { Agent } from "undici";
 
 export interface ProviderAdapter {
   readonly kind: ProviderKind;
+  readonly protocolCapabilities: ProviderProtocolCapabilities;
   discover(draft: ProviderConnectionDraft): Promise<ProviderDiscoveryResult>;
   endpoint(draft: ProviderConnectionDraft): string;
   toLiteLLMParams(
@@ -22,6 +24,30 @@ export interface ProviderAdapter {
     model: ProviderModelSelection,
   ): Record<string, unknown>;
 }
+
+const CHAT_COMPLETIONS_TRANSLATED: ProviderProtocolCapabilities = {
+  nativeEndpoints: ["/v1/chat/completions"],
+  dropUnsupportedParams: true,
+  anthropicMessagesMode: "chat_completions",
+};
+
+const OPENAI_RESPONSES_CAPABLE: ProviderProtocolCapabilities = {
+  nativeEndpoints: ["/v1/chat/completions", "/v1/responses"],
+  dropUnsupportedParams: true,
+  anthropicMessagesMode: "responses",
+};
+
+const ANTHROPIC_NATIVE: ProviderProtocolCapabilities = {
+  nativeEndpoints: ["/v1/messages"],
+  dropUnsupportedParams: false,
+  anthropicMessagesMode: "native",
+};
+
+const DUAL_CHAT_AND_ANTHROPIC_NATIVE: ProviderProtocolCapabilities = {
+  nativeEndpoints: ["/v1/chat/completions", "/v1/messages"],
+  dropUnsupportedParams: true,
+  anthropicMessagesMode: "native",
+};
 
 const suggestedChecks = (): ProviderValidationCheck[] => [
   { id: "endpoint", label: "Endpoint reachability", status: "SKIP" },
@@ -270,12 +296,17 @@ function suggestedAdapter(
   kind: ProviderKind,
   toParams: ProviderAdapter["toLiteLLMParams"],
   resolveEndpoint: ProviderAdapter["endpoint"] = endpoint,
+  protocolCapabilities: ProviderProtocolCapabilities = CHAT_COMPLETIONS_TRANSLATED,
 ): ProviderAdapter {
   return {
     kind,
+    protocolCapabilities,
     endpoint: resolveEndpoint,
     discover: async () => suggestions(kind),
-    toLiteLLMParams: toParams,
+    toLiteLLMParams: (draft, model) => ({
+      ...(protocolCapabilities.dropUnsupportedParams ? { drop_params: true } : {}),
+      ...toParams(draft, model),
+    }),
   };
 }
 
@@ -283,15 +314,18 @@ function openAIAdapter(
   kind: ProviderKind,
   prefix: string,
   extraParams: (draft: ProviderConnectionDraft) => Record<string, unknown> = () => ({}),
+  protocolCapabilities: ProviderProtocolCapabilities = CHAT_COMPLETIONS_TRANSLATED,
 ): ProviderAdapter {
   return {
     kind,
+    protocolCapabilities,
     endpoint,
     discover: (draft) => discoverOpenAI(kind, draft),
     toLiteLLMParams: (draft, model) => ({
       model: `${prefix}/${model.modelId}`,
       api_base: endpoint(draft),
       ...(apiKey(draft) ? { api_key: apiKey(draft) } : {}),
+      ...(protocolCapabilities.dropUnsupportedParams ? { drop_params: true } : {}),
       ...extraParams(draft),
     }),
   };
@@ -304,16 +338,20 @@ const anthropic = (kind: ProviderKind): ProviderAdapter => suggestedAdapter(
     api_base: endpoint(draft),
     api_key: apiKey(draft),
   }),
+  endpoint,
+  ANTHROPIC_NATIVE,
 );
 
 const nvidiaNim: ProviderAdapter = {
   kind: "nvidia-nim",
+  protocolCapabilities: CHAT_COMPLETIONS_TRANSLATED,
   endpoint,
   discover: (draft) => discoverOpenAI("nvidia-nim", draft),
   toLiteLLMParams: (draft, model) => ({
     model: `nvidia_nim/${model.modelId}`,
     api_base: endpoint(draft),
     api_key: apiKey(draft),
+    drop_params: true,
     ...(model.modelType === "text-embedding"
       ? { input_type: "passage" }
       : {}),
@@ -324,16 +362,21 @@ const nvidiaNim: ProviderAdapter = {
 };
 
 export const providerAdapterRegistry = {
-  openai: openAIAdapter("openai", "openai", (draft) => ({
-    ...(config(draft).organization ? { organization: config(draft).organization } : {}),
-  })),
+  openai: openAIAdapter(
+    "openai",
+    "openai",
+    (draft) => ({
+      ...(config(draft).organization ? { organization: config(draft).organization } : {}),
+    }),
+    OPENAI_RESPONSES_CAPABLE,
+  ),
   anthropic: anthropic("anthropic"),
   gemini: suggestedAdapter("gemini", (draft, model) => ({ model: `gemini/${model.modelId}`, api_key: apiKey(draft) })),
-  deepseek: openAIAdapter("deepseek", "deepseek"),
+  deepseek: openAIAdapter("deepseek", "deepseek", () => ({}), DUAL_CHAT_AND_ANTHROPIC_NATIVE),
   qwen: openAIAdapter("qwen", "dashscope"),
   moonshot: openAIAdapter("moonshot", "moonshot"),
   zai: openAIAdapter("zai", "zai"),
-  minimax: openAIAdapter("minimax", "minimax"),
+  minimax: openAIAdapter("minimax", "minimax", () => ({}), DUAL_CHAT_AND_ANTHROPIC_NATIVE),
   "baidu-qianfan": openAIAdapter("baidu-qianfan", "openai", (draft) => ({
     ...(config(draft).appId ? { extra_headers: { appid: config(draft).appId } } : {}),
   })),
@@ -342,12 +385,17 @@ export const providerAdapterRegistry = {
     api_key: apiKey(draft),
   })),
   "nvidia-nim": nvidiaNim,
-  "azure-openai": suggestedAdapter("azure-openai", (draft, model) => ({
-    model: `azure/${String(config(draft).deployment || model.modelId)}`,
-    api_base: endpoint(draft),
-    api_version: config(draft).apiVersion,
-    api_key: apiKey(draft),
-  })),
+  "azure-openai": suggestedAdapter(
+    "azure-openai",
+    (draft, model) => ({
+      model: `azure/${String(config(draft).deployment || model.modelId)}`,
+      api_base: endpoint(draft),
+      api_version: config(draft).apiVersion,
+      api_key: apiKey(draft),
+    }),
+    endpoint,
+    OPENAI_RESPONSES_CAPABLE,
+  ),
   "aws-bedrock": suggestedAdapter("aws-bedrock", (draft, model) => ({
     model: `bedrock/${model.modelId}`,
     aws_region_name: config(draft).region,
@@ -372,9 +420,14 @@ export const providerAdapterRegistry = {
   })),
   ollama: {
     kind: "ollama",
+    protocolCapabilities: CHAT_COMPLETIONS_TRANSLATED,
     endpoint,
     discover: (draft) => discoverOllama("ollama", draft),
-    toLiteLLMParams: (draft, model) => ({ model: `ollama_chat/${model.modelId}`, api_base: endpoint(draft) }),
+    toLiteLLMParams: (draft, model) => ({
+      model: `ollama_chat/${model.modelId}`,
+      api_base: endpoint(draft),
+      drop_params: true,
+    }),
   },
   vllm: openAIAdapter("vllm", "hosted_vllm"),
   huggingface: suggestedAdapter("huggingface", (draft, model) => {

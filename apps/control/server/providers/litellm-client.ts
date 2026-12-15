@@ -10,6 +10,7 @@ import type {
 import { complianceDomains } from "@tali/contracts";
 import { z } from "zod";
 import { loadPlatformRuntimeConfiguration } from "../platform/platform-runtime-config";
+import { providerAdapter } from "./provider-adapters";
 
 interface LiteLLMVirtualKeyResponse {
   key: string;
@@ -366,11 +367,13 @@ export class LiteLLMClient implements LiteLLMAdminClient {
   }): Promise<string> {
     this.assertConfigured();
     const modelName = `tali/${input.accountId}/${input.registrationId}`;
+    const protocolCapabilities = providerAdapter(input.providerKind).protocolCapabilities;
     await this.request("/model/new", {
       method: "POST",
       body: JSON.stringify({
         model_name: modelName,
         litellm_params: {
+          ...(protocolCapabilities.dropUnsupportedParams ? { drop_params: true } : {}),
           ...input.litellmParams,
           ...(input.model.inputFeePerMillionTokens !== undefined
             ? { input_cost_per_token: input.model.inputFeePerMillionTokens / 1_000_000 }
@@ -390,6 +393,8 @@ export class LiteLLMClient implements LiteLLMAdminClient {
           capabilities: input.model.capabilities ?? [],
           input_modalities: input.model.inputModalities ?? [],
           output_modalities: input.model.outputModalities ?? [],
+          supported_endpoints: [...protocolCapabilities.nativeEndpoints],
+          tali_protocol_capabilities: protocolCapabilities,
         },
       }),
     });

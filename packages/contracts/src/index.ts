@@ -100,6 +100,34 @@ export const providerKinds = [
   "custom-anthropic-compatible",
 ] as const;
 
+export const providerWireEndpoints = [
+  "/v1/chat/completions",
+  "/v1/responses",
+  "/v1/messages",
+] as const;
+
+export const providerWireEndpointSchema = z.enum(providerWireEndpoints);
+export type ProviderWireEndpoint = z.infer<typeof providerWireEndpointSchema>;
+
+export const anthropicMessagesModes = [
+  "native",
+  "chat_completions",
+  "responses",
+] as const;
+
+export const anthropicMessagesModeSchema = z.enum(anthropicMessagesModes);
+export type AnthropicMessagesMode = z.infer<typeof anthropicMessagesModeSchema>;
+
+export const providerProtocolCapabilitiesSchema = z.object({
+  nativeEndpoints: z.array(providerWireEndpointSchema).min(1),
+  dropUnsupportedParams: z.boolean(),
+  anthropicMessagesMode: anthropicMessagesModeSchema,
+});
+
+export type ProviderProtocolCapabilities = z.infer<
+  typeof providerProtocolCapabilitiesSchema
+>;
+
 export const platformSettingsSections = [
   "departments",
   "people",

@@ -5,7 +5,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("LiteLLM registration ownership", () => {
   it("uses caller-owned IDs and separate aliases for concurrent attempts", async () => {
-    const requests: Array<{ model_info: { id: string } }> = [];
+    const requests: Array<{
+      litellm_params: { drop_params?: boolean };
+      model_info: { id: string; supported_endpoints?: string[] };
+    }> = [];
     vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
       requests.push(JSON.parse(init.body)); return new Response("{}");
     }));
@@ -19,7 +22,17 @@ describe("LiteLLM registration ownership", () => {
     const second = await client.registerModel({ ...input, registrationId: "33333333-3333-4333-8333-333333333333" });
     expect(first).not.toBe(second);
     expect(requests[0]?.model_info.id).toBe("22222222-2222-4222-8222-222222222222");
+    expect(requests[0]?.model_info.supported_endpoints).toEqual(["/v1/chat/completions", "/v1/messages"]);
+    expect(requests[0]?.litellm_params.drop_params).toBe(true);
     expect(requests[1]?.model_info.id).toBe("33333333-3333-4333-8333-333333333333");
+
+    await client.registerModel({
+      ...input,
+      providerKind: "custom-openai-compatible",
+      registrationId: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(requests[2]?.model_info.supported_endpoints).toEqual(["/v1/chat/completions"]);
+    expect(requests[2]?.litellm_params.drop_params).toBe(true);
   });
 
   it.each([400, 404])("treats confirmed absent IDs as already cleaned (%s)", async (status) => {
