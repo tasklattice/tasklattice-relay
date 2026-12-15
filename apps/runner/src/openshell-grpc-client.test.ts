@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   closeOpenShellGrpcSessions,
   DELETION_OUTCOME,
-  encodeBytesField,
-  encodeStringField,
-  encodeVarintField,
   GRPC_STATUS,
   grpcDeleteProvider,
   grpcDeleteSandbox,
@@ -15,22 +12,25 @@ import {
   grpcListSandboxes,
   grpcListServices,
   OpenShellGrpcError,
+  openShellProto,
   setOpenShellGrpcTransportForTests,
 } from "./openshell-grpc-client.js";
 
-function buildSandboxBytes(name: string, phaseCode: number, id = "sb-1"): Buffer {
-  const meta = Buffer.concat([encodeStringField(1, id), encodeStringField(2, name)]);
-  const condition = Buffer.concat([
-    encodeStringField(1, "Ready"),
-    encodeStringField(2, "True"),
-    encodeStringField(3, "DependenciesReady"),
-    encodeStringField(4, "Supervisor connected"),
-  ]);
-  const status = Buffer.concat([
-    encodeBytesField(5, condition),
-    encodeVarintField(6, phaseCode),
-  ]);
-  return Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
+function sandboxFixture(name: string, phase: number, id = "sb-1") {
+  return {
+    metadata: { id, name },
+    status: {
+      phase,
+      conditions: [
+        {
+          type: "Ready",
+          status: "True",
+          reason: "DependenciesReady",
+          message: "Supervisor connected",
+        },
+      ],
+    },
+  };
 }
 
 afterEach(() => {
@@ -47,24 +47,34 @@ describe("OpenShell HTTP/2 gRPC client", () => {
         return {
           status: GRPC_STATUS.OK,
           message: "",
-          payload: Buffer.concat([encodeVarintField(1, 1), encodeStringField(2, "0.1.11")]),
+          payload: Buffer.from(
+            openShellProto.HealthResponse.encode({ status: 1, version: "0.1.11" }).finish(),
+          ),
         };
       }
       if (methodPath.endsWith("/GetSandbox")) {
         return {
           status: GRPC_STATUS.OK,
           message: "",
-          payload: encodeBytesField(1, buildSandboxBytes("ti-alpha", 2)),
+          payload: Buffer.from(
+            openShellProto.GetSandboxResponse.encode({
+              sandbox: sandboxFixture("ti-alpha", 2),
+            }).finish(),
+          ),
         };
       }
       if (methodPath.endsWith("/ListSandboxes")) {
         return {
           status: GRPC_STATUS.OK,
           message: "",
-          payload: Buffer.concat([
-            encodeBytesField(1, buildSandboxBytes("ti-alpha", 2, "id-1")),
-            encodeBytesField(1, buildSandboxBytes("ti-beta", 7, "id-2")),
-          ]),
+          payload: Buffer.from(
+            openShellProto.ListSandboxesResponse.encode({
+              sandboxes: [
+                sandboxFixture("ti-alpha", 2, "id-1"),
+                sandboxFixture("ti-beta", 7, "id-2"),
+              ],
+            }).finish(),
+          ),
         };
       }
       throw new Error(`Unexpected RPC ${methodPath}`);
@@ -144,19 +154,19 @@ describe("OpenShell HTTP/2 gRPC client", () => {
   });
 
   it("decodes ListServices endpoints", async () => {
-    const endpointMsg = Buffer.concat([
-      encodeStringField(3, "ti-alpha"),
-      encodeStringField(4, "webui"),
-      encodeVarintField(5, 18789),
-    ]);
-    const item = Buffer.concat([
-      encodeBytesField(1, endpointMsg),
-      encodeStringField(2, "http://tp-test--ti-alpha--webui.openshell.localhost:8080/"),
-    ]);
     setOpenShellGrpcTransportForTests(async () => ({
       status: GRPC_STATUS.OK,
       message: "",
-      payload: encodeBytesField(1, item),
+      payload: Buffer.from(
+        openShellProto.ListServicesResponse.encode({
+          endpoints: [
+            {
+              endpoint: { sandbox: "ti-alpha", name: "webui", targetPort: 18789 },
+              url: "http://tp-test--ti-alpha--webui.openshell.localhost:8080/",
+            },
+          ],
+        }).finish(),
+      ),
     }));
 
     await expect(

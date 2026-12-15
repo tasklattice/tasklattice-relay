@@ -1,17 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  encodeBytesField,
-  encodeStringField,
-  encodeVarintField,
   GRPC_STATUS,
+  openShellProto,
   setOpenShellGrpcTransportForTests,
 } from "./openshell-grpc-client.js";
 import { listOpenShellSandboxes, observeOpenShellSandbox } from "./openshell.js";
 
-function sandboxPayload(name: string, phaseCode: number): Buffer {
-  const meta = encodeStringField(2, name);
-  const status = encodeVarintField(6, phaseCode);
-  return Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
+function sandboxObj(name: string, phase: number) {
+  return { metadata: { name }, status: { phase } };
 }
 
 afterEach(() => {
@@ -26,7 +22,11 @@ describe("OpenShell 0.1.11 gRPC sandbox observation", () => {
       return {
         status: GRPC_STATUS.OK,
         message: "",
-        payload: encodeBytesField(1, sandboxPayload("agent", 2)),
+        payload: Buffer.from(
+          openShellProto.GetSandboxResponse.encode({
+            sandbox: sandboxObj("agent", 2),
+          }).finish(),
+        ),
       };
     });
     await expect(observeOpenShellSandbox("agent")).resolves.toEqual({
@@ -40,10 +40,11 @@ describe("OpenShell 0.1.11 gRPC sandbox observation", () => {
     setOpenShellGrpcTransportForTests(async () => ({
       status: GRPC_STATUS.OK,
       message: "",
-      payload: Buffer.concat([
-        encodeBytesField(1, sandboxPayload("agent-a", 2)),
-        encodeBytesField(1, sandboxPayload("agent-b", 7)),
-      ]),
+      payload: Buffer.from(
+        openShellProto.ListSandboxesResponse.encode({
+          sandboxes: [sandboxObj("agent-a", 2), sandboxObj("agent-b", 7)],
+        }).finish(),
+      ),
     }));
     await expect(listOpenShellSandboxes()).resolves.toEqual([
       { name: "agent-a", phase: "Ready" },
@@ -71,7 +72,11 @@ describe("OpenShell 0.1.11 gRPC sandbox observation", () => {
     setOpenShellGrpcTransportForTests(async () => ({
       status: GRPC_STATUS.OK,
       message: "",
-      payload: encodeBytesField(1, sandboxPayload("other", 2)),
+      payload: Buffer.from(
+        openShellProto.GetSandboxResponse.encode({
+          sandbox: sandboxObj("other", 2),
+        }).finish(),
+      ),
     }));
     await expect(observeOpenShellSandbox("agent")).rejects.toThrow("invalid sandbox status");
 

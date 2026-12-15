@@ -5,21 +5,21 @@ import {
 } from "./run-telemetry-token";
 
 describe("Run telemetry token", () => {
-  it("round-trips only the scoped Project and Instance claims", () => {
-    const token = signRunTelemetryToken({
+  it("round-trips only the scoped Project and Instance claims", async () => {
+    const token = await signRunTelemetryToken({
       projectId: "individual",
       instanceId: "ti-abcdefghijklm",
       agentPlatform: "hermes",
     });
-    expect(verifyRunTelemetryToken(token)).toMatchObject({
+    await expect(verifyRunTelemetryToken(token)).resolves.toMatchObject({
       projectId: "individual",
       instanceId: "ti-abcdefghijklm",
       agentPlatform: "hermes",
     });
   });
 
-  it("rejects a tampered scope", () => {
-    const token = signRunTelemetryToken({
+  it("rejects a tampered scope", async () => {
+    const token = await signRunTelemetryToken({
       projectId: "individual",
       instanceId: "ti-abcdefghijklm",
       agentPlatform: "hermes",
@@ -28,6 +28,6 @@ describe("Run telemetry token", () => {
     const claims = JSON.parse(Buffer.from(body!, "base64url").toString("utf8"));
     claims.projectId = "project-b";
     const tampered = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.${signature}`;
-    expect(() => verifyRunTelemetryToken(tampered)).toThrow("signature");
+    await expect(verifyRunTelemetryToken(tampered)).rejects.toThrow(/signature/i);
   });
 });

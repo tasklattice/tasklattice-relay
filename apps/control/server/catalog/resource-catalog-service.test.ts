@@ -445,7 +445,7 @@ describe("ResourceCatalogService", () => {
       const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
       if (body.method === "initialize") {
         return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "mock-mcp", version: "1.0.0" } } }),
           { status: 200, headers: { "content-type": "application/json", "mcp-session-id": "sess-1" } },
         );
       }
@@ -488,7 +488,7 @@ describe("ResourceCatalogService", () => {
         discoverCalls += 1;
         if (discoverCalls > 1) throw new Error("Upstream MCP endpoint unavailable");
         return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "mock-mcp", version: "1.0.0" } } }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
@@ -525,7 +525,7 @@ describe("ResourceCatalogService", () => {
       const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
       if (body.method === "initialize") {
         return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "mock-mcp", version: "1.0.0" } } }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }

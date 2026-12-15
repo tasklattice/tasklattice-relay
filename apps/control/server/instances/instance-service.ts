@@ -886,7 +886,7 @@ export class InstanceService {
         ...(sandboxResources ? { sandboxResources } : {}),
         runTelemetry: {
           endpoint: `${controlOrigin.replace(/\/$/, "")}/api/internal/run-events`,
-          token: signRunTelemetryToken({
+          token: await signRunTelemetryToken({
             projectId: this.store.projectId,
             instanceId: id,
             agentPlatform: agent.agentPlatform,

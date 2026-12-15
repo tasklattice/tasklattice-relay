@@ -21,17 +21,17 @@ Summarize merged changes by area and link verification results.
 `;
 
 describe("skill-bundle", () => {
-  it("parses SKILL.md frontmatter and packages deterministically", () => {
+  it("parses SKILL.md frontmatter and packages deterministically", async () => {
     const parsed = parseSkillMarkdown(validSkillMd);
     expect(parsed.name).toBe("release-notes-helper");
     expect(parsed.version).toBe("1.2.3");
     expect(parsed.author).toBe("Relay Engineering");
 
-    const first = packageUploadedSkill({
+    const first = await packageUploadedSkill({
       fileName: "SKILL.md",
       content: Buffer.from(validSkillMd, "utf8"),
     });
-    const second = packageUploadedSkill({
+    const second = await packageUploadedSkill({
       fileName: "SKILL.md",
       content: Buffer.from(validSkillMd, "utf8"),
     });
@@ -41,20 +41,21 @@ describe("skill-bundle", () => {
     expect(first.digest).toBe(second.digest);
     expect(first.digest).toBe(sha256Digest(first.archive));
     expect(first.files).toEqual(["SKILL.md"]);
-    expect(extractSkillMarkdownFromArchive(first.archive)).toBe(validSkillMd);
+    expect(await extractSkillMarkdownFromArchive(first.archive)).toBe(validSkillMd);
   });
 
-  it("repackages multi-file .tar.gz archives while preserving scripts and references", () => {
-    const rawTarGz = buildDeterministicSkillTarGz(
+  it("repackages multi-file .tar.gz archives while preserving scripts, references, and long PAX paths", async () => {
+    const longRefPath = `references/${"nested-section/".repeat(7)}style-guide.md`;
+    const rawTarGz = await buildDeterministicSkillTarGz(
       "release-notes-helper",
       new Map([
         ["SKILL.md", Buffer.from(validSkillMd, "utf8")],
         ["scripts/format.py", Buffer.from("print('ok')\n", "utf8")],
-        ["references/style.md", Buffer.from("# Style\n", "utf8")],
+        [longRefPath, Buffer.from("# Style\n", "utf8")],
       ]),
     );
 
-    const packaged = packageUploadedSkill({
+    const packaged = await packageUploadedSkill({
       fileName: "release-notes-helper-1.2.3.tar.gz",
       content: rawTarGz,
     });
@@ -63,30 +64,30 @@ describe("skill-bundle", () => {
     expect(packaged.fileCount).toBe(3);
     expect(packaged.files).toEqual([
       "SKILL.md",
-      "references/style.md",
+      longRefPath,
       "scripts/format.py",
     ]);
     expect(packaged.digest).toBe(sha256Digest(rawTarGz));
   });
 
-  it("rejects invalid frontmatter and unsafe archive paths", () => {
-    expect(() =>
+  it("rejects invalid frontmatter and unsafe archive paths", async () => {
+    await expect(
       packageUploadedSkill({
         fileName: "SKILL.md",
         content: Buffer.from("# Missing frontmatter\n", "utf8"),
       }),
-    ).toThrow(/frontmatter/i);
+    ).rejects.toThrow(/frontmatter/i);
 
-    const traversalArchive = buildDeterministicSkillTarGz(
+    const traversalArchive = await buildDeterministicSkillTarGz(
       "../escape",
       new Map([["SKILL.md", Buffer.from(validSkillMd, "utf8")]]),
     );
-    expect(() =>
+    await expect(
       packageUploadedSkill({
         fileName: "escape.tar.gz",
         content: traversalArchive,
       }),
-    ).toThrow(/traversal/i);
+    ).rejects.toThrow(/traversal/i);
   });
 
   it("normalizes registry base URLs to the Well-Known Discovery index path", () => {

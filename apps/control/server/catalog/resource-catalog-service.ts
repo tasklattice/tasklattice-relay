@@ -349,7 +349,7 @@ export class ResourceCatalogService {
   async skillMarkdown(id: string, version?: string): Promise<{ markdown: string; digest: string; version: string }> {
     const artifact = await this.skillArtifact(id, version);
     return {
-      markdown: extractSkillMarkdownFromArchive(artifact.archive),
+      markdown: await extractSkillMarkdownFromArchive(artifact.archive),
       digest: artifact.digest,
       version: artifact.version,
     };
@@ -498,7 +498,7 @@ export class ResourceCatalogService {
     if (!content.length) {
       throw new SkillBundleValidationError("Uploaded Skill file is empty.");
     }
-    const packaged = packageUploadedSkill({
+    const packaged = await packageUploadedSkill({
       fileName: input.fileName,
       content,
       ...(input.version ? { versionOverride: input.version } : {}),
@@ -574,7 +574,7 @@ export class ResourceCatalogService {
             `Digest mismatch for ${entry.name}: expected ${entry.digest}, got ${actualDigest}.`,
           );
         }
-        const packaged = packageUploadedSkill({
+        const packaged = await packageUploadedSkill({
           fileName: entry.type === "skill-md" ? "SKILL.md" : `${entry.name}.tar.gz`,
           content: bytes,
           ...(entry.version ? { versionOverride: entry.version } : {}),

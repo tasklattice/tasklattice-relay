@@ -8,6 +8,11 @@ import {
   allowedToolNamesForServer,
   ProjectMcpGatewayService,
 } from "./project-mcp-gateway-service";
+import {
+  callUpstreamMcpTool,
+  discoverUpstreamMcpTools,
+  filterToolsListSseBody,
+} from "../mcp/relay-mcp-client";
 
 const now = "2026-12-02T00:00:00.000Z";
 
@@ -172,5 +177,101 @@ describe("ProjectMcpGatewayService", () => {
       }),
     );
     expect(unboundResp.status).toBe(403);
+  });
+
+  it("discovers and invokes upstream MCP tools via official MCP SDK Streamable HTTP client", async () => {
+    const fakeFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      const body = init?.body ? JSON.parse(String(init.body)) as {
+        id?: number;
+        method?: string;
+        params?: { name?: string; arguments?: Record<string, unknown> };
+      } : {};
+      if (body.method === "initialize") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              protocolVersion: "2025-03-26",
+              capabilities: { tools: {} },
+              serverInfo: { name: "fake-mcp", version: "1.0.0" },
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-42",
+            },
+          },
+        );
+      }
+      if (body.method === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      if (body.method === "tools/list") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              tools: [
+                {
+                  name: "search_docs",
+                  description: "Search docs",
+                  inputSchema: { type: "object", properties: { q: { type: "string" } } },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (body.method === "tools/call") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              content: [{ type: "text", text: `called:${body.params?.name}` }],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 405 });
+    });
+
+    const secrets = { get: vi.fn().mockResolvedValue("upstream-token") };
+    const tools = await discoverUpstreamMcpTools(
+      sampleServer,
+      secrets,
+      "proj-1",
+      fakeFetch as unknown as typeof fetch,
+    );
+    expect(tools).toHaveLength(1);
+    expect(tools[0]?.name).toBe("search_docs");
+
+    const callResult = await callUpstreamMcpTool(
+      sampleServer,
+      secrets,
+      "proj-1",
+      "search_docs",
+      { q: "openshell" },
+      fakeFetch as unknown as typeof fetch,
+    );
+    expect(callResult).toEqual({
+      content: [{ type: "text", text: "called:search_docs" }],
+    });
+
+    const sseFiltered = filterToolsListSseBody(
+      'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_docs"},{"name":"delete_all"}]}}\n\n',
+      new Set(["search_docs"]),
+    );
+    expect(sseFiltered).toContain('"search_docs"');
+    expect(sseFiltered).not.toContain('"delete_all"');
   });
 });

@@ -13,7 +13,7 @@ export default defineHandler(async (event) => {
   try {
     const token = runTelemetryBearerToken(event.req);
     if (!token) throw new Error("Run telemetry authentication required.");
-    claims = verifyRunTelemetryToken(token);
+    claims = await verifyRunTelemetryToken(token);
   } catch (error) {
     return problemResponse(
       401,

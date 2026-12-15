@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
+import tar from "tar-stream";
 import YAML from "yaml";
 import {
   skillCategories,
@@ -145,42 +146,7 @@ function assertSafeRelativePath(rawPath: string): string {
   return cleaned;
 }
 
-function readTarString(buffer: Buffer, offset: number, length: number): string {
-  const slice = buffer.subarray(offset, offset + length);
-  const zeroIndex = slice.indexOf(0);
-  return slice.subarray(0, zeroIndex === -1 ? length : zeroIndex).toString("utf8");
-}
-
-function readTarOctal(buffer: Buffer, offset: number, length: number): number {
-  const raw = readTarString(buffer, offset, length).trim();
-  if (!raw) return 0;
-  const parsed = Number.parseInt(raw, 8);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new SkillBundleValidationError("Corrupted numeric header in tar archive.");
-  }
-  return parsed;
-}
-
-function parsePaxRecords(data: Buffer): Record<string, string> {
-  const result: Record<string, string> = {};
-  const text = data.toString("utf8");
-  let cursor = 0;
-  while (cursor < text.length) {
-    const space = text.indexOf(" ", cursor);
-    if (space === -1) break;
-    const recordLen = Number.parseInt(text.slice(cursor, space), 10);
-    if (!Number.isFinite(recordLen) || recordLen <= 0) break;
-    const record = text.slice(space + 1, cursor + recordLen).replace(/\n$/, "");
-    const eq = record.indexOf("=");
-    if (eq !== -1) {
-      result[record.slice(0, eq)] = record.slice(eq + 1);
-    }
-    cursor += recordLen;
-  }
-  return result;
-}
-
-export function extractTarGzFiles(archive: Uint8Array): Map<string, Buffer> {
+export async function extractTarGzFiles(archive: Uint8Array): Promise<Map<string, Buffer>> {
   if (archive.byteLength > SKILL_BUNDLE_LIMITS.maxArchiveSizeBytes) {
     throw new SkillBundleValidationError("Skill archive exceeds the 10 MiB compressed limit.");
   }
@@ -195,144 +161,158 @@ export function extractTarGzFiles(archive: Uint8Array): Map<string, Buffer> {
     );
   }
 
-  const files = new Map<string, Buffer>();
-  let totalUnpacked = 0;
-  let offset = 0;
-  let nextPax: Record<string, string> = {};
+  return new Promise<Map<string, Buffer>>((resolve, reject) => {
+    const files = new Map<string, Buffer>();
+    const extract = tar.extract();
+    let totalUnpacked = 0;
+    let settled = false;
 
-  while (offset + 512 <= tarBuffer.length) {
-    const header = tarBuffer.subarray(offset, offset + 512);
-    if (header.every((byte) => byte === 0)) break;
-
-    const nameField = readTarString(header, 0, 100);
-    const prefixField = readTarString(header, 345, 155);
-    const typeFlag = String.fromCharCode(header[156] ?? 0);
-    const rawSize = readTarOctal(header, 124, 12);
-    offset += 512;
-
-    const size = nextPax.size ? Number.parseInt(nextPax.size, 10) : rawSize;
-    if (!Number.isFinite(size) || size < 0 || offset + size > tarBuffer.length) {
-      throw new SkillBundleValidationError("Truncated or invalid entry size in Skill tar archive.");
-    }
-    const content = Buffer.from(tarBuffer.subarray(offset, offset + size));
-    const paddedSize = Math.ceil(size / 512) * 512;
-    offset += paddedSize;
-
-    if (typeFlag === "x") {
-      nextPax = { ...nextPax, ...parsePaxRecords(content) };
-      continue;
-    }
-    if (typeFlag === "g") {
-      nextPax = {};
-      continue;
-    }
-
-    const fullPath = nextPax.path ?? (prefixField ? `${prefixField}/${nameField}` : nameField);
-    nextPax = {};
-
-    if (typeFlag === "5") {
-      if (fullPath && fullPath !== "." && fullPath !== "./") {
-        assertSafeRelativePath(fullPath);
-      }
-      continue;
-    }
-    if (typeFlag !== "0" && typeFlag !== "\0") {
-      throw new SkillBundleValidationError(
-        `Unsupported tar entry type '${typeFlag}' for ${fullPath}; symlinks and special files are disallowed.`,
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      extract.destroy();
+      reject(
+        error instanceof SkillBundleValidationError
+          ? error
+          : new SkillBundleValidationError(
+              `Invalid tar Skill archive: ${error instanceof Error ? error.message : String(error)}`,
+            ),
       );
-    }
+    };
 
-    const safePath = assertSafeRelativePath(fullPath);
-    if (safePath.endsWith("/.DS_Store") || safePath === ".DS_Store") continue;
-    if (content.byteLength > SKILL_BUNDLE_LIMITS.maxFileSizeBytes) {
-      throw new SkillBundleValidationError(`Skill file ${safePath} exceeds the 5 MiB limit.`);
-    }
-    totalUnpacked += content.byteLength;
-    if (totalUnpacked > SKILL_BUNDLE_LIMITS.maxUnpackedSizeBytes) {
-      throw new SkillBundleValidationError("Unpacked Skill archive exceeds the 50 MiB limit.");
-    }
-    if (files.size >= SKILL_BUNDLE_LIMITS.maxFileCount) {
-      throw new SkillBundleValidationError("Skill archive exceeds the 500-file limit.");
-    }
-    files.set(safePath, content);
-  }
+    extract.on("entry", (header, stream, next) => {
+      if (settled) {
+        stream.resume();
+        next();
+        return;
+      }
 
-  return files;
+      if (header.type === "directory") {
+        try {
+          if (header.name && header.name !== "." && header.name !== "./") {
+            assertSafeRelativePath(header.name);
+          }
+        } catch (error) {
+          stream.resume();
+          fail(error);
+          return;
+        }
+        stream.resume();
+        next();
+        return;
+      }
+
+      if (header.type !== "file") {
+        stream.resume();
+        fail(
+          new SkillBundleValidationError(
+            `Unsupported tar entry type '${header.type ?? "unknown"}' for ${header.name}; symlinks and special files are disallowed.`,
+          ),
+        );
+        return;
+      }
+
+      let safePath: string;
+      try {
+        safePath = assertSafeRelativePath(header.name);
+      } catch (error) {
+        stream.resume();
+        fail(error);
+        return;
+      }
+
+      if (safePath.endsWith("/.DS_Store") || safePath === ".DS_Store") {
+        stream.resume();
+        next();
+        return;
+      }
+
+      if ((header.size ?? 0) > SKILL_BUNDLE_LIMITS.maxFileSizeBytes) {
+        stream.resume();
+        fail(new SkillBundleValidationError(`Skill file ${safePath} exceeds the 5 MiB limit.`));
+        return;
+      }
+
+      if (files.size >= SKILL_BUNDLE_LIMITS.maxFileCount) {
+        stream.resume();
+        fail(new SkillBundleValidationError("Skill archive exceeds the 500-file limit."));
+        return;
+      }
+
+      const chunks: Buffer[] = [];
+      let entrySize = 0;
+      stream.on("data", (rawChunk: unknown) => {
+        if (settled) return;
+        const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk as Uint8Array);
+        entrySize += chunk.byteLength;
+        totalUnpacked += chunk.byteLength;
+        if (entrySize > SKILL_BUNDLE_LIMITS.maxFileSizeBytes) {
+          fail(new SkillBundleValidationError(`Skill file ${safePath} exceeds the 5 MiB limit.`));
+          return;
+        }
+        if (totalUnpacked > SKILL_BUNDLE_LIMITS.maxUnpackedSizeBytes) {
+          fail(new SkillBundleValidationError("Unpacked Skill archive exceeds the 50 MiB limit."));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      stream.on("error", fail);
+      stream.on("end", () => {
+        if (settled) return;
+        files.set(safePath, Buffer.concat(chunks));
+        next();
+      });
+    });
+
+    extract.on("error", fail);
+    extract.on("finish", () => {
+      if (settled) return;
+      settled = true;
+      resolve(files);
+    });
+
+    extract.end(tarBuffer);
+  });
 }
 
-function writeTarOctal(target: Buffer, offset: number, length: number, value: number): void {
-  const octal = value.toString(8).padStart(length - 1, "0");
-  target.write(octal.slice(-(length - 1)), offset, length - 1, "ascii");
-  target[offset + length - 1] = 0;
-}
-
-function createTarHeader(entryPath: string, size: number, typeFlag: "0" | "x" = "0"): Buffer {
-  const header = Buffer.alloc(512, 0);
-  const nameBytes = Buffer.from(entryPath, "utf8");
-  if (nameBytes.length <= 100) {
-    nameBytes.copy(header, 0);
-  } else {
-    const slash = entryPath.lastIndexOf("/", 155);
-    if (slash > 0 && entryPath.length - slash - 1 <= 100) {
-      Buffer.from(entryPath.slice(0, slash), "utf8").copy(header, 345, 0, 155);
-      Buffer.from(entryPath.slice(slash + 1), "utf8").copy(header, 0, 0, 100);
-    } else {
-      nameBytes.subarray(0, 100).copy(header, 0);
-    }
-  }
-  writeTarOctal(header, 100, 8, 0o644);
-  writeTarOctal(header, 108, 8, 0);
-  writeTarOctal(header, 116, 8, 0);
-  writeTarOctal(header, 124, 12, size);
-  writeTarOctal(header, 136, 12, 0);
-  header.fill(0x20, 148, 156);
-  header[156] = typeFlag.charCodeAt(0);
-  header.write("ustar\0", 257, 6, "ascii");
-  header.write("00", 263, 2, "ascii");
-
-  let checksum = 0;
-  for (let index = 0; index < 512; index += 1) checksum += header[index] ?? 0;
-  const checksumText = checksum.toString(8).padStart(6, "0");
-  header.write(checksumText, 148, 6, "ascii");
-  header[154] = 0;
-  header[155] = 0x20;
-  return header;
-}
-
-function createPaxPathRecord(entryPath: string): Buffer {
-  const suffix = ` path=${entryPath}\n`;
-  let totalLen = suffix.length + 2;
-  while (true) {
-    const line = `${totalLen}${suffix}`;
-    const byteLen = Buffer.byteLength(line, "utf8");
-    if (byteLen === totalLen) return Buffer.from(line, "utf8");
-    totalLen = byteLen;
-  }
-}
-
-export function buildDeterministicSkillTarGz(
+export async function buildDeterministicSkillTarGz(
   skillId: string,
   relativeFiles: Map<string, Buffer>,
-): Buffer {
+): Promise<Buffer> {
+  const pack = tar.pack();
   const chunks: Buffer[] = [];
-  const sortedPaths = [...relativeFiles.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  pack.on("data", (rawChunk: unknown) => {
+    chunks.push(Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk as Uint8Array));
+  });
+
+  const tarBufferPromise = new Promise<Buffer>((resolve, reject) => {
+    pack.on("end", () => resolve(Buffer.concat(chunks)));
+    pack.on("error", reject);
+  });
+
+  const sortedPaths = [...relativeFiles.keys()].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  const epoch = new Date(0);
   for (const relPath of sortedPaths) {
     const data = relativeFiles.get(relPath)!;
-    const entryPath = `${skillId}/${relPath}`;
-    if (Buffer.byteLength(entryPath, "utf8") > 100) {
-      const paxPayload = createPaxPathRecord(entryPath);
-      const paxPad = (512 - (paxPayload.length % 512)) % 512;
-      chunks.push(createTarHeader(`PaxHeader/${relPath.slice(-80)}`, paxPayload.length, "x"));
-      chunks.push(paxPayload);
-      if (paxPad) chunks.push(Buffer.alloc(paxPad, 0));
-    }
-    chunks.push(createTarHeader(entryPath, data.length, "0"));
-    chunks.push(data);
-    const pad = (512 - (data.length % 512)) % 512;
-    if (pad) chunks.push(Buffer.alloc(pad, 0));
+    pack.entry(
+      {
+        name: `${skillId}/${relPath}`,
+        size: data.length,
+        mode: 0o644,
+        uid: 0,
+        gid: 0,
+        mtime: epoch,
+        uname: "",
+        gname: "",
+      },
+      data,
+    );
   }
-  chunks.push(Buffer.alloc(1024, 0));
-  const tarBuffer = Buffer.concat(chunks);
+  pack.finalize();
+
+  const tarBuffer = await tarBufferPromise;
   const gzipped = gzipSync(tarBuffer, { level: 9 });
   // Normalize gzip header mtime (bytes 4..7) and OS byte (byte 9 = 255) for cross-platform determinism.
   if (gzipped.length >= 10) {
@@ -345,8 +325,8 @@ export function buildDeterministicSkillTarGz(
   return gzipped;
 }
 
-export function extractSkillMarkdownFromArchive(archive: Uint8Array): string {
-  const files = extractTarGzFiles(archive);
+export async function extractSkillMarkdownFromArchive(archive: Uint8Array): Promise<string> {
+  const files = await extractTarGzFiles(archive);
   for (const [filePath, data] of files) {
     if (filePath === "SKILL.md" || /^[^/]+\/SKILL\.md$/.test(filePath)) {
       return data.toString("utf8");
@@ -355,18 +335,18 @@ export function extractSkillMarkdownFromArchive(archive: Uint8Array): string {
   throw new SkillBundleValidationError("Skill archive does not contain SKILL.md.");
 }
 
-export function packageUploadedSkill(input: {
+export async function packageUploadedSkill(input: {
   fileName: string;
   content: Buffer;
   versionOverride?: string;
-}): PackagedSkillBundle {
+}): Promise<PackagedSkillBundle> {
   const lowerName = input.fileName.toLowerCase();
   const isGzipMagic = input.content.length >= 2 && input.content[0] === 0x1f && input.content[1] === 0x8b;
   const isArchive = isGzipMagic || lowerName.endsWith(".tar.gz") || lowerName.endsWith(".tgz");
 
   const relativeFiles = new Map<string, Buffer>();
   if (isArchive) {
-    const extracted = extractTarGzFiles(input.content);
+    const extracted = await extractTarGzFiles(input.content);
     if (extracted.size === 0) {
       throw new SkillBundleValidationError("Skill archive is empty.");
     }
@@ -411,7 +391,7 @@ export function packageUploadedSkill(input: {
     throw new SkillBundleValidationError("Unpacked Skill exceeds the 50 MiB limit.");
   }
 
-  const archive = buildDeterministicSkillTarGz(skillId, relativeFiles);
+  const archive = await buildDeterministicSkillTarGz(skillId, relativeFiles);
   if (archive.byteLength > SKILL_BUNDLE_LIMITS.maxArchiveSizeBytes) {
     throw new SkillBundleValidationError("Compressed Skill archive exceeds the 10 MiB limit.");
   }

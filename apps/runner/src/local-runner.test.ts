@@ -4,10 +4,8 @@ import { LocalOpenShellRunner } from "./local-runner.js";
 import { runCommand } from "./nemoclaw.js";
 import {
   DELETION_OUTCOME,
-  encodeBytesField,
-  encodeStringField,
-  encodeVarintField,
   GRPC_STATUS,
+  openShellProto,
   setOpenShellGrpcTransportForTests,
 } from "./openshell-grpc-client.js";
 import { setRunnerConfigForTests } from "./runner-config.js";
@@ -30,10 +28,15 @@ function fakeOpenShell() {
   const health = { ready: false, phaseCode: 2 };
   setOpenShellGrpcTransportForTests(async (_endpoint, methodPath) => {
     if (methodPath.endsWith("/GetSandbox")) {
-      const meta = encodeStringField(2, "codex-agent");
-      const status = encodeVarintField(6, health.phaseCode);
-      const sandbox = Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
-      return { status: GRPC_STATUS.OK, message: "", payload: encodeBytesField(1, sandbox) };
+      return {
+        status: GRPC_STATUS.OK,
+        message: "",
+        payload: Buffer.from(
+          openShellProto.GetSandboxResponse.encode({
+            sandbox: { metadata: { name: "codex-agent" }, status: { phase: health.phaseCode } },
+          }).finish(),
+        ),
+      };
     }
     throw new Error(`Unexpected gRPC call: ${methodPath}`);
   });
@@ -90,7 +93,9 @@ describe("Idempotent Sandbox deletion and correlated logging", () => {
       return {
         status: GRPC_STATUS.OK,
         message: "",
-        payload: encodeVarintField(2, DELETION_OUTCOME.ALREADY_ABSENT),
+        payload: Buffer.from(
+          openShellProto.DeleteResponse.encode({ outcome: DELETION_OUTCOME.ALREADY_ABSENT }).finish(),
+        ),
       };
     });
 
@@ -144,15 +149,22 @@ describe("Batch sandbox list singleflight and TTL cache", () => {
       if (methodPath.endsWith("/ListSandboxes")) {
         listCalls += 1;
         await new Promise((resolve) => setTimeout(resolve, 15));
-        const meta = encodeStringField(2, "ti-cached001");
-        const status = encodeVarintField(6, 2);
-        const sb = Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
-        return { status: GRPC_STATUS.OK, message: "", payload: encodeBytesField(1, sb) };
+        return {
+          status: GRPC_STATUS.OK,
+          message: "",
+          payload: Buffer.from(
+            openShellProto.ListSandboxesResponse.encode({
+              sandboxes: [{ metadata: { name: "ti-cached001" }, status: { phase: 2 } }],
+            }).finish(),
+          ),
+        };
       }
       return {
         status: GRPC_STATUS.OK,
         message: "",
-        payload: encodeVarintField(2, DELETION_OUTCOME.COMPLETED),
+        payload: Buffer.from(
+          openShellProto.DeleteResponse.encode({ outcome: DELETION_OUTCOME.COMPLETED }).finish(),
+        ),
       };
     });
 

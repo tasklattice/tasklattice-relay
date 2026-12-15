@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { decodeJwt } from "jose";
 import type {
   ExternalRoleBindingInput,
   ExternalRoleBindingView,
@@ -306,18 +307,10 @@ export async function revokeExternalRoleBinding(
 }
 
 function parseJwtPayload(idToken: string): Record<string, unknown> {
-  const encoded = idToken.split(".")[1];
-  if (!encoded) throw new Error("The SSO ID token is malformed.");
   try {
-    const payload = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf8"),
-    );
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new Error("invalid payload");
-    }
-    return payload as Record<string, unknown>;
+    return decodeJwt(idToken) as Record<string, unknown>;
   } catch {
-    throw new Error("The SSO ID token payload is not valid JSON.");
+    throw new Error("The SSO ID token is malformed.");
   }
 }
 

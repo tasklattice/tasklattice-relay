@@ -19,7 +19,9 @@
   },
   "dependencies": {
     "@tali/contracts": "0.1.0",
+    "lru-cache": "^11.6.0",
     "node-pty": "^1.1.0",
+    "protobufjs": "^8.8.1",
     "yaml": "^2.8.1",
     "zod": "^4.4.3"
   },
