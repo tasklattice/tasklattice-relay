@@ -284,20 +284,50 @@ function decodeServiceEndpointResponse(buf: Buffer): GrpcServiceEndpoint {
 // HTTP/2 gRPC session pool + framing
 // ---------------------------------------------------------------------------
 
+const MAX_POOLED_SESSIONS = 64;
+const IDLE_SESSION_TIMEOUT_MS = 300_000;
+const MAX_GRPC_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 const sessionPool = new Map<string, http2.ClientHttp2Session>();
+
+function evictSession(origin: string, session: http2.ClientHttp2Session): void {
+  if (sessionPool.get(origin) === session) {
+    sessionPool.delete(origin);
+  }
+}
 
 function getHttp2Session(endpoint: string): http2.ClientHttp2Session {
   const origin = new URL(endpoint).origin;
   const existing = sessionPool.get(origin);
   if (existing && !existing.closed && !existing.destroyed) {
+    // Refresh LRU order on reuse.
+    sessionPool.delete(origin);
+    sessionPool.set(origin, existing);
     return existing;
+  }
+  if (sessionPool.size >= MAX_POOLED_SESSIONS) {
+    const oldest = sessionPool.entries().next().value;
+    if (oldest) {
+      sessionPool.delete(oldest[0]);
+      try {
+        oldest[1].close();
+      } catch {
+        // Ignore close errors on evicted sessions.
+      }
+    }
   }
   const session = http2.connect(origin);
   // Never keep Node test runners or CLI processes alive on idle pooled sockets.
   session.unref();
-  const evict = () => {
-    if (sessionPool.get(origin) === session) sessionPool.delete(origin);
-  };
+  const evict = () => evictSession(origin, session);
+  session.setTimeout(IDLE_SESSION_TIMEOUT_MS, () => {
+    evict();
+    try {
+      session.close();
+    } catch {
+      // Ignore idle close errors.
+    }
+  });
   session.once("close", evict);
   session.once("error", evict);
   session.once("goaway", evict);
@@ -343,6 +373,28 @@ function decodeGrpcMessageHeader(raw: string | string[] | undefined): string {
   }
 }
 
+function openRequestStream(
+  endpoint: string,
+  methodPath: string,
+): { session: http2.ClientHttp2Session; req: http2.ClientHttp2Stream } {
+  const origin = new URL(endpoint).origin;
+  const headers = {
+    ":method": "POST",
+    ":path": methodPath,
+    "content-type": "application/grpc",
+    te: "trailers",
+  };
+  let session = getHttp2Session(endpoint);
+  try {
+    return { session, req: session.request(headers) };
+  } catch {
+    // Retry once with a fresh session if the pooled session closed concurrently.
+    evictSession(origin, session);
+    session = getHttp2Session(endpoint);
+    return { session, req: session.request(headers) };
+  }
+}
+
 const defaultHttp2UnaryTransport: GrpcUnaryTransport = (
   endpoint,
   methodPath,
@@ -350,46 +402,11 @@ const defaultHttp2UnaryTransport: GrpcUnaryTransport = (
   timeoutMs,
 ) =>
   new Promise<GrpcUnaryResult>((resolve, reject) => {
-    const session = getHttp2Session(endpoint);
-    const req = session.request({
-      ":method": "POST",
-      ":path": methodPath,
-      "content-type": "application/grpc",
-      te: "trailers",
-    });
-
-    let settled = false;
-    let headers: http2.IncomingHttpHeaders = {};
-    let trailers: http2.IncomingHttpHeaders = {};
-    const chunks: Buffer[] = [];
-
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      req.close(http2.constants.NGHTTP2_CANCEL);
-      reject(
-        new OpenShellGrpcError(
-          methodPath,
-          GRPC_STATUS.DEADLINE_EXCEEDED,
-          `OpenShell gRPC ${methodPath} timed out after ${timeoutMs}ms`,
-        ),
-      );
-    }, timeoutMs);
-    timer.unref();
-
-    req.on("response", (incoming) => {
-      headers = incoming;
-    });
-    req.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    req.on("trailers", (incoming) => {
-      trailers = incoming;
-    });
-    req.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+    let session: http2.ClientHttp2Session;
+    let req: http2.ClientHttp2Stream;
+    try {
+      ({ session, req } = openRequestStream(endpoint, methodPath));
+    } catch (error) {
       reject(
         new OpenShellGrpcError(
           methodPath,
@@ -397,11 +414,82 @@ const defaultHttp2UnaryTransport: GrpcUnaryTransport = (
           error instanceof Error ? error.message : String(error),
         ),
       );
+      return;
+    }
+
+    let settled = false;
+    let headers: http2.IncomingHttpHeaders = {};
+    let trailers: http2.IncomingHttpHeaders = {};
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      session.off("error", onSessionError);
+      session.off("close", onSessionClose);
+    };
+
+    const fail = (code: number, message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new OpenShellGrpcError(methodPath, code, message));
+    };
+
+    const onSessionError = (error: unknown) => {
+      fail(GRPC_STATUS.UNAVAILABLE, error instanceof Error ? error.message : String(error));
+    };
+
+    const onSessionClose = () => {
+      fail(GRPC_STATUS.UNAVAILABLE, `OpenShell gRPC session closed during ${methodPath}`);
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      try {
+        req.close(http2.constants.NGHTTP2_CANCEL);
+      } catch {
+        // Stream may already be closed.
+      }
+      fail(
+        GRPC_STATUS.DEADLINE_EXCEEDED,
+        `OpenShell gRPC ${methodPath} timed out after ${timeoutMs}ms`,
+      );
+    }, timeoutMs);
+    timer.unref();
+
+    session.on("error", onSessionError);
+    session.on("close", onSessionClose);
+
+    req.on("response", (incoming) => {
+      headers = incoming;
+    });
+    req.on("data", (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_GRPC_RESPONSE_BYTES) {
+        try {
+          req.close(http2.constants.NGHTTP2_CANCEL);
+        } catch {
+          // Ignore close errors.
+        }
+        fail(
+          GRPC_STATUS.RESOURCE_EXHAUSTED,
+          `OpenShell gRPC ${methodPath} response exceeded ${MAX_GRPC_RESPONSE_BYTES} bytes`,
+        );
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("trailers", (incoming) => {
+      trailers = incoming;
+    });
+    req.on("error", (error) => {
+      fail(GRPC_STATUS.UNAVAILABLE, error instanceof Error ? error.message : String(error));
     });
     req.on("end", () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       const rawStatus = trailers["grpc-status"] ?? headers["grpc-status"];
       const status = rawStatus !== undefined ? Number(rawStatus) : GRPC_STATUS.UNKNOWN;
       const message = decodeGrpcMessageHeader(

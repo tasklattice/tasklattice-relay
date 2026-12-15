@@ -1,5 +1,7 @@
+import net from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  closeOpenShellGrpcSessions,
   DELETION_OUTCOME,
   encodeBytesField,
   encodeStringField,
@@ -33,6 +35,7 @@ function buildSandboxBytes(name: string, phaseCode: number, id = "sb-1"): Buffer
 
 afterEach(() => {
   setOpenShellGrpcTransportForTests();
+  closeOpenShellGrpcSessions();
 });
 
 describe("OpenShell HTTP/2 gRPC client", () => {
@@ -166,5 +169,21 @@ describe("OpenShell HTTP/2 gRPC client", () => {
         url: "http://tp-test--ti-alpha--webui.openshell.localhost:8080/",
       },
     ]);
+  });
+
+  it("rejects immediately with UNAVAILABLE on connection refusal instead of waiting for timeout", async () => {
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as net.AddressInfo).port;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+
+    const startedAt = Date.now();
+    await expect(
+      grpcHealth(`http://127.0.0.1:${port}`, 10_000),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof OpenShellGrpcError && err.code === GRPC_STATUS.UNAVAILABLE,
+    );
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
   });
 });

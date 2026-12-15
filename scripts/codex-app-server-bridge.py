@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,6 +19,15 @@ import time
 import uuid
 
 _LOG_LOCK = threading.Lock()
+MAX_CACHED_THREADS = 200
+MAX_CACHED_TASKS = 200
+
+
+def _put_nowait_safe(q: queue.Queue[dict], item: dict) -> None:
+    try:
+        q.put_nowait(item)
+    except queue.Full:
+        pass
 
 
 def _log(level: str, component: str, message: str) -> None:
@@ -34,6 +45,12 @@ def _preview(text: str, limit: int = 120) -> str:
 
 
 def codex_binary() -> str:
+    override = os.environ.get('TALI_CODEX_BIN')
+    if override and os.path.isfile(override) and os.access(override, os.X_OK):
+        return override
+    discovered = shutil.which('codex')
+    if discovered:
+        return discovered
     matches = sorted(
         Path('/opt/fabric/lib').glob('python*/site-packages/codex_cli_bin/bin/codex')
     )
@@ -54,8 +71,8 @@ class CodexAppServerClient:
         self._next_id = 1
         self._pending: dict[int, queue.Queue[dict]] = {}
         self._subscribers: dict[str, list[queue.Queue[dict]]] = {}
-        self._threads: dict[str, dict] = {}
-        self._tasks: dict[str, dict] = {}
+        self._threads: OrderedDict[str, dict] = OrderedDict()
+        self._tasks: OrderedDict[str, dict] = OrderedDict()
         self._ready = False
         self._closed = False
         self._proc: subprocess.Popen[str] | None = None
@@ -68,7 +85,7 @@ class CodexAppServerClient:
         env['CODEX_HOME'] = self.codex_home
         binary = codex_binary()
         _log('INFO', 'codex-bridge', f'starting codex app-server workspace={self.workspace}')
-        self._proc = subprocess.Popen(
+        proc = subprocess.Popen(
             [binary, 'app-server', '--listen', 'stdio://'],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -77,16 +94,19 @@ class CodexAppServerClient:
             env=env,
             text=True,
             bufsize=1,
+            start_new_session=True,
         )
-        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._proc = proc
+        self._reader = threading.Thread(target=self._read_loop, args=(proc,), daemon=True)
         self._reader.start()
-        self._stderr_reader = threading.Thread(target=self._read_stderr_loop, daemon=True)
+        self._stderr_reader = threading.Thread(target=self._read_stderr_loop, args=(proc,), daemon=True)
         self._stderr_reader.start()
         self._initialize()
 
-    def _read_stderr_loop(self) -> None:
-        assert self._proc is not None and self._proc.stderr is not None
-        for raw_line in self._proc.stderr:
+    def _read_stderr_loop(self, proc: subprocess.Popen[str]) -> None:
+        if proc.stderr is None:
+            return
+        for raw_line in proc.stderr:
             line = raw_line.rstrip('\r\n')
             if line:
                 _log('INFO', 'codex-app-server', line)
@@ -119,11 +139,17 @@ class CodexAppServerClient:
         self._proc = None
         self._ready = False
         if proc and proc.poll() is None:
-            proc.terminate()
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                proc.terminate()
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
                 proc.wait()
 
     def restart(self) -> None:
@@ -186,9 +212,10 @@ class CodexAppServerClient:
             if listeners == []:
                 self._subscribers.pop(thread_id, None)
 
-    def _read_loop(self) -> None:
-        assert self._proc is not None and self._proc.stdout is not None
-        for raw_line in self._proc.stdout:
+    def _read_loop(self, proc: subprocess.Popen[str]) -> None:
+        if proc.stdout is None:
+            return
+        for raw_line in proc.stdout:
             line = raw_line.strip()
             if not line:
                 continue
@@ -212,9 +239,9 @@ class CodexAppServerClient:
 
             if 'id' in msg:
                 with self._lock:
-                    waiter = self._pending.get(msg['id'])
+                    waiter = self._pending.get(msg['id']) if self._proc is proc else None
                 if waiter is not None:
-                    waiter.put(msg)
+                    _put_nowait_safe(waiter, msg)
                 continue
 
             method = msg.get('method', '')
@@ -222,29 +249,44 @@ class CodexAppServerClient:
             thread_id = params.get('threadId')
             if thread_id:
                 with self._lock:
-                    listeners = list(self._subscribers.get(thread_id, []))
+                    listeners = list(self._subscribers.get(thread_id, [])) if self._proc is proc else []
                 for q in listeners:
-                    q.put({'method': method, 'params': params})
+                    _put_nowait_safe(q, {'method': method, 'params': params})
 
-        # Unblock any waiting calls when stdout closes.
+        # Unblock waiting calls only if this exiting process is still active.
+        # Snapshot outside the lock so queue notifications can never deadlock.
         with self._lock:
-            for waiter in self._pending.values():
-                waiter.put({'error': {'message': 'codex app-server exited'}})
-            for listeners in self._subscribers.values():
-                for q in listeners:
-                    q.put({'method': '__closed__', 'params': {}})
+            if self._proc is not proc:
+                return
+            pending_waiters = list(self._pending.values())
+            subscriber_queues = [q for listeners in self._subscribers.values() for q in listeners]
+        for waiter in pending_waiters:
+            _put_nowait_safe(waiter, {'error': {'message': 'codex app-server exited'}})
+        for q in subscriber_queues:
+            _put_nowait_safe(q, {'method': '__closed__', 'params': {}})
+
+    def _record_thread(self, thread_id: str, metadata: dict) -> None:
+        with self._lock:
+            self._threads[thread_id] = metadata
+            self._threads.move_to_end(thread_id)
+            while len(self._threads) > MAX_CACHED_THREADS:
+                self._threads.popitem(last=False)
 
     def ensure_thread(self, thread_id: str | None = None) -> str:
         if thread_id:
-            if thread_id in self._threads:
+            with self._lock:
+                cached = thread_id in self._threads
+                if cached:
+                    self._threads.move_to_end(thread_id)
+            if cached:
                 return thread_id
             res = self.request('thread/resume', {'threadId': thread_id}, timeout=30)
             resolved_id = (res.get('thread') or {}).get('id') or thread_id
-            self._threads[resolved_id] = {
+            self._record_thread(resolved_id, {
                 'id': resolved_id,
                 'cwd': self.workspace,
                 'updatedAt': time.time(),
-            }
+            })
             _log('INFO', 'codex', f'thread resumed thread_id={resolved_id}')
             return resolved_id
 
@@ -261,20 +303,22 @@ class CodexAppServerClient:
         created_id = thread.get('id')
         if not created_id:
             raise RuntimeError('codex app-server did not return a thread id')
-        self._threads[created_id] = {
+        self._record_thread(created_id, {
             'id': created_id,
             'cwd': self.workspace,
             'createdAt': time.time(),
             'updatedAt': time.time(),
-        }
+        })
         _log('INFO', 'codex', f'thread started thread_id={created_id}')
         return created_id
 
     def list_threads(self) -> list[dict]:
-        return list(self._threads.values())
+        with self._lock:
+            return list(self._threads.values())
 
     def get_task(self, task_id: str) -> dict | None:
-        return self._tasks.get(task_id)
+        with self._lock:
+            return self._tasks.get(task_id)
 
     def run_turn(
         self,
@@ -392,7 +436,10 @@ class CodexAppServerClient:
 
             duration_ms = int((time.monotonic() - started_at) * 1000)
             text = ''.join(deltas).strip() or '\n\n'.join(completed_messages).strip()
-            self._threads[resolved_thread]['updatedAt'] = time.time()
+            with self._lock:
+                if resolved_thread in self._threads:
+                    self._threads[resolved_thread]['updatedAt'] = time.time()
+                    self._threads.move_to_end(resolved_thread)
             _log(
                 'ERROR' if status != 'completed' else 'INFO',
                 'codex',
@@ -411,10 +458,11 @@ class CodexAppServerClient:
             return result
 
     def save_task(self, task_id: str, task: dict) -> dict:
-        self._tasks[task_id] = task
-        if len(self._tasks) > 200:
-            oldest = next(iter(self._tasks))
-            self._tasks.pop(oldest, None)
+        with self._lock:
+            self._tasks[task_id] = task
+            self._tasks.move_to_end(task_id)
+            while len(self._tasks) > MAX_CACHED_TASKS:
+                self._tasks.popitem(last=False)
         return task
 
 

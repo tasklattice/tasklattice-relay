@@ -489,6 +489,68 @@ class FabricConfigurationTests(unittest.TestCase):
                 ('POST', '/internal/reload'),
             ])
 
+    def test_binary_resolution_prefers_env_and_path_before_private_glob(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_bin = Path(tmp) / 'codex'
+            fake_bin.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+            fake_bin.chmod(0o755)
+            with patch.dict(os.environ, {'TALI_CODEX_BIN': str(fake_bin)}, clear=False):
+                self.assertEqual(runtime.codex_binary(), str(fake_bin))
+            with patch.dict(os.environ, {}, clear=False), \
+                    patch.object(runtime.shutil, 'which', return_value='/usr/local/bin/claude'):
+                os.environ.pop('TALI_CLAUDE_BIN', None)
+                self.assertEqual(runtime.claude_binary(), '/usr/local/bin/claude')
+
+    def test_codex_bridge_read_loop_does_not_deadlock_or_poison_restarted_proc(self):
+        bridge_spec = importlib.util.spec_from_file_location(
+            'codex_bridge',
+            Path(__file__).parents[1] / 'codex-app-server-bridge.py',
+        )
+        bridge = importlib.util.module_from_spec(bridge_spec)
+        bridge_spec.loader.exec_module(bridge)
+
+        import io
+        import queue
+        import threading
+
+        client = object.__new__(bridge.CodexAppServerClient)
+        client.workspace = '/sandbox/workspace'
+        client._lock = threading.Lock()
+        client._write_lock = threading.Lock()
+        client._turn_lock = threading.Lock()
+        client._pending = {}
+        client._subscribers = {}
+        client._threads = bridge.OrderedDict()
+        client._tasks = bridge.OrderedDict()
+
+        class FakeProc:
+            def __init__(self, lines):
+                self.stdout = io.StringIO(lines)
+
+        # Case 1: full maxsize=1 waiter must not deadlock when stdout reaches EOF
+        old_proc = FakeProc('')
+        client._proc = old_proc
+        full_waiter = queue.Queue(maxsize=1)
+        full_waiter.put({'result': 'already-delivered'})
+        client._pending[1] = full_waiter
+        client._read_loop(old_proc)
+        self.assertEqual(full_waiter.get_nowait(), {'result': 'already-delivered'})
+
+        # Case 2: exiting old proc must NOT fail pending requests of a restarted new proc
+        new_proc = FakeProc('')
+        client._proc = new_proc
+        fresh_waiter = queue.Queue(maxsize=1)
+        client._pending = {2: fresh_waiter}
+        client._read_loop(old_proc)
+        self.assertTrue(fresh_waiter.empty())
+
+        # Case 3: _threads LRU stays bounded at MAX_CACHED_THREADS
+        for i in range(bridge.MAX_CACHED_THREADS + 25):
+            client._record_thread(f'th-{i}', {'id': f'th-{i}'})
+        self.assertEqual(len(client.list_threads()), bridge.MAX_CACHED_THREADS)
+        self.assertNotIn('th-0', client._threads)
+        self.assertIn(f'th-{bridge.MAX_CACHED_THREADS + 24}', client._threads)
+
 
 if __name__ == '__main__':
     unittest.main()

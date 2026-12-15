@@ -2,13 +2,51 @@
 """Relay's process boundary for the pinned public fabric-agent-ctl protocol."""
 from __future__ import annotations
 
+import os
+import sys
+
+# Fast zero-heavy-import path for frequent `tali-fabric check` readiness probes.
+if __name__ == '__main__' and len(sys.argv) == 2 and sys.argv[1] == 'check':
+    import http.client
+    import json
+    import subprocess
+    try:
+        with open('/sandbox/.tali/runtime.json', 'r', encoding='utf-8') as _f:
+            _handle = json.load(_f)
+        if not isinstance(_handle, dict) or not _handle.get('runtime_id'):
+            raise RuntimeError('Fabric runtime is not started')
+        if _handle['runtime_id'] != 'codex-app-server-bridge':
+            _env = os.environ.copy()
+            _env['FABRIC_HOST_SOCKET'] = '/sandbox/.tali/fabric.sock'
+            _proc = subprocess.run(
+                ['/opt/fabric/bin/fabric-agent-ctl', 'check', '--agent', 'main',
+                 '--runtime-id', str(_handle['runtime_id']), '--ready'],
+                capture_output=True, text=True, timeout=15, env=_env,
+            )
+            if _proc.returncode != 0:
+                raise RuntimeError(_proc.stderr.strip() or 'Fabric control command failed')
+            if json.loads(_proc.stdout).get('outcome') != 'passed':
+                raise RuntimeError('Fabric runtime is not ready')
+        if _handle.get('serving_mode') in ('service', 'hybrid'):
+            _conn = http.client.HTTPConnection('127.0.0.1', int(_handle.get('service_port', 18789)), timeout=5)
+            try:
+                _conn.request('GET', '/health')
+                _resp = _conn.getresponse()
+                _resp.read()
+                if _resp.status != 200:
+                    raise RuntimeError(f'Codex service bridge unhealthy: HTTP {_resp.status}')
+            finally:
+                _conn.close()
+        sys.exit(0)
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as _err:
+        sys.exit(f'TaskLattice Fabric runtime failed: {_err}')
+
 import base64
 from datetime import datetime, timezone
 import hashlib
 import http.client
 import io
 import json
-import os
 from pathlib import Path
 import re
 import secrets
@@ -16,7 +54,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import tarfile
 import threading
 import time
@@ -225,6 +262,12 @@ def codex_tui_config(options, environment=None, bound_mcp_servers=None):
 
 
 def codex_binary():
+    override = os.environ.get('TALI_CODEX_BIN')
+    if override and os.path.isfile(override) and os.access(override, os.X_OK):
+        return override
+    discovered = shutil.which('codex')
+    if discovered:
+        return discovered
     matches = sorted(Path('/opt/fabric/lib').glob('python*/site-packages/codex_cli_bin/bin/codex'))
     if matches:
         return str(matches[0])
@@ -232,6 +275,12 @@ def codex_binary():
 
 
 def claude_binary():
+    override = os.environ.get('TALI_CLAUDE_BIN')
+    if override and os.path.isfile(override) and os.access(override, os.X_OK):
+        return override
+    discovered = shutil.which('claude')
+    if discovered:
+        return discovered
     matches = sorted(Path('/opt/fabric/lib').glob('python*/site-packages/claude_agent_sdk/_bundled/claude'))
     if matches:
         return str(matches[0])
@@ -1144,7 +1193,6 @@ def serve(options):
         key, value = telemetry.read_text().strip().split('=', 1)
         if key != 'TALI_RUN_TELEMETRY_ENDPOINT_B64': raise ValueError('Invalid telemetry environment')
         os.environ['TALI_RUN_TELEMETRY_ENDPOINT'] = endpoint(base64.b64decode(value, validate=True).decode())
-        telemetry.unlink()
     instructions = (ROOT / 'tali/AGENTS.md').read_text()
     skill_paths = materialize_skills(options, os.environ)
     bound_mcp_servers = fetch_bound_mcp_servers(options, os.environ)
@@ -1189,12 +1237,22 @@ def serve(options):
     children = []
     stopping = False
     log_stop = threading.Event()
+    def _signal_child(child, sig):
+        if child.poll() is not None:
+            return
+        try:
+            os.killpg(child.pid, sig)
+        except OSError:
+            if sig == signal.SIGKILL:
+                child.kill()
+            else:
+                child.terminate()
     def stop(_signal, _frame):
         nonlocal stopping
         stopping = True
         log_stop.set()
         for child in reversed(children):
-            if child.poll() is None: child.terminate()
+            _signal_child(child, signal.SIGTERM)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     serving_mode = options.get('servingMode', 'interactive')
@@ -1214,7 +1272,7 @@ def serve(options):
             # Clear any stale Unix socket left on the persistent /sandbox volume
             # after an abrupt Pod termination so we wait for the new host process.
             socket_path.unlink(missing_ok=True)
-            children.append(subprocess.Popen([CTL, 'serve']))
+            children.append(subprocess.Popen([CTL, 'serve'], start_new_session=True))
             deadline = time.monotonic() + 30
             while not socket_path.exists():
                 if stopping or children[0].poll() is not None or time.monotonic() > deadline:
@@ -1248,7 +1306,7 @@ def serve(options):
                     '--listen-port', str(port), '--upstream-port', str(upstream), '--secret-file', str(secret),
                     '--parent-pid', str(os.getpid())]
             if options['dashboardOrigin'].startswith('https:'): args.append('--secure-cookie')
-            children.append(subprocess.Popen(args))
+            children.append(subprocess.Popen(args, start_new_session=True))
             _log('INFO', 'tali-fabric', f'hermes webui proxy started port={port} upstream={upstream}')
         elif codex_bridge_only:
             # Service and hybrid Codex runs use a single codex app-server owned by the
@@ -1264,24 +1322,25 @@ def serve(options):
                 '--workspace', str(ROOT / 'workspace'),
                 '--parent-pid', str(os.getpid()),
             ]
-            bridge_proc = subprocess.Popen(bridge_args)
+            bridge_proc = subprocess.Popen(bridge_args, start_new_session=True)
             children.append(bridge_proc)
             bridge_deadline = time.monotonic() + 30
             bridge_ready = False
             while time.monotonic() < bridge_deadline and not stopping:
                 if bridge_proc.poll() is not None:
                     raise RuntimeError('Codex App-Server bridge exited during startup')
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
                 try:
-                    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
                     conn.request('GET', '/health')
                     resp = conn.getresponse()
                     resp.read()
-                    conn.close()
                     if resp.status == 200:
                         bridge_ready = True
                         break
                 except OSError:
                     pass
+                finally:
+                    conn.close()
                 time.sleep(0.25)
             if not bridge_ready:
                 raise RuntimeError('Codex App-Server bridge did not become ready')
@@ -1303,7 +1362,9 @@ def serve(options):
         stop(None, None)
         for child in reversed(children):
             try: child.wait(timeout=30)
-            except subprocess.TimeoutExpired: child.kill(); child.wait()
+            except subprocess.TimeoutExpired:
+                _signal_child(child, signal.SIGKILL)
+                child.wait()
         Path(os.environ['FABRIC_HOST_SOCKET']).unlink(missing_ok=True)
 
 

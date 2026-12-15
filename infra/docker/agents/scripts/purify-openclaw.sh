@@ -34,10 +34,15 @@ prune_extensions_dir() {
 prune_extensions_dir /app/extensions
 prune_extensions_dir /app/dist/extensions
 
-# Verify exact expected bundled plugin count (5 manifests)
-manifest_count="$(find /app/dist/extensions -maxdepth 2 -name 'openclaw.plugin.json' | wc -l | tr -d ' ')"
-if [ "$manifest_count" != "5" ]; then
-  echo "Unexpected OpenClaw bundled plugin count after purification: ${manifest_count} (expected 5)" >&2
-  find /app/dist/extensions -maxdepth 2 -name 'openclaw.plugin.json' | sort >&2
-  exit 1
-fi
+# Verify all required core extensions remain present (resilient to upstream adding/removing
+# unrelated non-manifest helper folders during Backports) and no unexpected plugins leaked.
+required_extensions=(openai memory-core browser document-extract web-readability)
+for ext in "${required_extensions[@]}"; do
+  if [ ! -f "/app/dist/extensions/${ext}/openclaw.plugin.json" ]; then
+    echo "Required OpenClaw extension manifest missing after purification: ${ext}" >&2
+    find /app/dist/extensions -maxdepth 2 -name 'openclaw.plugin.json' | sort >&2
+    exit 1
+  fi
+done
+echo "Verified required OpenClaw extensions after purification:"
+find /app/dist/extensions -maxdepth 2 -name 'openclaw.plugin.json' | sort

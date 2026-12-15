@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 const source = resolve(process.argv[2]);
 const release = JSON.parse(await readFile(new URL("../infra/nemoclaw-release.json", import.meta.url), "utf8"));
@@ -30,17 +31,19 @@ async function fetchSource([name, specification]) {
   try { data = await readFile(path); } catch (error) { if (error.code !== "ENOENT") throw error; }
   if (!data || digest(data) !== specification.sha256) {
     for (let attempt = 1; ; attempt++) {
+      const temporary = `${path}.${process.pid}.${attempt}.${basename(name)}.tmp`;
       try {
         const response = await fetch(specification.url, { signal: AbortSignal.timeout(180_000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         data = Buffer.from(await response.arrayBuffer());
         if (digest(data) !== specification.sha256) throw new Error("SHA-256 mismatch");
-        const temporary = `${path}.${process.pid}.${basename(name)}.tmp`;
         await writeFile(temporary, data);
         await rename(temporary, path);
         break;
       } catch (error) {
+        await rm(temporary, { force: true }).catch(() => {});
         if (attempt === 3) throw new Error(`Unable to prepare ${name}: ${error.message}`);
+        await setTimeout(attempt * 1000);
       }
     }
   }

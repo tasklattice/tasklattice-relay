@@ -379,7 +379,9 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
   try {
     const projectStore = new ProjectStore(projectId, database);
     // Batch all precondition lookups into a single parallel round-trip.
-    const [project, existingByKey, activeAgents, routings, skillRows, ownerUser, fallbackAdmin] =
+    // Query matching agent name directly in PostgreSQL JSONB instead of pulling
+    // every Agent payload in the project into Node memory.
+    const [project, existingByKey, existingByName, routings, skillRows, ownerUser, fallbackAdmin] =
       await Promise.all([
         database.project.findFirst({
           where: { id: projectId, deletedAt: null },
@@ -389,10 +391,14 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
           where: { projectId, creationIdempotencyKey: K8S_READONLY_CARD_ID },
           select: { id: true },
         }),
-        database.agentRecord.findMany({
-          where: { projectId, deletedAt: null },
-          select: { id: true, payload: true },
-        }),
+        database.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM tasklattice.agents
+          WHERE project_id = ${projectId}
+            AND deleted_at IS NULL
+            AND payload->>'name' = ${K8S_READONLY_CARD_ID}
+          LIMIT 1
+        `,
         projectStore.listModelRoutings(),
         database.skillRecord.findMany({
           where: { projectId, deletedAt: null, id: { in: [...K8S_READONLY_SKILLS] } },
@@ -405,14 +411,7 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
         }),
       ]);
 
-    if (!project || existingByKey) return false;
-    if (
-      activeAgents.some(
-        (row) => (row.payload as { name?: unknown } | null)?.name === K8S_READONLY_CARD_ID,
-      )
-    ) {
-      return false;
-    }
+    if (!project || existingByKey || existingByName.length > 0) return false;
 
     const readyRouting =
       routings.find((routing) => routing.status === "READY" && routing.isDefault)
