@@ -335,6 +335,21 @@ ports:
 {{- else -}}{{ toJson . }}{{- end -}}
 {{- end }}
 
+{{- define "tali.k8sReadonlyMcpEnabled" -}}
+{{- $cfg := .Values.k8sReadonlyMcp | default dict -}}
+{{- if hasKey $cfg "enabled" -}}
+{{- $cfg.enabled -}}
+{{- else -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- define "tali.k8sReadonlyMcpPort" -}}
+{{- $cfg := .Values.k8sReadonlyMcp | default dict -}}
+{{- $svc := $cfg.service | default dict -}}
+{{- default 8080 $svc.port -}}
+{{- end }}
+
 {{- define "tali.controlConfig" -}}
 {{- if not .Values.control.publicUrls -}}
 {{- fail "control.publicUrls must contain at least one allowed origin" -}}
@@ -387,8 +402,8 @@ imagePullPolicy = {{ .Values.images.exampleMcp.pullPolicy | toJson }}
 imagePullSecrets = {{ include "tali.tomlValue" .Values.global.imagePullSecrets }}
 
 [k8s_readonly_mcp]
-enabled = {{ .Values.k8sReadonlyMcp.enabled }}
-endpoint = {{ printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "tali.componentName" (dict "root" . "component" "k8s-readonly-mcp")) .Release.Namespace .Values.k8sReadonlyMcp.service.port | toJson }}
+enabled = {{ include "tali.k8sReadonlyMcpEnabled" . }}
+endpoint = {{ printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "tali.componentName" (dict "root" . "component" "k8s-readonly-mcp")) .Release.Namespace (include "tali.k8sReadonlyMcpPort" .) | toJson }}
 auth_reference = {{ printf "k8s://%s/%s#token" .Release.Namespace (include "tali.k8sReadonlyMcpSecretName" .) | toJson }}
 
 [metrics]

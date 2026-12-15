@@ -21,7 +21,7 @@
   (dict "component" "metrics" "enabled" true "fields" (dict "metrics-token" (include "tali.credential" "metricsToken")))
   (dict "component" "keycloak" "enabled" .Values.keycloak.enabled "fields" (dict "keycloak-admin-password" (include "tali.credential" "keycloakAdminPassword") "keycloak-client-secret" (include "tali.credential" "keycloakClientSecret") "keycloak-test-user-password" (include "tali.credential" "keycloakTestUserPassword")))
   (dict "component" "exampleMcp" "enabled" .Values.exampleMcp.enabled "fields" (dict "username" .Values.exampleMcp.auth.username "password" (include "tali.credential" "exampleMcpPassword") "auth-value" (printf "%s:%s" .Values.exampleMcp.auth.username (include "tali.credential" "exampleMcpPassword"))))
-  (dict "component" "k8sReadonlyMcp" "enabled" .Values.k8sReadonlyMcp.enabled "fields" (dict "token" (include "tali.credential" "k8sReadonlyMcpToken")))
+  (dict "component" "k8sReadonlyMcp" "enabled" (eq (include "tali.k8sReadonlyMcpEnabled" .) "true") "fields" (dict "token" (include "tali.credential" "k8sReadonlyMcpToken")))
 -}}
 {{- range $item := $definitions -}}
 {{- if $item.enabled -}}

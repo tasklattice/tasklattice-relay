@@ -1,4 +1,6 @@
-{{- if .Values.k8sReadonlyMcp.enabled }}
+{{- if eq (include "tali.k8sReadonlyMcpEnabled" .) "true" }}
+{{- $k8sReadonlyMcp := .Values.k8sReadonlyMcp | default dict -}}
+{{- $defaultResources := dict "requests" (dict "cpu" "25m" "memory" "64Mi") "limits" (dict "cpu" "200m" "memory" "256Mi") -}}
 {{- $component := "k8s-readonly-mcp" -}}
 {{- $name := include "tali.componentName" (dict "root" . "component" $component) -}}
 {{- $clusterScopeId := printf "%s/%s" .Release.Namespace $name -}}
@@ -76,7 +78,7 @@ metadata:
   annotations:
     {{- include "tali.resourceAnnotations" (dict "root" . "wave" "application") | nindent 4 }}
 spec:
-  replicas: {{ .Values.k8sReadonlyMcp.replicaCount }}
+  replicas: {{ default 1 $k8sReadonlyMcp.replicaCount }}
   selector:
     matchLabels:
       {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 6 }}
@@ -132,7 +134,7 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 15
           resources:
-            {{- toYaml .Values.k8sReadonlyMcp.resources | nindent 12 }}
+            {{- toYaml ($k8sReadonlyMcp.resources | default $defaultResources) | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -153,6 +155,6 @@ spec:
     {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 6 }}
   ports:
     - name: http
-      port: {{ .Values.k8sReadonlyMcp.service.port }}
+      port: {{ include "tali.k8sReadonlyMcpPort" . }}
       targetPort: http
 {{- end }}
