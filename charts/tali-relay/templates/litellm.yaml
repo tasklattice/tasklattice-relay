@@ -112,6 +112,18 @@ spec:
               value: "True"
             - name: LITELLM_LOCAL_MODEL_COST_MAP
               value: {{ ternary "True" "False" .Values.litellm.localModelCostMap | quote }}
+            {{- $useChatCompletions := true }}
+            {{- if hasKey .Values.litellm "useChatCompletionsUrlForAnthropicMessages" }}
+            {{- $useChatCompletions = .Values.litellm.useChatCompletionsUrlForAnthropicMessages }}
+            {{- end }}
+            - name: LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES
+              value: {{ ternary "True" "False" $useChatCompletions | quote }}
+            {{- $dropParams := true }}
+            {{- if hasKey .Values.litellm "dropParams" }}
+            {{- $dropParams = .Values.litellm.dropParams }}
+            {{- end }}
+            - name: LITELLM_DROP_PARAMS
+              value: {{ ternary "True" "False" $dropParams | quote }}
             - name: MAXIMUM_TRACEBACK_LINES_TO_LOG
               value: {{ .Values.litellm.maximumTracebackLinesToLog | quote }}
             - name: LITELLM_MASTER_KEY

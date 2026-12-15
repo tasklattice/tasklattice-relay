@@ -123,6 +123,14 @@ class FabricConfigurationTests(unittest.TestCase):
         )
         self.assertTrue(claude_json['hasCompletedOnboarding'])
         self.assertTrue(settings_json['skipDangerousModePermissionPrompt'])
+        self.assertEqual(settings_json['env'], {
+            'ANTHROPIC_MODEL': 'routing-model',
+            'ANTHROPIC_DEFAULT_HAIKU_MODEL': 'routing-model',
+            'ANTHROPIC_DEFAULT_SONNET_MODEL': 'routing-model',
+            'ANTHROPIC_DEFAULT_OPUS_MODEL': 'routing-model',
+            'ANTHROPIC_SMALL_FAST_MODEL': 'routing-model',
+            'CLAUDE_CODE_SUBAGENT_MODEL': 'routing-model',
+        })
         self.assertEqual(launch['baseUrl'], 'http://litellm.control.svc.cluster.local:4000')
         self.assertEqual(list(mcp_json['mcpServers'].keys()), ['tali-vector-database'])
         _, _, _, durable_mcp = runtime.claude_tui_state(
@@ -433,6 +441,51 @@ class FabricConfigurationTests(unittest.TestCase):
                     # Unrelated document writes matching the Relay overlay succeed.
                     backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {}, 'web': {'keyless_fallback': False}, 'theme': 'dark'}))
                     self.assertEqual(len(backend.writes), 1)
+
+    def test_codex_bridge_check_and_invoke_skip_fabric_ctl(self):
+        handle = {
+            'platform': 'codex',
+            'runtime_id': runtime.CODEX_BRIDGE_RUNTIME_ID,
+            'serving_mode': 'hybrid',
+            'service_port': 18789,
+        }
+
+        class FakeResponse:
+            def __init__(self, status, body):
+                self.status = status
+                self._body = body
+
+            def read(self):
+                return self._body
+
+        class FakeConnection:
+            requests = []
+
+            def __init__(self, host, port, timeout=None):
+                self.host = host
+                self.port = port
+
+            def request(self, method, path, body=None, headers=None):
+                FakeConnection.requests.append((method, path, body))
+
+            def getresponse(self):
+                method, path, _ = FakeConnection.requests[-1]
+                if path == '/health':
+                    return FakeResponse(200, b'{"status":"ready"}')
+                return FakeResponse(200, json.dumps({'status': 'completed', 'text': 'bridge-ok'}).encode())
+
+            def close(self):
+                pass
+
+        with patch.object(runtime, 'runtime_handle', return_value=handle), \
+                patch.object(runtime, 'ctl', side_effect=AssertionError('ctl must not be called for codex bridge')), \
+                patch.object(runtime.http.client, 'HTTPConnection', FakeConnection):
+            runtime.command('check')
+            self.assertEqual(runtime.codex_bridge_invoke(18789, 'ping'), 'bridge-ok')
+            self.assertEqual([item[:2] for item in FakeConnection.requests], [
+                ('GET', '/health'),
+                ('POST', '/v1/turns'),
+            ])
 
 
 if __name__ == '__main__':

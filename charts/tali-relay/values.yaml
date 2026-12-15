@@ -327,6 +327,11 @@ litellm:
   localModelCostMap: true
   # Keep request-log errors concise; container logs keep full tracebacks.
   maximumTracebackLinesToLog: 0
+  # Translate Anthropic /v1/messages requests for OpenAI-compatible deployments
+  # to /v1/chat/completions (instead of /v1/responses) and drop unsupported
+  # provider-specific params so Claude Code works with OpenAI-compatible gateways.
+  useChatCompletionsUrlForAnthropicMessages: true
+  dropParams: true
   # Base64 PEM CA bundle (not DER); system roots are retained. Invalid input
   # fails the render, invalid X.509 fails the CA init container.
   caCertificateBase64: ""

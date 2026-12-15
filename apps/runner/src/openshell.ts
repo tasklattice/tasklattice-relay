@@ -911,31 +911,30 @@ export function openShellSandboxCreateArguments(
   const memoryRequest = getRunnerConfig().openshell.sandbox.memoryRequest?.trim();
   const separateCpu = Boolean(cpuRequest && cpuRequest !== cpuLimit);
   const separateMemory = Boolean(memoryRequest && memoryRequest !== memoryLimit);
-  const resourceArguments = [
-    ...(separateCpu ? [] : ["--cpu", cpuLimit]),
-    ...(separateMemory ? [] : ["--memory", memoryLimit]),
-    ...(separateCpu || separateMemory ? [
-        "--driver-config-json",
-        JSON.stringify({
-          kubernetes: {
-            containers: {
-              agent: {
-                resources: {
-                  limits: {
-                    ...(separateCpu ? { cpu: cpuLimit } : {}),
-                    ...(separateMemory ? { memory: memoryLimit } : {}),
-                  },
-                  requests: {
-                    ...(separateCpu ? { cpu: cpuRequest } : {}),
-                    ...(separateMemory ? { memory: memoryRequest } : {}),
+  const resourceArguments =
+    separateCpu || separateMemory
+      ? [
+          "--driver-config-json",
+          JSON.stringify({
+            kubernetes: {
+              containers: {
+                agent: {
+                  resources: {
+                    limits: {
+                      cpu: cpuLimit,
+                      memory: memoryLimit,
+                    },
+                    requests: {
+                      cpu: separateCpu ? cpuRequest : cpuLimit,
+                      memory: separateMemory ? memoryRequest : memoryLimit,
+                    },
                   },
                 },
               },
             },
-          },
-        }),
-      ] : []),
-  ];
+          }),
+        ]
+      : ["--cpu", cpuLimit, "--memory", memoryLimit];
   return openShellArguments([
     "sandbox",
     "create",

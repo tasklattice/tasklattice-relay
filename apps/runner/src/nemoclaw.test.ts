@@ -252,6 +252,8 @@ describe("OpenShell Kubernetes command contract", () => {
   it("uses the official Kubernetes driver config for separate CPU request and limit", () => {
     getRunnerConfig().openshell.sandbox.cpu = "1";
     getRunnerConfig().openshell.sandbox.cpuRequest = "500m";
+    getRunnerConfig().openshell.sandbox.memory = "2Gi";
+    getRunnerConfig().openshell.sandbox.memoryRequest = undefined;
     const args = openShellSandboxCreateArguments(
       input,
       "/tmp/AGENTS.md",
@@ -260,6 +262,7 @@ describe("OpenShell Kubernetes command contract", () => {
     );
 
     expect(args).not.toContain("--cpu");
+    expect(args).not.toContain("--memory");
     expect(
       JSON.parse(args[args.indexOf("--driver-config-json") + 1] ?? "null"),
     ).toEqual({
@@ -267,8 +270,8 @@ describe("OpenShell Kubernetes command contract", () => {
         containers: {
           agent: {
             resources: {
-              limits: { cpu: "1" },
-              requests: { cpu: "500m" },
+              limits: { cpu: "1", memory: "2Gi" },
+              requests: { cpu: "500m", memory: "2Gi" },
             },
           },
         },
@@ -287,16 +290,16 @@ describe("OpenShell Kubernetes command contract", () => {
       "/tmp/openshell-policy.yaml",
     );
 
-    // A --memory shorthand would overwrite the driver's separate request.
+    // When driver resources are used, pass complete CPU and memory limits/requests
+    // so OpenShell never drops one dimension during container resource merging.
     expect(args).not.toContain("--memory");
+    expect(args).not.toContain("--cpu");
     const resources = JSON.parse(args[args.indexOf("--driver-config-json") + 1]!)
       .kubernetes.containers.agent.resources;
     expect(resources).toEqual({
-      limits: { memory: "4Gi", ...(cpuRequest ? { cpu: "1500m" } : {}) },
-      requests: { memory: "128Mi", ...(cpuRequest ? { cpu: cpuRequest } : {}) },
+      limits: { cpu: "1500m", memory: "4Gi" },
+      requests: { cpu: cpuRequest ?? "1500m", memory: "128Mi" },
     });
-    if (cpuRequest) expect(args).not.toContain("--cpu");
-    else expect(args[args.indexOf("--cpu") + 1]).toBe("1500m");
   });
 
   it("leaves inference routing to the attached Provider profile", () => {

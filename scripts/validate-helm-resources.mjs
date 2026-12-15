@@ -255,6 +255,12 @@ if (
 if (envValue(defaultLiteLLMContainer, "LITELLM_LOCAL_MODEL_COST_MAP") !== "True") {
   throw new Error("LiteLLM must default to the model cost map bundled in its image.");
 }
+if (envValue(defaultLiteLLMContainer, "LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES") !== "True") {
+  throw new Error("LiteLLM must default to translating Anthropic /v1/messages to /v1/chat/completions for OpenAI-compatible gateways.");
+}
+if (envValue(defaultLiteLLMContainer, "LITELLM_DROP_PARAMS") !== "True") {
+  throw new Error("LiteLLM must default LITELLM_DROP_PARAMS=True for cross-provider compatibility.");
+}
 if (
   objects.some(
     (object) =>
@@ -326,6 +332,10 @@ const connectedLiteLLMContainer = litellmContainerFrom(
       "litellm.workers=3",
       "--set",
       "litellm.localModelCostMap=false",
+      "--set",
+      "litellm.useChatCompletionsUrlForAnthropicMessages=false",
+      "--set",
+      "litellm.dropParams=false",
     ]),
   ),
 );
@@ -334,6 +344,8 @@ if (
   connectedWorkerArgumentIndex < 0
   || connectedLiteLLMContainer.args[connectedWorkerArgumentIndex + 1] !== "3"
   || envValue(connectedLiteLLMContainer, "LITELLM_LOCAL_MODEL_COST_MAP") !== "False"
+  || envValue(connectedLiteLLMContainer, "LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES") !== "False"
+  || envValue(connectedLiteLLMContainer, "LITELLM_DROP_PARAMS") !== "False"
 ) {
   throw new Error("LiteLLM worker and remote cost-map overrides must remain configurable.");
 }

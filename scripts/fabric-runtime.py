@@ -34,6 +34,7 @@ SKILLS_DIR = ROOT / 'tali' / 'skills'
 SKILLS_MANIFEST = STATE / 'skills-installed.json'
 PLATFORMS = ('hermes', 'codex', 'claude', 'openclaw')
 SERVING_MODES = ('interactive', 'service', 'hybrid')
+CODEX_BRIDGE_RUNTIME_ID = 'codex-app-server-bridge'
 REFERENCE = re.compile(r'openshell:resolve:env:(?:v[0-9]{1,20}|s[a-f0-9]{64})_(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|TALI_PROJECT_RUNTIME_BRIDGE_TOKEN)')
 SKILL_SLUG = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 SKILL_DIGEST = re.compile(r'^sha256:[a-f0-9]{64}$')
@@ -237,6 +238,17 @@ def claude_binary():
     raise RuntimeError('Bundled Claude Code CLI binary not found')
 
 
+def claude_model_env(model):
+    return {
+        'ANTHROPIC_MODEL': model,
+        'ANTHROPIC_DEFAULT_HAIKU_MODEL': model,
+        'ANTHROPIC_DEFAULT_SONNET_MODEL': model,
+        'ANTHROPIC_DEFAULT_OPUS_MODEL': model,
+        'ANTHROPIC_SMALL_FAST_MODEL': model,
+        'CLAUDE_CODE_SUBAGENT_MODEL': model,
+    }
+
+
 def claude_tui_state(options, api_key_reference, environment=None, bound_mcp_servers=None):
     env = environment or {}
     route = endpoint(options['endpoint']).removesuffix('/v1')
@@ -247,7 +259,10 @@ def claude_tui_state(options, api_key_reference, environment=None, bound_mcp_ser
         'customApiKeyResponses': {'approved': [api_key_reference[-20:]]},
         'projects': {'/sandbox/workspace': {'hasTrustDialogAccepted': True}},
     }
-    settings_json = {'skipDangerousModePermissionPrompt': True}
+    settings_json = {
+        'skipDangerousModePermissionPrompt': True,
+        'env': claude_model_env(options['model']),
+    }
     mcp_servers = {}
     if options.get('durableMemoryEnabled'):
         mcp_servers['hindsight'] = {
@@ -757,6 +772,24 @@ def hermes_invoke(prompt):
         connection.close()
 
 
+def codex_bridge_invoke(port, prompt):
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=300)
+    try:
+        connection.request('POST', '/v1/turns', json.dumps({
+            'prompt': prompt, 'stream': False,
+        }), {'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        data = response.read()
+        if response.status != 200:
+            raise RuntimeError(f'Codex bridge returned HTTP {response.status}')
+        result = json.loads(data)
+        if result.get('status') != 'completed':
+            raise RuntimeError(result.get('error') or 'Codex bridge invocation failed')
+        return result.get('text') or ''
+    finally:
+        connection.close()
+
+
 def reload_skills(options_path=None, handle_path=None, instructions_path=None):
     opt_file = options_path or SERVE_OPTIONS
     hdl_file = handle_path or HANDLE
@@ -986,9 +1019,10 @@ def command(action):
     handle = runtime_handle()
     identity = ['--agent', 'main', '--runtime-id', handle['runtime_id']]
     if action == 'check':
-        result = ctl(['check', *identity, '--ready'], timeout=15)
-        if result.get('outcome') != 'passed':
-            raise RuntimeError('Fabric runtime is not ready')
+        if handle.get('runtime_id') != CODEX_BRIDGE_RUNTIME_ID:
+            result = ctl(['check', *identity, '--ready'], timeout=15)
+            if result.get('outcome') != 'passed':
+                raise RuntimeError('Fabric runtime is not ready')
         if handle.get('serving_mode') in ('service', 'hybrid'):
             port = int(handle.get('service_port', 18789))
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
@@ -1027,6 +1061,7 @@ def command(action):
             DISABLE_AUTOUPDATER='1',
             DISABLE_TELEMETRY='1',
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+            **claude_model_env(launch['model']),
         )
         os.chdir(str(ROOT / 'workspace'))
         binary = claude_binary()
@@ -1049,6 +1084,10 @@ def command(action):
             if handle['platform'] == 'hermes':
                 print(hermes_invoke(prompt), flush=True)
                 return
+            if handle.get('runtime_id') == CODEX_BRIDGE_RUNTIME_ID:
+                print(codex_bridge_invoke(int(handle.get('service_port', 18789)), prompt), flush=True)
+                if action == 'invoke': return
+                continue
             result = ctl(['invoke', *identity, '--input', '-'], prompt)
             if result.get('status') != 'succeeded':
                 raise RuntimeError('Fabric invocation failed')
@@ -1119,6 +1158,7 @@ def serve(options):
         mirror_skills(skill_paths, codex_home / 'skills')
         mirror_skills(skill_paths, ROOT / 'workspace' / '.agents' / 'skills')
     elif options['platform'] == 'claude':
+        os.environ.update(claude_model_env(options['model']))
         claude_home = ARTIFACTS / '.fabric/claude/tui-home'
         private_directory(claude_home)
         claude_json, settings_json, launch, mcp_json = claude_tui_state(
@@ -1161,37 +1201,39 @@ def serve(options):
         f"skills={len(skill_paths)} mcp_servers={len(bound_mcp_servers)} "
         f"durable_memory={bool(options.get('durableMemoryEnabled'))}",
     )
+    port = int(options['dashboardPort'])
+    codex_bridge_only = options['platform'] == 'codex' and serving_mode in ('service', 'hybrid')
     try:
-        socket_path = Path(os.environ['FABRIC_HOST_SOCKET'])
-        # Clear any stale Unix socket left on the persistent /sandbox volume
-        # after an abrupt Pod termination so we wait for the new host process.
-        socket_path.unlink(missing_ok=True)
-        children.append(subprocess.Popen([CTL, 'serve']))
-        deadline = time.monotonic() + 30
-        while not socket_path.exists():
-            if stopping or children[0].poll() is not None or time.monotonic() > deadline:
-                raise RuntimeError('Fabric host did not start')
-            time.sleep(0.1)
-        result = ctl(['start', '--agent', 'main', '--config', '-'], config)
-        port = int(options['dashboardPort'])
-        runtime_id = result['runtime_id']
-        _log('INFO', 'tali-fabric', f"adapter started platform={options['platform']} runtime_id={runtime_id}")
-        write_private(HANDLE, {
-            'platform': options['platform'],
-            'runtime_id': runtime_id,
-            'serving_mode': serving_mode,
-            'service_port': port,
-        })
-        forwarded_logs: list[tuple[str, Path]] = [
-            ('adapter', ARTIFACTS / '.fabric/hosts' / runtime_id / 'host.stderr.log'),
-        ]
-        if options['platform'] == 'hermes':
-            hermes_logs = ARTIFACTS / '.fabric/state/nvidia.fabric.hermes/main/logs'
-            forwarded_logs.extend([
-                ('hermes/agent', hermes_logs / 'agent.log'),
-                ('hermes/dashboard', hermes_logs / 'fabric-interface-dashboard.log'),
-            ])
-        _start_log_forwarder(forwarded_logs, log_stop)
+        if not codex_bridge_only:
+            socket_path = Path(os.environ['FABRIC_HOST_SOCKET'])
+            # Clear any stale Unix socket left on the persistent /sandbox volume
+            # after an abrupt Pod termination so we wait for the new host process.
+            socket_path.unlink(missing_ok=True)
+            children.append(subprocess.Popen([CTL, 'serve']))
+            deadline = time.monotonic() + 30
+            while not socket_path.exists():
+                if stopping or children[0].poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError('Fabric host did not start')
+                time.sleep(0.1)
+            result = ctl(['start', '--agent', 'main', '--config', '-'], config)
+            runtime_id = result['runtime_id']
+            _log('INFO', 'tali-fabric', f"adapter started platform={options['platform']} runtime_id={runtime_id}")
+            write_private(HANDLE, {
+                'platform': options['platform'],
+                'runtime_id': runtime_id,
+                'serving_mode': serving_mode,
+                'service_port': port,
+            })
+            forwarded_logs: list[tuple[str, Path]] = [
+                ('adapter', ARTIFACTS / '.fabric/hosts' / runtime_id / 'host.stderr.log'),
+            ]
+            if options['platform'] == 'hermes':
+                hermes_logs = ARTIFACTS / '.fabric/state/nvidia.fabric.hermes/main/logs'
+                forwarded_logs.extend([
+                    ('hermes/agent', hermes_logs / 'agent.log'),
+                    ('hermes/dashboard', hermes_logs / 'fabric-interface-dashboard.log'),
+                ])
+            _start_log_forwarder(forwarded_logs, log_stop)
         if options['platform'] == 'hermes':
             secret = Path('/tmp/tali-hermes-webui-secret')
             fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -1203,7 +1245,9 @@ def serve(options):
             if options['dashboardOrigin'].startswith('https:'): args.append('--secure-cookie')
             children.append(subprocess.Popen(args))
             _log('INFO', 'tali-fabric', f'hermes webui proxy started port={port} upstream={upstream}')
-        elif options['platform'] == 'codex' and serving_mode in ('service', 'hybrid'):
+        elif codex_bridge_only:
+            # Service and hybrid Codex runs use a single codex app-server owned by the
+            # HTTP/A2A bridge instead of launching a second idle app-server under Fabric.
             codex_home = ARTIFACTS / '.fabric/codex/tui-home'
             bridge_args = [
                 '/opt/fabric/bin/python', '-I', '/usr/local/lib/tali/codex-app-server-bridge.py',
@@ -1236,6 +1280,12 @@ def serve(options):
                 time.sleep(0.25)
             if not bridge_ready:
                 raise RuntimeError('Codex App-Server bridge did not become ready')
+            write_private(HANDLE, {
+                'platform': options['platform'],
+                'runtime_id': CODEX_BRIDGE_RUNTIME_ID,
+                'serving_mode': serving_mode,
+                'service_port': port,
+            })
         _log('INFO', 'tali-fabric', 'Fabric runtime ready')
         while not stopping:
             if any(child.poll() is not None for child in children):
