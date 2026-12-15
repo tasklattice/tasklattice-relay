@@ -64,6 +64,7 @@ import {
   validateAgentBudgetDraft,
 } from "@/components/agents/agent-budget-step";
 import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
+import { OpenShellRuntimePolicySelect } from "@/components/agents/openshell-runtime-policy-select";
 import { parseAgentBlueprintConfiguration } from "@/components/agents/agent-blueprint-config";
 import {
   serializeAgentManifestYaml,
@@ -1714,13 +1715,20 @@ export function CreateInstanceSheet({
                               Manage Runtime Policies
                             </Link>
                           </div>
-                          <Select
+                          <OpenShellRuntimePolicySelect
+                            id="instance-sandbox-policy"
+                            ariaLabel="Runtime Policy"
                             required
                             value={field.state.value}
-                            disabled={
-                              policies.isPending || Boolean(policies.error)
+                            policies={policies.data?.policies ?? []}
+                            defaultPolicyId={policies.data?.defaultPolicyId}
+                            disabled={policies.isPending || Boolean(policies.error)}
+                            placeholder={
+                              policies.isPending
+                                ? "Loading Runtime Policies…"
+                                : "Select a Runtime Policy"
                             }
-                            onValueChange={(policyId) => {
+                            onChange={(policyId) => {
                               const values = {
                                 ...draftFormValues,
                                 policyId,
@@ -1729,48 +1737,7 @@ export function CreateInstanceSheet({
                               setDraftFormValues(values);
                               persistDraftSnapshot(values);
                             }}
-                          >
-                            <SelectTrigger
-                              id="instance-sandbox-policy"
-                              aria-label="Runtime Policy"
-                              className="h-auto min-h-11 w-full py-2"
-                            >
-                              <SelectValue
-                                placeholder={
-                                  policies.isPending
-                                    ? "Loading Runtime Policies…"
-                                    : "Select a Runtime Policy"
-                                }
-                              >
-                                {(() => {
-                                  const selectedPolicy =
-                                    policies.data?.policies.find(
-                                      (policy) =>
-                                        policy.id === field.state.value,
-                                    );
-                                  return selectedPolicy ? (
-                                    <SandboxPolicyIdentity
-                                      policy={selectedPolicy}
-                                    />
-                                  ) : null;
-                                })()}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {policies.data?.policies.map((policy) => (
-                                <SelectItem
-                                  key={policy.id}
-                                  value={policy.id}
-                                  className="py-2.5"
-                                >
-                                  <SandboxPolicyIdentity
-                                    policy={policy}
-                                    showDescription
-                                  />
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                           {policies.error ? (
                             <p
                               role="alert"
@@ -2480,32 +2447,6 @@ function ModelRoutingIdentity({
   );
 }
 
-function SandboxPolicyIdentity({
-  policy,
-  showDescription = false,
-}: {
-  policy: SandboxPolicy;
-  showDescription?: boolean;
-}) {
-  return (
-    <span className="flex min-w-0 items-center gap-3 text-left">
-      <span className="grid size-8 shrink-0 place-items-center rounded-sm border border-indigo-500/25 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-        <ShieldCheck className="size-4" />
-      </span>
-      <span className="min-w-0">
-        <strong className="block text-sm">{policy.name}</strong>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {policy.networkAccess}
-        </span>
-        {showDescription ? (
-          <span className="mt-0.5 block max-w-lg truncate text-[11px] text-muted-foreground">
-            {policy.description}
-          </span>
-        ) : null}
-      </span>
-    </span>
-  );
-}
 
 function FieldLabel({
   htmlFor,

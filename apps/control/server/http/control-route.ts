@@ -9,6 +9,7 @@ export interface ControlRouteContext {
   event: ControlRouteEvent;
   req: Request;
   auth: AuthenticatedControlRequest;
+  actorId: string;
   params: Record<string, string | undefined>;
 }
 
@@ -32,6 +33,7 @@ export function defineControlRoute(
         event,
         req: event.req,
         auth,
+        actorId: auth.user.id,
         params: (event.context.params ?? {}) as Record<string, string | undefined>,
       });
       return result instanceof Response ? result : jsonResponse(result);

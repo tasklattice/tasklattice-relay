@@ -1,20 +1,15 @@
-import { defineHandler } from "nitro";
+import { defineControlRoute } from "#server/http/control-route";
 import { z } from "zod";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
 import { ExpertAgentContractDraftService } from "#server/expert-agents/expert-agent-contract-draft-service";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/http/responses";
 
 const schema = z.object({ intention: z.string().trim().min(20).max(12_000) }).strict();
 
-export default defineHandler(async (event) => {
-  let actorId: string;
-  try { actorId = (await requireAuth(event.req)).user.id; } catch (error) { return unauthorizedResponse(error); }
-  try {
-    const { intention } = schema.parse(await event.req.json());
-    return jsonResponse(await new ExpertAgentContractDraftService().draft({
-      actorId,
-      projectId: decodeURIComponent(event.context.params?.projectId ?? ""),
-      intention,
-    }));
-  } catch (error) { return errorResponse(error); }
+export default defineControlRoute(async ({ event, actorId }) => {
+  const { intention } = schema.parse(await event.req.json());
+  return jsonResponse(await new ExpertAgentContractDraftService().draft({
+    actorId,
+    projectId: decodeURIComponent(event.context.params?.projectId ?? ""),
+    intention,
+  }));
 });

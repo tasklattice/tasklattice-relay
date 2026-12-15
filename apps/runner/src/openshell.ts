@@ -621,13 +621,6 @@ export function isOpenShellWorkspaceNotFoundError(output: string): boolean {
   return normalized.includes("workspace '") && normalized.includes("not found");
 }
 
-export function isOpenShellNotFoundError(output: string): boolean {
-  if (isOpenShellWorkspaceNotFoundError(output)) return true;
-  return /\b(not[\s_-]?found|does not exist|no such|unknown (?:sandbox|provider|service|endpoint))\b/i.test(
-    output,
-  );
-}
-
 function openShellDeletionTiming(): { pollMs: number; timeoutMs: number } {
   return {
     pollMs: Math.max(

@@ -1,24 +1,17 @@
+import { defineControlRoute } from "#server/http/control-route";
 import { memoryConversationActionInputSchema } from "@tali/contracts";
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/http/responses";
 import { memoryIdFromParams } from "#server/memories/memory-http";
 import { getMemoryService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  let actorId: string;
-  try { actorId = (await requireAuth(event.req)).user.id; } catch (error) { return unauthorizedResponse(error); }
-  try {
-    const conversationId = decodeURIComponent(event.context.params?.conversationId ?? "");
-    if (!conversationId) throw new Error("A Memory Conversation ID is required.");
-    const input = memoryConversationActionInputSchema.parse(await event.req.json());
-    return jsonResponse(await (await getMemoryService(event.req)).reextractConversation({
-      actorId,
-      conversationId,
-      idempotencyKey: input.idempotencyKey,
-      memoryId: memoryIdFromParams(event.context.params),
-    }), { status: 202 });
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event, actorId }) => {
+  const conversationId = decodeURIComponent(event.context.params?.conversationId ?? "");
+  if (!conversationId) throw new Error("A Memory Conversation ID is required.");
+  const input = memoryConversationActionInputSchema.parse(await event.req.json());
+  return jsonResponse(await (await getMemoryService(event.req)).reextractConversation({
+    actorId,
+    conversationId,
+    idempotencyKey: input.idempotencyKey,
+    memoryId: memoryIdFromParams(event.context.params),
+  }), { status: 202 });
 });

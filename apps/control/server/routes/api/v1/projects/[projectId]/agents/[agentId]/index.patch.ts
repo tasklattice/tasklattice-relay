@@ -1,19 +1,14 @@
+import { defineControlRoute } from "#server/http/control-route";
 import { expertAgentDefinitionInputSchema } from "@tali/contracts";
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
 import { ExpertAgentLifecycleService } from "#server/expert-agents/expert-agent-lifecycle-service";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/http/responses";
 
-export default defineHandler(async (event) => {
-  let actorId: string;
-  try { actorId = (await requireAuth(event.req)).user.id; } catch (error) { return unauthorizedResponse(error); }
-  try {
-    const agent = await new ExpertAgentLifecycleService().updateAgent({
-      projectId: decodeURIComponent(event.context.params?.projectId ?? ""),
-      agentId: decodeURIComponent(event.context.params?.agentId ?? ""),
-      actorId,
-      definition: expertAgentDefinitionInputSchema.parse(await event.req.json()),
-    });
-    return jsonResponse(agent);
-  } catch (error) { return errorResponse(error); }
+export default defineControlRoute(async ({ event, actorId }) => {
+  const agent = await new ExpertAgentLifecycleService().updateAgent({
+    projectId: decodeURIComponent(event.context.params?.projectId ?? ""),
+    agentId: decodeURIComponent(event.context.params?.agentId ?? ""),
+    actorId,
+    definition: expertAgentDefinitionInputSchema.parse(await event.req.json()),
+  });
+  return jsonResponse(agent);
 });

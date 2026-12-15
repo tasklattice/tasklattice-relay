@@ -299,10 +299,7 @@ export class LiteLLMClient implements LiteLLMAdminClient {
   }
 
   async searchVectorStore(vectorStoreId: string, input: unknown): Promise<unknown> {
-    return this.request(
-      `/v1/vector_stores/${encodeURIComponent(vectorStoreId)}/search`,
-      { method: "POST", body: JSON.stringify(input) },
-    );
+    return this.postJson(`/v1/vector_stores/${encodeURIComponent(vectorStoreId)}/search`, input, false);
   }
 
   async callMcpTool(
@@ -310,14 +307,11 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     toolName: string,
     args: Record<string, unknown>,
   ): Promise<unknown> {
-    return this.request("/mcp-rest/tools/call", {
-      method: "POST",
-      body: JSON.stringify({
-        server_id: serverId,
-        name: toolName,
-        arguments: args,
-      }),
-    });
+    return this.postJson("/mcp-rest/tools/call", {
+      server_id: serverId,
+      name: toolName,
+      arguments: args,
+    }, false);
   }
 
   async completeStructuredModel(
@@ -584,33 +578,23 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     alias: string;
     modelName: string;
   }): Promise<LiteLLMVirtualKey> {
-    this.assertConfigured();
-    const response = await this.request<LiteLLMVirtualKeyResponse>("/key/service-account/generate", {
-      method: "POST",
-      body: JSON.stringify({
-        key_alias: input.alias,
-        user_id: input.agentId,
-        models: [input.modelName],
-      }),
-    });
-    if (!response.key) throw new Error("LiteLLM did not return a virtual key.");
-    return { secret: response.key, tokenId: response.token ?? response.key };
+    return this.generateVirtualKey(
+      "/key/service-account/generate",
+      { key_alias: input.alias, user_id: input.agentId, models: [input.modelName] },
+      "LiteLLM did not return a virtual key.",
+    );
   }
 
   async createModelRoutingTeam(input: LiteLLMModelRoutingIdentity): Promise<string> {
-    this.assertConfigured();
-    const response = await this.request<{ team_id?: string; id?: string }>("/team/new", {
-      method: "POST",
-      body: JSON.stringify({
-        team_alias: input.alias,
-        models: [input.modelAlias],
-        metadata: {
-          managed_by: "tali",
-          model_routing_id: input.modelRoutingId,
-          model_routing_alias: input.modelAlias,
-          compliance_domain: input.complianceDomain,
-        },
-      }),
+    const response = await this.postJson<{ team_id?: string; id?: string }>("/team/new", {
+      team_alias: input.alias,
+      models: [input.modelAlias],
+      metadata: {
+        managed_by: "tali",
+        model_routing_id: input.modelRoutingId,
+        model_routing_alias: input.modelAlias,
+        compliance_domain: input.complianceDomain,
+      },
     });
     const id = response.team_id ?? response.id;
     if (!id) throw new Error("LiteLLM did not return a Team identifier.");
@@ -618,18 +602,13 @@ export class LiteLLMClient implements LiteLLMAdminClient {
   }
 
   async deleteModelRoutingTeam(teamId: string): Promise<void> {
-    this.assertConfigured();
-    await this.request("/team/delete", {
-      method: "POST",
-      body: JSON.stringify({ team_ids: [teamId] }),
-    });
+    await this.postJson("/team/delete", { team_ids: [teamId] });
   }
 
   async createModelRoutingKey(input: LiteLLMModelRoutingKeyInput): Promise<LiteLLMVirtualKey> {
-    this.assertConfigured();
-    const response = await this.request<LiteLLMVirtualKeyResponse>("/key/generate", {
-      method: "POST",
-      body: JSON.stringify({
+    return this.generateVirtualKey(
+      "/key/generate",
+      {
         key_alias: input.alias,
         user_id: input.agentId,
         team_id: input.teamId,
@@ -640,10 +619,9 @@ export class LiteLLMClient implements LiteLLMAdminClient {
           agent_id: input.agentId,
           compliance_domain: input.complianceDomain,
         },
-      }),
-    });
-    if (!response.key) throw new Error("LiteLLM did not return a virtual key.");
-    return { secret: response.key, tokenId: response.token ?? response.key };
+      },
+      "LiteLLM did not return a virtual key.",
+    );
   }
 
   async ensureProjectTeam(alias: string, metadata: Record<string, string>): Promise<string> {
@@ -652,9 +630,9 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     const teams = Array.isArray(existing) ? existing : existing.data ?? [];
     const found = teams.find((team) => team.team_alias === alias)?.team_id;
     if (found) return found;
-    const created = await this.request<{ team_id?: string; id?: string }>("/team/new", {
-      method: "POST",
-      body: JSON.stringify({ team_alias: alias, metadata }),
+    const created = await this.postJson<{ team_id?: string; id?: string }>("/team/new", {
+      team_alias: alias,
+      metadata,
     });
     const id = created.team_id ?? created.id;
     if (!id) throw new Error("LiteLLM did not return a Team identifier.");
@@ -662,26 +640,18 @@ export class LiteLLMClient implements LiteLLMAdminClient {
   }
 
   async updateProjectTeam(teamId: string, input: LiteLLMProjectQuotaInput): Promise<void> {
-    this.assertConfigured();
-    await this.request("/team/update", {
-      method: "POST",
-      body: JSON.stringify({
-        team_id: teamId,
-        max_budget: input.maxBudget ?? null,
-        budget_duration: input.budgetDuration ?? null,
-        tpm_limit: input.tpmLimit ?? null,
-      }),
+    await this.postJson("/team/update", {
+      team_id: teamId,
+      max_budget: input.maxBudget ?? null,
+      budget_duration: input.budgetDuration ?? null,
+      tpm_limit: input.tpmLimit ?? null,
     });
   }
 
   async updateProjectObjectPermissions(teamId: string, input: LiteLLMObjectPermissions): Promise<void> {
-    this.assertConfigured();
-    await this.request("/team/update", {
-      method: "POST",
-      body: JSON.stringify({
-        team_id: teamId,
-        object_permission: liteLLMObjectPermission(input),
-      }),
+    await this.postJson("/team/update", {
+      team_id: teamId,
+      object_permission: liteLLMObjectPermission(input),
     });
   }
 
@@ -689,26 +659,14 @@ export class LiteLLMClient implements LiteLLMAdminClient {
     teamId: string,
     member: { userId: string; email: string; role: "admin" | "user" },
   ): Promise<void> {
-    this.assertConfigured();
-    await this.request("/team/member_add", {
-      method: "POST",
-      body: JSON.stringify({
-        team_id: teamId,
-        member: {
-          user_id: member.userId,
-          user_email: member.email,
-          role: member.role,
-        },
-      }),
+    await this.postJson("/team/member_add", {
+      team_id: teamId,
+      member: { user_id: member.userId, user_email: member.email, role: member.role },
     });
   }
 
   async removeProjectTeamMember(teamId: string, userId: string): Promise<void> {
-    this.assertConfigured();
-    await this.request("/team/member_delete", {
-      method: "POST",
-      body: JSON.stringify({ team_id: teamId, user_id: userId }),
-    });
+    await this.postJson("/team/member_delete", { team_id: teamId, user_id: userId });
   }
 
   async deleteProjectTeam(teamId: string): Promise<void> {
@@ -716,10 +674,9 @@ export class LiteLLMClient implements LiteLLMAdminClient {
   }
 
   async createInstanceServiceAccountKey(input: LiteLLMInstanceServiceAccountInput): Promise<LiteLLMVirtualKey> {
-    this.assertConfigured();
-    const response = await this.request<LiteLLMVirtualKeyResponse>("/key/service-account/generate", {
-      method: "POST",
-      body: JSON.stringify({
+    return this.generateVirtualKey(
+      "/key/service-account/generate",
+      {
         key_alias: input.alias,
         ...(input.duration ? { duration: input.duration } : {}),
         team_id: input.teamId,
@@ -729,9 +686,7 @@ export class LiteLLMClient implements LiteLLMAdminClient {
         ...(input.maxBudget !== undefined && input.maxBudget !== null
           ? { max_budget: input.maxBudget }
           : {}),
-        ...(input.budgetDuration
-          ? { budget_duration: input.budgetDuration }
-          : {}),
+        ...(input.budgetDuration ? { budget_duration: input.budgetDuration } : {}),
         ...(input.rpmLimit !== undefined && input.rpmLimit !== null
           ? { rpm_limit: input.rpmLimit }
           : {}),
@@ -740,23 +695,18 @@ export class LiteLLMClient implements LiteLLMAdminClient {
           : {}),
         metadata: input.metadata,
         object_permission: liteLLMObjectPermission(input.objectPermissions),
-      }),
-    });
-    if (!response.key) throw new Error("LiteLLM did not return an Instance Service Account Key.");
-    return { secret: response.key, tokenId: response.token ?? response.key };
+      },
+      "LiteLLM did not return an Instance Service Account Key.",
+    );
   }
 
   async updateInstanceObjectPermissions(
     tokenId: string,
     input: LiteLLMObjectPermissions,
   ): Promise<void> {
-    this.assertConfigured();
-    await this.request("/key/update", {
-      method: "POST",
-      body: JSON.stringify({
-        key: tokenId,
-        object_permission: liteLLMObjectPermission(input),
-      }),
+    await this.postJson("/key/update", {
+      key: tokenId,
+      object_permission: liteLLMObjectPermission(input),
     });
   }
 
@@ -768,63 +718,36 @@ export class LiteLLMClient implements LiteLLMAdminClient {
       routerSettings?: LiteLLMInstanceServiceAccountInput["routerSettings"];
     },
   ): Promise<void> {
-    this.assertConfigured();
-    await this.request("/key/update", {
-      method: "POST",
-      body: JSON.stringify({
-        key: tokenId,
-        models: input.models,
-        aliases: input.aliases,
-        ...(input.routerSettings ? { router_settings: input.routerSettings } : {}),
-      }),
+    await this.postJson("/key/update", {
+      key: tokenId,
+      models: input.models,
+      aliases: input.aliases,
+      ...(input.routerSettings ? { router_settings: input.routerSettings } : {}),
     });
   }
 
   async registerMcpServer(input: LiteLLMMcpServerInput): Promise<void> {
-    this.assertConfigured();
-    await this.request("/v1/mcp/server", {
-      method: "POST",
-      body: JSON.stringify(liteLLMMcpServerBody(input)),
-    });
+    await this.postJson("/v1/mcp/server", liteLLMMcpServerBody(input));
   }
 
   async updateMcpServer(input: LiteLLMMcpServerInput): Promise<void> {
-    this.assertConfigured();
-    await this.request("/v1/mcp/server", {
-      method: "PUT",
-      body: JSON.stringify(liteLLMMcpServerBody(input)),
-    });
+    await this.putJson("/v1/mcp/server", liteLLMMcpServerBody(input));
   }
 
   async deleteMcpServer(serverId: string): Promise<void> {
-    this.assertConfigured();
-    await this.request(`/v1/mcp/server/${encodeURIComponent(serverId)}`, {
-      method: "DELETE",
-    });
+    await this.deleteReq(`/v1/mcp/server/${encodeURIComponent(serverId)}`);
   }
 
   async registerVectorStore(input: LiteLLMVectorStoreInput): Promise<void> {
-    this.assertConfigured();
-    await this.request("/vector_store/new", {
-      method: "POST",
-      body: JSON.stringify(liteLLMVectorStoreBody(input)),
-    });
+    await this.postJson("/vector_store/new", liteLLMVectorStoreBody(input));
   }
 
   async updateVectorStore(input: LiteLLMVectorStoreInput): Promise<void> {
-    this.assertConfigured();
-    await this.request("/vector_store/update", {
-      method: "POST",
-      body: JSON.stringify(liteLLMVectorStoreBody(input)),
-    });
+    await this.postJson("/vector_store/update", liteLLMVectorStoreBody(input));
   }
 
   async deleteVectorStore(vectorStoreId: string): Promise<void> {
-    this.assertConfigured();
-    await this.request("/vector_store/delete", {
-      method: "POST",
-      body: JSON.stringify({ vector_store_id: vectorStoreId }),
-    });
+    await this.postJson("/vector_store/delete", { vector_store_id: vectorStoreId });
   }
 
   async discoverMcpTools(serverId: string): Promise<McpToolDefinition[]> {
@@ -1161,6 +1084,42 @@ export class LiteLLMClient implements LiteLLMAdminClient {
       if (error instanceof LiteLLMRequestError && error.status === 404) return;
       throw error;
     }
+  }
+
+  private async generateVirtualKey(
+    path: string,
+    payload: Record<string, unknown>,
+    missingError: string,
+  ): Promise<LiteLLMVirtualKey> {
+    const response = await this.postJson<LiteLLMVirtualKeyResponse>(path, payload);
+    if (!response.key) throw new Error(missingError);
+    return { secret: response.key, tokenId: response.token ?? response.key };
+  }
+
+  private async postJson<T = unknown>(
+    path: string,
+    body: unknown,
+    requireConfigured = true,
+  ): Promise<T> {
+    if (requireConfigured) this.assertConfigured();
+    return this.request<T>(path, { method: "POST", body: JSON.stringify(body) });
+  }
+
+  private async putJson<T = unknown>(
+    path: string,
+    body: unknown,
+    requireConfigured = true,
+  ): Promise<T> {
+    if (requireConfigured) this.assertConfigured();
+    return this.request<T>(path, { method: "PUT", body: JSON.stringify(body) });
+  }
+
+  private async deleteReq<T = unknown>(
+    path: string,
+    requireConfigured = true,
+  ): Promise<T> {
+    if (requireConfigured) this.assertConfigured();
+    return this.request<T>(path, { method: "DELETE" });
   }
 
   private async request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {

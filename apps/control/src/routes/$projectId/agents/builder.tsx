@@ -47,6 +47,7 @@ import {
 import { CapabilityRow } from "@/components/agents/agent-creation-steps";
 import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
 import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
+import { OpenShellRuntimePolicySelect } from "@/components/agents/openshell-runtime-policy-select";
 import { parseAgentBlueprintConfiguration } from "@/components/agents/agent-blueprint-config";
 import { SystemPromptViewer } from "@/components/agents/system-prompt-viewer";
 import { PageHeader } from "@/components/layout/page-header";
@@ -1024,66 +1025,19 @@ function AgentStudioBuilder() {
                           </Label>
                         </span>
                       </div>
-                      <Select
-                        value={policyId || DEFAULT_SELECT_VALUE}
+                      <OpenShellRuntimePolicySelect
+                        id="studio-runtime-policy"
+                        ariaLabel={t("openshellRuntimePolicy")}
+                        value={policyId}
+                        policies={runtimePolicies}
+                        defaultPolicyId={defaultRuntimePolicyId}
+                        allowInheritDefault
+                        inheritDefaultLabel={t("projectDefaultRuntimePolicy")}
+                        defaultBadgeLabel={t("default")}
+                        placeholder={t("selectARuntimePolicy")}
                         disabled={runtimePoliciesQuery.isPending}
-                        onValueChange={(value) =>
-                          setPolicyId(value === DEFAULT_SELECT_VALUE ? "" : value)
-                        }
-                      >
-                        <SelectTrigger
-                          id="studio-runtime-policy"
-                          aria-label={t("openshellRuntimePolicy")}
-                          className="h-auto min-h-10 w-full py-2"
-                        >
-                          <SelectValue placeholder={t("selectARuntimePolicy")}>
-                            {selectedRuntimePolicy ? (
-                              <span className="flex items-center gap-2">
-                                <span className="font-medium">
-                                  {selectedRuntimePolicy.name}
-                                </span>
-                                {selectedRuntimePolicy.id === defaultRuntimePolicyId ? (
-                                  <Badge
-                                    variant="secondary"
-                                    className="h-4 px-1.5 font-mono text-[10px] font-normal"
-                                  >
-                                    {t("default")}
-                                  </Badge>
-                                ) : null}
-                              </span>
-                            ) : (
-                              t("projectDefaultRuntimePolicy")
-                            )}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={DEFAULT_SELECT_VALUE}>
-                            {t("projectDefaultRuntimePolicy")}
-                          </SelectItem>
-                          {runtimePolicies.map((rp) => (
-                            <SelectItem key={rp.id} value={rp.id} className="py-2">
-                              <div className="flex flex-col gap-0.5 text-left">
-                                <span className="inline-flex items-center gap-1.5 font-medium">
-                                  {rp.name}
-                                  {rp.id === defaultRuntimePolicyId ? (
-                                    <Badge
-                                      variant="secondary"
-                                      className="h-4 px-1.5 font-mono text-[10px] font-normal"
-                                    >
-                                      {t("default")}
-                                    </Badge>
-                                  ) : null}
-                                </span>
-                                {rp.description ? (
-                                  <span className="text-xs text-muted-foreground">
-                                    {rp.description}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        onChange={setPolicyId}
+                      />
                     </section>
 
                     <section className="border-t pt-5" aria-label={t("taliGuardrails")}>

@@ -1,21 +1,14 @@
+import { defineControlRoute } from "#server/http/control-route";
 import { memoryRenameInputSchema } from "@tali/contracts";
-import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/http/responses";
 import { memoryIdFromParams } from "#server/memories/memory-http";
 import { getMemoryService } from "#server/services";
 
-export default defineHandler(async (event) => {
-  let actorId: string;
-  try { actorId = (await requireAuth(event.req)).user.id; } catch (error) { return unauthorizedResponse(error); }
-  try {
-    const input = memoryRenameInputSchema.parse(await event.req.json());
-    return jsonResponse(await (await getMemoryService(event.req)).rename(
-      memoryIdFromParams(event.context.params),
-      input.displayName,
-      actorId,
-    ));
-  } catch (error) {
-    return errorResponse(error);
-  }
+export default defineControlRoute(async ({ event, actorId }) => {
+  const input = memoryRenameInputSchema.parse(await event.req.json());
+  return jsonResponse(await (await getMemoryService(event.req)).rename(
+    memoryIdFromParams(event.context.params),
+    input.displayName,
+    actorId,
+  ));
 });
