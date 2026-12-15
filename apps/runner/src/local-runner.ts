@@ -26,6 +26,7 @@ import {
   getOpenShellAuditEvents,
   isOpenShellAgentRuntimeReady,
   issueOpenShellWebUiEndpoint,
+  listOpenShellSandboxes,
   observeOpenShellSandbox,
   openShellBinary,
   openShellGatewayEndpoint,
@@ -37,6 +38,7 @@ import {
   provisionOpenShellSandbox,
   reloadOpenShellSandboxSkills,
   startOpenShellSandbox,
+  type OpenShellSandbox,
   type ReloadSandboxSkillsResult,
 } from "./openshell.js";
 import { getRunnerConfig } from "./runner-config.js";
@@ -430,11 +432,24 @@ export class LocalOpenShellRunner {
     return state;
   }
 
+  async listObservedSandboxes(
+    rawTarget?: RunnerRuntimeTarget,
+  ): Promise<Map<string, OpenShellSandbox>> {
+    const runtimeTarget = normalizeRuntimeTarget(rawTarget);
+    if (!this.isOpenShell()) {
+      return new Map();
+    }
+    const openShellTarget = resolveOpenShellTarget(runtimeTarget);
+    const sandboxes = await listOpenShellSandboxes(openShellTarget);
+    return new Map(sandboxes.map((sandbox) => [sandbox.name, sandbox]));
+  }
+
   async getSandbox(
     name: string,
     agentPlatform: AgentPlatformId = defaultAgentPlatformId,
     rawTarget?: RunnerRuntimeTarget,
     servingMode?: HarnessServingMode,
+    preObserved?: OpenShellSandbox | null,
   ): Promise<RunnerSandbox> {
     const runtimeTarget = normalizeRuntimeTarget(rawTarget);
     const key = sandboxStateKey(name, runtimeTarget);
@@ -455,7 +470,10 @@ export class LocalOpenShellRunner {
       return local ?? { name, agentPlatform, phase: "NOT_FOUND", logs: [] };
     }
 
-    const observed = await observeOpenShellSandbox(name, openShellTarget);
+    const observed =
+      preObserved !== undefined
+        ? (preObserved ?? undefined)
+        : await observeOpenShellSandbox(name, openShellTarget);
     const observedPhase = observed?.phase?.toLowerCase();
     if (
       observedPhase === "stopped" &&
@@ -505,7 +523,14 @@ export class LocalOpenShellRunner {
     const sandboxPhase = observedOpenShellPhase(observed?.phase, local);
     // Control observes the Sandbox in a different process from the provisioning
     // Worker. OpenShell's Ready phase only describes the Sandbox boundary.
-    const fabricStarting = agentPlatform === "codex" && sandboxPhase === "READY"
+    // On direct single-sandbox checks / terminal attach (preObserved === undefined),
+    // always run a live Fabric check. On batch list views, once observed READY,
+    // avoid N SSH exec probes per page refresh until phase changes.
+    const needsLiveFabricCheck =
+      agentPlatform === "codex"
+      && sandboxPhase === "READY"
+      && !(preObserved !== undefined && local?.phase === "READY");
+    const fabricStarting = needsLiveFabricCheck
       && !await isOpenShellAgentRuntimeReady(name, agentPlatform, openShellTarget);
     const phase = fabricStarting ? "PROVISIONING" : sandboxPhase;
     let httpEndpoint = fabricStarting ? undefined : local?.httpEndpoint;

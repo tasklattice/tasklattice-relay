@@ -215,8 +215,26 @@ export class InstanceService {
   ) {}
 
   async list(ownerUserId?: string): Promise<Agent[]> {
+    const agents = await this.store.list(ownerUserId);
+    if (!agents.length) return [];
+    let targetOverride: RunnerRuntimeTarget | undefined;
+    let batchObserved: Map<string, { name: string; phase: string }> | undefined;
+    if (this.runner.listObservedSandboxes) {
+      try {
+        targetOverride = await this.runnerRuntimeTarget();
+        batchObserved = await this.runner.listObservedSandboxes(targetOverride);
+      } catch {
+        // Fall back to per-instance observation if batch ListSandboxes fails.
+      }
+    }
     return Promise.all(
-      (await this.store.list(ownerUserId)).map((agent) => this.refresh(agent)),
+      agents.map((agent) =>
+        this.refresh(
+          agent,
+          batchObserved ? (batchObserved.get(agent.sandboxName) ?? null) : undefined,
+          targetOverride,
+        ),
+      ),
     );
   }
 
@@ -1561,7 +1579,11 @@ export class InstanceService {
     return { runtime: { mode: "native", citations: memory.citations } };
   }
 
-  private async refresh(agent: Agent): Promise<Agent> {
+  private async refresh(
+    agent: Agent,
+    preObserved?: { name: string; phase: string } | null,
+    targetOverride?: RunnerRuntimeTarget,
+  ): Promise<Agent> {
     if (agent.status === "DESTROYING") return agent;
     // Runtime readiness alone must not complete a provisioning retry whose
     // failed attempt already revoked the Instance's inference credential.
@@ -1574,7 +1596,7 @@ export class InstanceService {
       return agent;
     }
     try {
-      const observed = await this.getRunnerSandbox(agent);
+      const observed = await this.getRunnerSandbox(agent, false, preObserved, targetOverride);
       const next = applyObservedState(agent, observed);
       return next === agent ? agent : await this.store.save(next);
     } catch (error) {
@@ -1662,11 +1684,24 @@ export class InstanceService {
       : this.runner.createSandbox(runtimeInput);
   }
 
-  private async getRunnerSandbox(agent: Agent, reconcileOwnership = false): Promise<RunnerSandbox> {
-    const target = await this.runnerRuntimeTarget();
-    const observed = await (target
-      ? this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, target, agent.servingMode)
-      : this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, undefined, agent.servingMode));
+  private async getRunnerSandbox(
+    agent: Agent,
+    reconcileOwnership = false,
+    preObserved?: { name: string; phase: string } | null,
+    targetOverride?: RunnerRuntimeTarget,
+  ): Promise<RunnerSandbox> {
+    const target = targetOverride ?? (await this.runnerRuntimeTarget());
+    const observed = await (preObserved !== undefined
+      ? this.runner.getSandbox(
+          agent.sandboxName,
+          agent.agentPlatform,
+          target,
+          agent.servingMode,
+          preObserved,
+        )
+      : target
+        ? this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, target, agent.servingMode)
+        : this.runner.getSandbox(agent.sandboxName, agent.agentPlatform, undefined, agent.servingMode));
     if (reconcileOwnership && target && (observed.phase === "PROVISIONING" || observed.phase === "READY")) {
       await reconcileSandboxOwnership(target.namespace, this.store.projectId, agent.sandboxName);
     }

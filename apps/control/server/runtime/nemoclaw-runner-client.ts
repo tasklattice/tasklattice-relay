@@ -51,11 +51,15 @@ export interface RunnerClient {
     input: CreateSandboxInput,
     runtimeTarget?: RunnerRuntimeTarget,
   ): Promise<RunnerSandbox>;
+  listObservedSandboxes?(
+    runtimeTarget?: RunnerRuntimeTarget,
+  ): Promise<Map<string, { name: string; phase: string }>>;
   getSandbox(
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
     servingMode?: HarnessServingMode,
+    preObserved?: { name: string; phase: string } | null,
   ): Promise<RunnerSandbox>;
   getSandboxInteraction(
     name: string,
@@ -149,11 +153,21 @@ export class NemoClawRunnerClient implements RunnerClient {
     return getLocalOpenShellRunner().createSandbox(input, runtimeTarget);
   }
 
+  listObservedSandboxes(
+    runtimeTarget?: RunnerRuntimeTarget,
+  ): Promise<Map<string, { name: string; phase: string }>> {
+    if (this.useRemoteProbe()) {
+      return Promise.resolve(new Map());
+    }
+    return getLocalOpenShellRunner().listObservedSandboxes(runtimeTarget);
+  }
+
   getSandbox(
     name: string,
     agentPlatform: AgentPlatformId,
     runtimeTarget?: RunnerRuntimeTarget,
     servingMode?: HarnessServingMode,
+    preObserved?: { name: string; phase: string } | null,
   ): Promise<RunnerSandbox> {
     if (this.useRemoteProbe()) {
       const query = new URLSearchParams({ agentPlatform });
@@ -168,6 +182,7 @@ export class NemoClawRunnerClient implements RunnerClient {
       agentPlatform,
       runtimeTarget,
       servingMode,
+      preObserved,
     );
   }
 

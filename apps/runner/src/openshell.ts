@@ -25,6 +25,18 @@ import {
   serializeRunnerError,
   type RunnerLogContext,
 } from "./runner-log.js";
+import {
+  DELETION_OUTCOME,
+  GRPC_STATUS,
+  grpcDeleteProvider,
+  grpcDeleteSandbox,
+  grpcDeleteService,
+  grpcGetSandbox,
+  grpcHealth,
+  grpcListSandboxes,
+  grpcStartSandbox,
+  OpenShellGrpcError,
+} from "./openshell-grpc-client.js";
 
 const nemoClawGatewayPort = getRunnerConfig().openshell.dashboardPort ?? "18789";
 const hermesDashboardUpstreamPort =
@@ -709,16 +721,18 @@ async function waitForOpenShellGateway(
   );
   const deadline = Date.now() + timeoutMs;
   let lastError = "Gateway is not ready.";
+  const endpoint = openShellGatewayEndpoint(target);
   observer?.onLog?.([
-    `Waiting for Project OpenShell Gateway ${openShellGatewayEndpoint(target)}.`,
+    `Waiting for Project OpenShell Gateway ${endpoint}.`,
   ]);
   while (Date.now() < deadline) {
-    const result = await runCommand(
-      openShellBinary(),
-      openShellArguments(["status"], target),
-    );
-    if (result.exitCode === 0) return;
-    lastError = result.stderr.trim() || result.stdout.trim() || lastError;
+    try {
+      const health = await grpcHealth(endpoint, 5_000);
+      if (health.status === 1) return;
+      lastError = `Gateway health status ${health.status}`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
     await waitForDeletionPoll(1_000);
   }
   throw new Error(
@@ -1268,30 +1282,22 @@ export async function deleteOpenShellWebUiEndpoint(
     namespace: target?.workspace ?? logContext?.namespace,
     step: "webui_endpoint",
   };
-  const existing = await runCommand(
-    openShellBinary(),
-    openShellWebUiServiceArguments(name, "get", target),
-  );
-  const existingOutput = `${existing.stdout}\n${existing.stderr}`;
-  if (existing.exitCode !== 0 && isOpenShellNotFoundError(existingOutput)) {
+  try {
+    const outcome = await grpcDeleteService(
+      openShellGatewayEndpoint(target),
+      openShellWorkspace(target),
+      name,
+      nemoClawWebUiService,
+      true,
+    );
+    const skipped = outcome === DELETION_OUTCOME.ALREADY_ABSENT;
     logRunnerEvent("info", "sandbox.delete.step", {
       ...baseFields,
-      status: "skipped_not_found",
+      status: skipped ? "skipped_not_found" : "deleted",
       durationMs: Date.now() - startedAt,
     });
-    return false;
-  }
-  const result = await runCommand(
-    openShellBinary(),
-    openShellWebUiServiceArguments(name, "delete", target),
-  );
-  const output = `${result.stdout}\n${result.stderr}`;
-  if (result.exitCode !== 0 && !isOpenShellNotFoundError(output)) {
-    const error = new Error(
-      result.stderr.trim() ||
-        result.stdout.trim() ||
-        "Unable to delete the Web UI endpoint.",
-    );
+    return !skipped;
+  } catch (error) {
     logRunnerEvent("error", "sandbox.delete.step", {
       ...baseFields,
       status: "failed",
@@ -1300,13 +1306,6 @@ export async function deleteOpenShellWebUiEndpoint(
     });
     throw error;
   }
-  const skipped = result.exitCode !== 0;
-  logRunnerEvent("info", "sandbox.delete.step", {
-    ...baseFields,
-    status: skipped ? "skipped_not_found" : "deleted",
-    durationMs: Date.now() - startedAt,
-  });
-  return !skipped;
 }
 
 export function parseOpenShellServiceUrl(output: string): string | undefined {
@@ -1844,6 +1843,8 @@ export async function deleteOpenShellProvider(
   logContext?: RunnerLogContext,
 ): Promise<void> {
   const timing = openShellDeletionTiming();
+  const endpoint = openShellGatewayEndpoint(target);
+  const workspace = openShellWorkspace(target);
   for (const [providerKind, providerName] of [
     ["provider_runtime_bridge", openShellRuntimeBridgeProviderName(name)],
     ["provider_inference", openShellProviderName(name)],
@@ -1856,90 +1857,74 @@ export async function deleteOpenShellProvider(
       step: providerKind,
       providerName,
     };
-    const existing = await runCommand(
-      openShellBinary(),
-      openShellArguments(["provider", "get", providerName], target),
-    );
-    const existingOutput = `${existing.stdout}\n${existing.stderr}`;
-    if (existing.exitCode !== 0 && isOpenShellNotFoundError(existingOutput)) {
-      logRunnerEvent("info", "sandbox.delete.step", {
-        ...baseFields,
-        status: "skipped_not_found",
-        durationMs: Date.now() - startedAt,
-      });
-      continue;
-    }
     const deadline = Date.now() + timing.timeoutMs;
     while (true) {
-      const result = await runCommand(
-        openShellBinary(),
-        openShellArguments(["provider", "delete", providerName], target),
-      );
-      const output = `${result.stdout}\n${result.stderr}`;
-      if (result.exitCode === 0 || isOpenShellNotFoundError(output)) {
+      try {
+        const outcome = await grpcDeleteProvider(endpoint, workspace, providerName, true);
         logRunnerEvent("info", "sandbox.delete.step", {
           ...baseFields,
-          status: result.exitCode === 0 ? "deleted" : "skipped_not_found",
+          status: outcome === DELETION_OUTCOME.ALREADY_ABSENT ? "skipped_not_found" : "deleted",
           durationMs: Date.now() - startedAt,
         });
         break;
+      } catch (error) {
+        const retryable =
+          error instanceof OpenShellGrpcError
+          && error.code === GRPC_STATUS.FAILED_PRECONDITION
+          && Date.now() < deadline;
+        if (!retryable) {
+          logRunnerEvent("error", "sandbox.delete.step", {
+            ...baseFields,
+            status: "failed",
+            durationMs: Date.now() - startedAt,
+            ...serializeRunnerError(error),
+          });
+          throw error;
+        }
+        await waitForDeletionPoll(timing.pollMs);
       }
-      if (!isOpenShellProviderAttachedError(output) || Date.now() >= deadline) {
-        const error = new Error(
-          result.stderr.trim() || "OpenShell Provider deletion failed.",
-        );
-        logRunnerEvent("error", "sandbox.delete.step", {
-          ...baseFields,
-          status: "failed",
-          durationMs: Date.now() - startedAt,
-          ...serializeRunnerError(error),
-        });
-        throw error;
-      }
-      await waitForDeletionPoll(timing.pollMs);
     }
   }
+}
+
+export async function listOpenShellSandboxes(
+  target?: OpenShellTarget,
+): Promise<OpenShellSandbox[]> {
+  const sandboxes = await grpcListSandboxes(
+    openShellGatewayEndpoint(target),
+    openShellWorkspace(target),
+  );
+  return sandboxes.map((sandbox) => ({
+    name: sandbox.name,
+    phase: sandbox.phase,
+  }));
 }
 
 export async function observeOpenShellSandbox(
   name: string,
   target?: OpenShellTarget,
 ): Promise<OpenShellSandbox | undefined> {
-  const result = await runCommand(
-    openShellBinary(),
-    openShellArguments(["sandbox", "get", name, "-o", "json"], target),
+  const sandbox = await grpcGetSandbox(
+    openShellGatewayEndpoint(target),
+    openShellWorkspace(target),
+    name,
   );
-  if (result.exitCode !== 0) {
-    const output = `${result.stdout}\n${result.stderr}`;
-    // A fresh Project Gateway only contains OpenShell's bootstrapped default
-    // workspace. Treat the routed workspace as empty so provisioning can reach
-    // ensureOpenShellWorkspace() and initialize it on the first Agent.
-    if (target && isOpenShellWorkspaceNotFoundError(output)) return undefined;
-    if (isOpenShellNotFoundError(output)) return undefined;
-    throw new Error(
-      result.stderr.trim() || "Unable to read OpenShell sandbox.",
-    );
-  }
-  const sandbox = JSON.parse(result.stdout) as OpenShellSandbox;
-  if (sandbox.name !== name || typeof sandbox.phase !== "string") {
-    throw new Error("OpenShell returned an invalid sandbox status.");
-  }
-  return sandbox;
+  if (!sandbox) return undefined;
+  return {
+    name: sandbox.name,
+    phase: sandbox.phase,
+  };
 }
 
 export async function startOpenShellSandbox(
   name: string,
   target?: OpenShellTarget,
 ): Promise<void> {
-  const result = await runCommand(
-    openShellBinary(),
-    openShellArguments(["sandbox", "start", name], target),
+  await grpcStartSandbox(
+    openShellGatewayEndpoint(target),
+    openShellWorkspace(target),
+    name,
   );
-  if (result.exitCode !== 0) {
-    throw new Error(
-      result.stderr.trim() || result.stdout.trim() || "OpenShell sandbox start failed.",
-    );
-  }
 }
 
 export async function deleteOpenShellSandbox(
@@ -1954,24 +1939,15 @@ export async function deleteOpenShellSandbox(
     namespace: target?.workspace ?? logContext?.namespace,
     step: "sandbox",
   };
-  const existing = await observeOpenShellSandbox(name, target);
-  if (!existing) {
-    logRunnerEvent("info", "sandbox.delete.step", {
-      ...baseFields,
-      status: "skipped_not_found",
-      durationMs: Date.now() - startedAt,
-    });
-    return false;
-  }
-  const result = await runCommand(
-    openShellBinary(),
-    openShellArguments(["sandbox", "delete", name], target),
-  );
-  const output = `${result.stdout}\n${result.stderr}`;
-  if (result.exitCode !== 0 && !isOpenShellNotFoundError(output)) {
-    const error = new Error(
-      result.stderr.trim() || "OpenShell sandbox deletion failed.",
+  let outcome: number;
+  try {
+    outcome = await grpcDeleteSandbox(
+      openShellGatewayEndpoint(target),
+      openShellWorkspace(target),
+      name,
+      true,
     );
+  } catch (error) {
     logRunnerEvent("error", "sandbox.delete.step", {
       ...baseFields,
       status: "failed",
@@ -1980,7 +1956,7 @@ export async function deleteOpenShellSandbox(
     });
     throw error;
   }
-  if (result.exitCode !== 0) {
+  if (outcome === DELETION_OUTCOME.ALREADY_ABSENT) {
     logRunnerEvent("info", "sandbox.delete.step", {
       ...baseFields,
       status: "skipped_not_found",
@@ -1988,22 +1964,24 @@ export async function deleteOpenShellSandbox(
     });
     return false;
   }
-  const timing = openShellDeletionTiming();
-  const deadline = Date.now() + timing.timeoutMs;
-  while (await observeOpenShellSandbox(name, target)) {
-    if (Date.now() >= deadline) {
-      const error = new Error(
-        `OpenShell sandbox ${name} is still present after the deletion timeout.`,
-      );
-      logRunnerEvent("error", "sandbox.delete.step", {
-        ...baseFields,
-        status: "failed",
-        durationMs: Date.now() - startedAt,
-        ...serializeRunnerError(error),
-      });
-      throw error;
+  if (outcome === DELETION_OUTCOME.ACCEPTED) {
+    const timing = openShellDeletionTiming();
+    const deadline = Date.now() + timing.timeoutMs;
+    while (await observeOpenShellSandbox(name, target)) {
+      if (Date.now() >= deadline) {
+        const error = new Error(
+          `OpenShell sandbox ${name} is still present after the deletion timeout.`,
+        );
+        logRunnerEvent("error", "sandbox.delete.step", {
+          ...baseFields,
+          status: "failed",
+          durationMs: Date.now() - startedAt,
+          ...serializeRunnerError(error),
+        });
+        throw error;
+      }
+      await waitForDeletionPoll(timing.pollMs);
     }
-    await waitForDeletionPoll(timing.pollMs);
   }
   logRunnerEvent("info", "sandbox.delete.step", {
     ...baseFields,

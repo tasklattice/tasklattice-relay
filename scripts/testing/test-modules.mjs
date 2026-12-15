@@ -419,7 +419,7 @@ export const testModules = [
       "scripts/testing/openshift-image-puller-rbac.test.mjs",
       "scripts/testing/credential-bootstrap.test.mjs",
     ],
-    runnerTestPatterns: ["apps/runner/src/openshell-observation.test.ts", "apps/runner/src/runtime-target.test.ts", "apps/runner/src/web-ui-proxy.test.ts"],
+    runnerTestPatterns: ["apps/runner/src/openshell-grpc-client.test.ts", "apps/runner/src/openshell-observation.test.ts", "apps/runner/src/runtime-target.test.ts", "apps/runner/src/web-ui-proxy.test.ts"],
   },
   {
     id: "runtime",

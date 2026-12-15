@@ -2,6 +2,14 @@ import * as pty from "node-pty";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalOpenShellRunner } from "./local-runner.js";
 import { runCommand } from "./nemoclaw.js";
+import {
+  DELETION_OUTCOME,
+  encodeBytesField,
+  encodeStringField,
+  encodeVarintField,
+  GRPC_STATUS,
+  setOpenShellGrpcTransportForTests,
+} from "./openshell-grpc-client.js";
 import { setRunnerConfigForTests } from "./runner-config.js";
 
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
@@ -11,6 +19,7 @@ vi.mock("./nemoclaw.js", async (importOriginal) => ({
 }));
 
 afterEach(() => {
+  setOpenShellGrpcTransportForTests();
   setRunnerConfigForTests();
   vi.unstubAllEnvs();
   vi.resetAllMocks();
@@ -18,11 +27,17 @@ afterEach(() => {
 
 function fakeOpenShell() {
   vi.stubEnv("TALI_RUNNER_CONFIG", "");
-  const health = { ready: false, phase: "Ready" };
-  vi.mocked(runCommand).mockImplementation(async (_command, args) => {
-    if (args.includes("get")) {
-      return { exitCode: 0, stdout: JSON.stringify({ name: "codex-agent", phase: health.phase }), stderr: "" };
+  const health = { ready: false, phaseCode: 2 };
+  setOpenShellGrpcTransportForTests(async (_endpoint, methodPath) => {
+    if (methodPath.endsWith("/GetSandbox")) {
+      const meta = encodeStringField(2, "codex-agent");
+      const status = encodeVarintField(6, health.phaseCode);
+      const sandbox = Buffer.concat([encodeBytesField(1, meta), encodeBytesField(3, status)]);
+      return { status: GRPC_STATUS.OK, message: "", payload: encodeBytesField(1, sandbox) };
     }
+    throw new Error(`Unexpected gRPC call: ${methodPath}`);
+  });
+  vi.mocked(runCommand).mockImplementation(async (_command, args) => {
     if (args.includes("exec") && args.at(-1) === "/usr/local/bin/tali-fabric check") {
       return { exitCode: health.ready ? 0 : 1, stdout: "", stderr: "" };
     }
@@ -67,21 +82,16 @@ describe("Codex Fabric readiness", () => {
 });
 
 describe("Idempotent Sandbox deletion and correlated logging", () => {
-  it("checks existence before deleting and skips absent OpenShell resources without invoking delete", async () => {
+  it("uses native gRPC allow_missing deletes and logs skipped_not_found for absent OpenShell resources", async () => {
     vi.stubEnv("TALI_RUNNER_CONFIG", "");
-    const commands: string[][] = [];
-    vi.mocked(runCommand).mockImplementation(async (_command, args) => {
-      commands.push(args);
-      if (args.includes("service") && args.includes("get")) {
-        return { exitCode: 1, stdout: "", stderr: "service endpoint not found" };
-      }
-      if (args.includes("sandbox") && args.includes("get")) {
-        return { exitCode: 1, stdout: "", stderr: "sandbox 'ti-missing000001' not found" };
-      }
-      if (args.includes("provider") && args.includes("get")) {
-        return { exitCode: 1, stdout: "", stderr: "provider does not exist" };
-      }
-      throw new Error(`Unexpected delete command invoked for missing resource: ${args.join(" ")}`);
+    const rpcCalls: string[] = [];
+    setOpenShellGrpcTransportForTests(async (_endpoint, methodPath) => {
+      rpcCalls.push(methodPath);
+      return {
+        status: GRPC_STATUS.OK,
+        message: "",
+        payload: encodeVarintField(2, DELETION_OUTCOME.ALREADY_ABSENT),
+      };
     });
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -96,7 +106,13 @@ describe("Idempotent Sandbox deletion and correlated logging", () => {
     );
 
     expect(result.phase).toBe("NOT_FOUND");
-    expect(commands.some((args) => args.includes("delete"))).toBe(false);
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(rpcCalls).toEqual([
+      "/openshell.v1.OpenShell/DeleteService",
+      "/openshell.v1.OpenShell/DeleteSandbox",
+      "/openshell.v1.OpenShell/DeleteProvider",
+      "/openshell.v1.OpenShell/DeleteProvider",
+    ]);
 
     const events = infoSpy.mock.calls.map(([line]) => JSON.parse(String(line)));
     expect(events.map((item) => item.event)).toEqual([
