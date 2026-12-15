@@ -3,6 +3,7 @@ import {
   mcpServerDefinitionSchema,
   type AccessPolicy,
   type AccessPolicyVersion,
+  type CreateInstanceInput,
   type McpToolDefinition,
 } from "@tali/contracts";
 import { getControlConfig } from "../config/control-config";
@@ -10,10 +11,12 @@ import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { ProjectStore } from "../projects/project-store";
 import { AgentGardenStore } from "./agent-garden-store";
 
+export const DEFAULT_K8S_READONLY_PROJECT_ID = "tp-v3i65n4c7jslo";
 export const K8S_READONLY_MCP_ID = "k8s-readonly-mcp";
 export const K8S_READONLY_MCP_ALIAS = "self_k8s";
 export const K8S_READONLY_POLICY_ID = "self-k8s-readonly";
 export const K8S_READONLY_CARD_ID = "sre-k8s-readonly-codex";
+const inFlightDefaultInstantiations = new Set<string>();
 
 export const K8S_READONLY_TOOL_SPECS = [
   {
@@ -324,4 +327,154 @@ export async function ensureK8sReadonlyCodexBlueprint(
 
   await gardenStore.saveAgent(card);
   return true;
+}
+
+export type DefaultCodexInstanceCreator = (
+  input: CreateInstanceInput,
+  ownerUserId: string,
+  creationIdempotencyKey: string,
+) => Promise<unknown>;
+
+/**
+ * Automatically deploys the built-in read-only Kubernetes Codex SRE Agent
+ * (`sre-k8s-readonly-codex`) in the default Project (`proj1` / `tp-v3i65n4c7jslo`)
+ * as soon as a READY Model Routing is available.
+ *
+ * Idempotent & non-respawning: checks existing `agent_records` (including
+ * soft-deleted rows matching the creation idempotency key) so deleting the
+ * Agent manually will not cause it to be recreated.
+ */
+export async function ensureDefaultK8sReadonlyCodexInstance(
+  database: PrismaClient,
+  projectId: string,
+  options?: {
+    createInstance?: DefaultCodexInstanceCreator;
+    targetProjectId?: string;
+  },
+): Promise<boolean> {
+  const allowedProjectId = options?.targetProjectId ?? DEFAULT_K8S_READONLY_PROJECT_ID;
+  if (projectId !== allowedProjectId) return false;
+
+  const cfg = getControlConfig().k8s_readonly_mcp;
+  if (!cfg.enabled || !cfg.endpoint || !cfg.auth_reference) return false;
+
+  if (inFlightDefaultInstantiations.has(projectId)) return false;
+  inFlightDefaultInstantiations.add(projectId);
+
+  try {
+    const project = await database.project.findFirst({
+      where: { id: projectId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!project) return false;
+
+    // Never recreate if an instance with this idempotency key ever existed
+    // (including soft-deleted rows) or an active instance with the same name exists.
+    const existingByKey = await database.agentRecord.findFirst({
+      where: {
+        projectId,
+        creationIdempotencyKey: K8S_READONLY_CARD_ID,
+      },
+      select: { id: true },
+    });
+    if (existingByKey) return false;
+
+    const activeAgents = await database.agentRecord.findMany({
+      where: { projectId, deletedAt: null },
+      select: { id: true, payload: true },
+    });
+    if (
+      activeAgents.some((row) => {
+        const payload = row.payload as { name?: unknown } | null;
+        return payload?.name === K8S_READONLY_CARD_ID;
+      })
+    ) {
+      return false;
+    }
+
+    // Ensure MCP server, Access Policy, and Agent Garden card exist first.
+    await ensureK8sReadonlyCodexBlueprint(database, projectId);
+
+    const projectStore = new ProjectStore(projectId, database);
+    const routings = await projectStore.listModelRoutings();
+    const readyRouting =
+      routings.find((routing) => routing.status === "READY" && routing.isDefault)
+      ?? routings.find((routing) => routing.status === "READY");
+    if (!readyRouting) return false;
+
+    const mcpServers = await projectStore.listMcpServerDefinitions();
+    const mcpServer = mcpServers.find(
+      (server) =>
+        server.id === K8S_READONLY_MCP_ID
+        || server.name === K8S_READONLY_MCP_ID
+        || server.alias === K8S_READONLY_MCP_ALIAS,
+    );
+    if (!mcpServer) return false;
+
+    const policyRows = await database.accessPolicyRecord.findMany({
+      where: { projectId, deletedAt: null },
+      select: { id: true, payload: true },
+    });
+    const policyId = policyRows.find((row) => {
+      const payload = row.payload as Partial<AccessPolicy> | null;
+      return row.id === K8S_READONLY_POLICY_ID || payload?.name === K8S_READONLY_POLICY_ID;
+    })?.id;
+    if (!policyId) return false;
+
+    const availableSkills = new Set(
+      (
+        await database.skillRecord.findMany({
+          where: { projectId, deletedAt: null },
+          select: { id: true },
+        })
+      ).map((skill) => skill.id),
+    );
+    const skillIds = K8S_READONLY_SKILLS.filter((skillId) => availableSkills.has(skillId));
+
+    // Backfill defaultModelRoutingId on the built-in Agent Garden card if empty.
+    const gardenStore = new AgentGardenStore(projectId, database);
+    const card = await gardenStore.getAgent(K8S_READONLY_CARD_ID);
+    if (card && !card.configuration.defaultModelRoutingId) {
+      await gardenStore.saveAgent({
+        ...card,
+        configuration: {
+          ...card.configuration,
+          defaultModelRoutingId: readyRouting.id,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    const ownerUser = await database.user.findUnique({
+      where: { id: "local-admin" },
+      select: { id: true },
+    });
+    const ownerUserId = ownerUser?.id ?? "local-admin";
+
+    const createInput: CreateInstanceInput = {
+      name: K8S_READONLY_CARD_ID,
+      description: K8S_READONLY_DESCRIPTION,
+      agentPlatform: "codex",
+      servingMode: "hybrid",
+      runtime: "openshell",
+      policyId: "managed-runtime",
+      modelRoutingId: readyRouting.id,
+      systemPrompt: K8S_READONLY_SYSTEM_PROMPT,
+      skillIds,
+      mcpServerIds: [mcpServer.id],
+      accessPolicyIds: [policyId],
+    };
+
+    if (options?.createInstance) {
+      await options.createInstance(createInput, ownerUserId, K8S_READONLY_CARD_ID);
+    } else {
+      const { InstanceService } = await import("../instances/instance-service");
+      const instances = new InstanceService(projectStore);
+      await instances.create(createInput, ownerUserId, K8S_READONLY_CARD_ID);
+    }
+
+    return true;
+  } finally {
+    inFlightDefaultInstantiations.delete(projectId);
+  }
 }

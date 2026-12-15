@@ -6,6 +6,10 @@ import type {
   ModelType,
 } from "@tali/contracts";
 import { prisma } from "../db/prisma";
+import {
+  DEFAULT_K8S_READONLY_PROJECT_ID,
+  ensureDefaultK8sReadonlyCodexInstance,
+} from "../agent-garden/k8s-readonly-codex-seed";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { ProjectStore, routingDeploymentIds } from "../projects/project-store";
 
@@ -252,6 +256,15 @@ export class DepartmentResourceAssignmentService {
           });
         }
       });
+    }
+    if (
+      kind === "ROUTING"
+      && input.projectIds.includes(DEFAULT_K8S_READONLY_PROJECT_ID)
+    ) {
+      void ensureDefaultK8sReadonlyCodexInstance(
+        this.db,
+        DEFAULT_K8S_READONLY_PROJECT_ID,
+      ).catch(() => {});
     }
     return this.list(kind, resourceId);
   }
