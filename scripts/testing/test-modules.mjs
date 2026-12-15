@@ -430,6 +430,7 @@ export const testModules = [
       "apps/runner/src/index.ts",
       "apps/runner/src/local-runner*",
       "apps/runner/src/runner-config*",
+      "apps/runner/src/runner-log*",
       "apps/runner/src/nemoclaw*",
       "apps/runner/src/sandbox-state*",
       "infra/docker/agents/Dockerfile.*",
