@@ -96,8 +96,8 @@ images:
 control:
   replicaCount: 1
   accessLog:
-    # Fixed route categories only; never raw paths, queries, cookies or headers.
-    enabled: true
+    # Log only >=400 HTTP failures by default; set true to also log 2xx/3xx requests (excluding /api/health probes).
+    enabled: false
   worker:
     healthPort: 9090
     # PostgreSQL-backed queue claims make multiple replicas safe.

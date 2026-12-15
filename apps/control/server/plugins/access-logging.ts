@@ -23,6 +23,7 @@ export default definePlugin((nitro) => {
     if (!accessLogEnabled && response.status < 400) return;
     const record = accessLogRecord(event.req, websocket ? 101 : response.status,
       started.get(event.req) ?? performance.now(), websocket);
+    if (record.route === "health" && response.status < 400) return;
     const errorId = response.headers.get("x-control-error-id");
     logger.log(response.status >= 500 ? "error" : response.status >= 400 ? "warning" : "info",
       record.event, {

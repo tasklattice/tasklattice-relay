@@ -126,6 +126,17 @@ describe("Control operational logging", () => {
       .fetch(new Request("http://localhost/redirect"));
     expect(response.status).toBe(302);
   });
+
+  it("suppresses successful health probe access logs even when access logging is enabled", async () => {
+    vi.stubEnv("TALI_ACCESS_LOG_ENABLED", "true");
+    const server = app()
+      .get("/api/health", () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .post("/api/health", () => new Response(null, { status: 503 }));
+    await server.fetch(new Request("http://localhost/api/health"));
+    await server.fetch(new Request("http://localhost/api/health", { method: "POST" }));
+    const healthLogs = records().filter((r) => r.event === "http.access" && r.route === "health");
+    expect(healthLogs.map((r) => r.status)).toEqual([503]);
+  });
 });
 
 
