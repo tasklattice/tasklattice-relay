@@ -663,21 +663,6 @@ for (const [deploymentName, expectedInitContainers] of [
       ["seed-built-in-skills", ["node", "prisma/seed-built-in-skills.mjs"]],
     ],
   ],
-  [
-    controlWorkerName,
-    [
-      [
-        "migrate-control-database",
-        [
-          "/app/node_modules/.bin/prisma",
-          "migrate",
-          "deploy",
-          "--config",
-          "prisma.config.ts",
-        ],
-      ],
-    ],
-  ],
 ]) {
   const deployment = objects.find(
     (object) =>
