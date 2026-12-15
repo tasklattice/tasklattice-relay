@@ -11,7 +11,7 @@ import type {
   UpdateModelRoutingInput,
 } from "@tali/contracts";
 import { ProjectStore } from "../projects/project-store";
-import { triggerDefaultK8sReadonlyCodexInstance } from "../agent-garden/k8s-readonly-codex-seed";
+import { triggerProjectBuiltinReconcile } from "../projects/project-reconciler";
 import {
   LiteLLMClient,
   type LiteLLMAdminClient,
@@ -301,7 +301,7 @@ export class ModelRoutingService {
       if (changed) await this.audit(next, "model_routing.sync_changed", actor, "SUCCESS", "Effective LiteLLM status or capabilities changed.");
       await this.audit(next, status === "NON_COMPLIANT" ? "model_routing.compliance_failed" : "model_routing.validated", actor, status === "READY" ? "SUCCESS" : "FAILED", conditions.find((condition) => condition.status !== "PASS")?.reason ?? "Binding is ready.");
       if (status === "READY") {
-        triggerDefaultK8sReadonlyCodexInstance(
+        triggerProjectBuiltinReconcile(
           this.store.database(),
           this.store.projectId,
           "project-routing",

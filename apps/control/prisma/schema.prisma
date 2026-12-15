@@ -575,6 +575,7 @@ model Project {
   expertAgents                 ExpertAgentRecord[]
   personalOnboarding           PersonalOnboardingRecord?
   managedSecrets               ManagedSecretRecord[]
+  bootstrapMarkers             ProjectBootstrapMarker[]
 
   @@unique([departmentId, name], map: "projects_department_name_key")
   @@index([departmentId, createdAt])
@@ -603,6 +604,22 @@ model ProjectRuntimeTarget {
   @@index([status, nextAttemptAt], map: "project_runtime_targets_due_idx")
   @@index([leaseExpiresAt], map: "project_runtime_targets_lease_idx")
   @@map("project_runtime_targets")
+  @@schema("tasklattice")
+}
+
+model ProjectBootstrapMarker {
+  projectId   String    @map("project_id")
+  markerKey   String    @map("marker_key")
+  status      String    @default("applied")
+  appliedAt   DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
+  dismissedAt DateTime? @map("dismissed_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, markerKey])
+  @@index([markerKey, status], map: "project_bootstrap_markers_key_status_idx")
+  @@map("project_bootstrap_markers")
   @@schema("tasklattice")
 }
 

@@ -20,6 +20,7 @@ import {
   type StructuredLogger,
 } from "../observability/structured-logger";
 import { ProjectDeletionService } from "../projects/project-deletion-service";
+import { ProjectReconciler } from "../projects/project-reconciler";
 import { ProjectRuntimeTargetService } from "../projects/project-runtime-target-service";
 import { ResourceCatalogService } from "../catalog/resource-catalog-service";
 import { ProjectStore } from "../projects/project-store";
@@ -174,14 +175,23 @@ export class ControlWorkerTasks {
     const startedAt = Date.now();
     this.logJob("info", "job.started", job, { projectId, reason });
     try {
-      const reconciled = await this.runtimeTargets.ensureProjectNamespace(
-        projectId,
+      const reconciler = new ProjectReconciler(
+        this.db,
+        this.runtimeTargets,
+        this.logger,
       );
+      const { runtimeReconciled, builtin } = await reconciler.reconcile(projectId);
       this.logJob("info", "job.completed", job, {
         durationMs: Date.now() - startedAt,
-        outcome: reconciled ? "reconciled" : "disabled",
+        outcome: runtimeReconciled ? "reconciled" : "disabled",
         projectId,
         reason,
+        ...(builtin
+          ? {
+              catalogRecords: builtin.catalogRecords,
+              defaultCodexOpsDeployed: builtin.defaultCodexOpsDeployed,
+            }
+          : {}),
       });
     } catch (error) {
       await this.db.projectRuntimeTarget.updateMany({

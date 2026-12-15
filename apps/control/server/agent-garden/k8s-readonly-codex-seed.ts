@@ -9,10 +9,6 @@ import {
 } from "@tali/contracts";
 import { getControlConfig } from "../config/control-config";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
-import {
-  createStructuredLogger,
-  serializeError,
-} from "../observability/structured-logger";
 import { ProjectStore } from "../projects/project-store";
 import { AgentGardenStore } from "./agent-garden-store";
 
@@ -22,7 +18,6 @@ export const K8S_READONLY_MCP_ALIAS = "self_k8s";
 export const K8S_READONLY_POLICY_ID = "self-k8s-readonly";
 export const K8S_READONLY_CARD_ID = "sre-k8s-readonly-codex";
 const inFlightDefaultInstantiations = new Set<string>();
-const seedLogger = createStructuredLogger("control");
 
 export interface K8sReadonlyCodexBlueprintResult {
   created: boolean;
@@ -474,28 +469,4 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
   } finally {
     inFlightDefaultInstantiations.delete(projectId);
   }
-}
-
-export function triggerDefaultK8sReadonlyCodexInstance(
-  database: PrismaClient,
-  projectId: string,
-  trigger: "startup" | "project-routing" | "department-routing",
-): void {
-  if (projectId !== DEFAULT_K8S_READONLY_PROJECT_ID) return;
-  void ensureDefaultK8sReadonlyCodexInstance(database, projectId)
-    .then((deployed) => {
-      if (deployed) {
-        seedLogger.log("info", "catalog.default_codex_ops_deployed", {
-          projectId,
-          trigger,
-        });
-      }
-    })
-    .catch((error) => {
-      seedLogger.log("warning", "catalog.default_codex_ops_failed", {
-        projectId,
-        trigger,
-        ...serializeError(error),
-      });
-    });
 }

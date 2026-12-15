@@ -6,10 +6,8 @@ import type {
   ModelType,
 } from "@tali/contracts";
 import { prisma } from "../db/prisma";
-import {
-  DEFAULT_K8S_READONLY_PROJECT_ID,
-  triggerDefaultK8sReadonlyCodexInstance,
-} from "../agent-garden/k8s-readonly-codex-seed";
+import { DEFAULT_K8S_READONLY_PROJECT_ID } from "../agent-garden/k8s-readonly-codex-seed";
+import { triggerProjectBuiltinReconcile } from "../projects/project-reconciler";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { ProjectStore, routingDeploymentIds } from "../projects/project-store";
 
@@ -261,7 +259,7 @@ export class DepartmentResourceAssignmentService {
       kind === "ROUTING"
       && input.projectIds.includes(DEFAULT_K8S_READONLY_PROJECT_ID)
     ) {
-      triggerDefaultK8sReadonlyCodexInstance(
+      triggerProjectBuiltinReconcile(
         this.db,
         DEFAULT_K8S_READONLY_PROJECT_ID,
         "department-routing",

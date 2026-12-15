@@ -70,6 +70,11 @@ import {
   durableMemoryEnabledForProject,
 } from "../memories/durable-memory-feature";
 import { InstanceLifecycleOperationService } from "./instance-lifecycle-service";
+import { K8S_READONLY_CARD_ID } from "../agent-garden/k8s-readonly-codex-seed";
+import {
+  BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS,
+  dismissProjectBootstrapMarker,
+} from "../projects/project-reconciler";
 import { personalHermesKeyPrefix } from "../works/personal-hermes-identity";
 
 export function agentSandboxName(id: string): string {
@@ -978,6 +983,13 @@ export class InstanceService {
     }
     try {
       await this.store.softDelete(id);
+      if (agent.name === K8S_READONLY_CARD_ID) {
+        await dismissProjectBootstrapMarker(
+          this.store.database(),
+          this.store.projectId,
+          BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS,
+        );
+      }
       const queueJobId = await this.jobs.enqueueInstanceLifecycle({
         projectId: this.store.projectId,
         instanceId: id,
