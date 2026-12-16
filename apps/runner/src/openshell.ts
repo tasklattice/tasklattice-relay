@@ -14,6 +14,7 @@ import {
   type SandboxAuditEvent,
 } from "@tali/contracts";
 import { parse, stringify } from "yaml";
+import stripAnsi from "strip-ansi";
 import { endpointKindForPlatform, getAgentPlatformRuntime } from "./agent-platform.js";
 import {
   agentMemoryInstructions,
@@ -1430,6 +1431,29 @@ async function createOpenShellNemoClawSandbox(
       pendingLine = "";
     };
 
+    const terminateChild = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Child already exited.
+          }
+        }
+      }, 3_000);
+      killTimer.unref();
+      child.once("exit", () => clearTimeout(killTimer));
+    };
+
+    let childExitedCleanly = false;
+    let missingProbesAfterExit = 0;
+
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
@@ -1453,23 +1477,27 @@ async function createOpenShellNemoClawSandbox(
           // OpenShell 0.1.10 keeps the startup command attached to the create
           // stream. Once health is proven, detach the local CLI; the sandbox
           // runtime keeps the long-lived NemoClaw process running.
-          settled = true;
-          clearInterval(probeTimer);
-          clearTimeout(timeoutTimer);
-          flushPendingLine();
-          child.kill("SIGTERM");
-          resolve(output.split("\n").filter(Boolean).slice(-100));
+          terminateChild();
+          finish();
         } else {
-          // A detached create stream can outlive a failed main process. Surface
-          // that terminal state instead of waiting for the full startup timeout.
+          // A detached create stream can outlive a failed or externally stopped
+          // main process. Surface terminal states instead of waiting for timeout.
           const observed = await observeOpenShellSandbox(input.name, target).catch(() => undefined);
-          if (observed && ["error", "failed"].includes(String(observed.phase).toLowerCase())) {
-            child.kill("SIGTERM");
-            finish(new Error(`NemoClaw sandbox startup failed (${observed.phase}). ${output.trim().slice(-4_000)}`));
+          const phase = observed ? String(observed.phase).toLowerCase() : undefined;
+          if (phase && ["error", "failed", "stopped", "completed"].includes(phase)) {
+            terminateChild();
+            finish(new Error(`NemoClaw sandbox startup failed (${observed!.phase}). ${output.trim().slice(-4_000)}`));
+          } else if (childExitedCleanly && !observed) {
+            missingProbesAfterExit += 1;
+            if (missingProbesAfterExit >= 3) {
+              finish(new Error(`OpenShell sandbox "${input.name}" disappeared before becoming ready. ${output.trim().slice(-4_000)}`));
+            }
+          } else {
+            missingProbesAfterExit = 0;
           }
         }
       } catch (error) {
-        child.kill("SIGTERM");
+        terminateChild();
         finish(error instanceof Error ? error : new Error("Unable to probe the Agent runtime."));
       } finally {
         probing = false;
@@ -1477,7 +1505,7 @@ async function createOpenShellNemoClawSandbox(
     }, 1_000);
 
     const timeoutTimer = setTimeout(() => {
-      child.kill("SIGTERM");
+      terminateChild();
       finish(
         new Error(
           `NemoClaw gateway startup timed out. ${output.trim().slice(-4_000)}`,
@@ -1489,7 +1517,11 @@ async function createOpenShellNemoClawSandbox(
     child.on("close", (code) => {
       // The v0.1.10 client can detach on stdin EOF before services are ready.
       // A successful create still needs the application health gate below.
-      if (settled || code === 0) return;
+      if (settled) return;
+      if (code === 0) {
+        childExitedCleanly = true;
+        return;
+      }
       finish(
         new Error(
           output.trim() || `OpenShell sandbox creation exited ${code ?? 1}.`,
@@ -1510,7 +1542,7 @@ async function ensureInstanceProvider(
     openShellArguments(["provider", "get", providerName], target),
   );
   if (existing.exitCode === 0) {
-    const plain = existing.stdout.replace(/\u001b\[[0-9;]*m/g, "");
+    const plain = stripAnsi(existing.stdout);
     const providerType = plain.match(/^\s*Type:\s*(\S+)/m)?.[1];
     if (providerType === taliLiteLlmProviderProfileId) return;
     throw new Error(
@@ -1555,7 +1587,7 @@ async function ensureRuntimeBridgeProvider(
     openShellArguments(["provider", "get", providerName], target),
   );
   if (existing.exitCode === 0) {
-    const plain = existing.stdout.replace(/\u001b\[[0-9;]*m/g, "");
+    const plain = stripAnsi(existing.stdout);
     const providerType = plain.match(/^\s*Type:\s*(\S+)/m)?.[1];
     if (providerType === taliRuntimeBridgeProviderProfileId) return;
     throw new Error(
@@ -1642,59 +1674,62 @@ export async function provisionOpenShellSandbox(
   await runStep("QUEUED", "workspace_ensure", () =>
     ensureOpenShellWorkspace(target, observer),
   );
-  observer?.onStage?.("PROVIDER", "Creating isolated LiteLLM and Runtime Bridge Providers for this Instance.");
-  await runStep("PROVIDER", "provider_litellm", () =>
-    ensureInstanceProvider(input, target),
-  );
-
-  const projectRuntimeBridgeUrl = target && input.projectRuntimeBridgeToken
-    ? `http://tali-agent-runtime-bridge.${target.workspace}.svc.cluster.local:8080`
-    : undefined;
-  if (projectRuntimeBridgeUrl) {
-    await runStep("PROVIDER", "provider_runtime_bridge", () =>
-      ensureRuntimeBridgeProvider(input, projectRuntimeBridgeUrl, target),
-    );
-  }
-
-  observer?.onStage?.("SANDBOX", "Applying the OpenShell policy and scoped Provider attachment.");
-
-  const temporaryDirectory = await mkdtemp(join(tmpdir(), "tali-openshell-"));
-  const runtime = getAgentPlatformRuntime(input.agentPlatform);
-  const capabilities = getAgentPlatformDefinition(input.agentPlatform)
-    .capabilities;
-  const instructionsFile = join(temporaryDirectory, "AGENTS.md");
-  const bootstrapFile = join(temporaryDirectory, "tali-nemoclaw-start");
-  const policyFile = join(temporaryDirectory, "openshell-policy.yaml");
-  const telemetryFile = capabilities.embeddedRunTelemetry
-    ? join(temporaryDirectory, "tali-run-telemetry.env")
-    : undefined;
-  const vectorDatabaseInstructions = projectRuntimeBridgeUrl
-    ? [
-        "",
-        "## Project Vector Databases",
-        "Project Vector Databases are shared, live Project resources rather than Instance memory.",
-        "Use vector_database_list to discover the current Project databases and vector_database_search for questions about uploaded documents or Project-specific knowledge.",
-        "Ground answers in the returned chunks and cite filename, page, and section when available. Never claim that a document says something when the search results do not support it.",
-      ].join("\n")
-    : "";
-  const hermesRuntimeInstructions = (input.agentPlatform === "hermes"
-    ? [
-        "",
-        "## Project orchestration",
-        "For multi-step requests, create and maintain a Hermes Kanban plan before dispatching work.",
-        "Use a2a_list and a2a_discover to inspect Project-enabled remote specialists.",
-        "Before every a2a_call, create a Kanban card with assignee 'tali-a2a' and initial_status 'blocked'; pass that card's task_id to a2a_call.",
-        "The A2A tool claims that reserved card as running and records dispatch events. Add returned evidence, then complete or block the card explicitly.",
-      ].join("\n")
-    : input.agentPlatform === "openclaw"
-      ? [
-          "", "## Project A2A delegation",
-          "Use a2a_list to discover callable Project agents and a2a_discover to read their capabilities.",
-          "Delegate self-contained tasks with a2a_call using only ids returned by a2a_list.",
-          "If a remote task is still working, use a2a_get_task with its returned task id. Report returned evidence; never claim success before the task completes.",
-        ].join("\n")
-      : "") + vectorDatabaseInstructions;
+  let temporaryDirectory: string | undefined;
+  let providersTouched = false;
   try {
+    observer?.onStage?.("PROVIDER", "Creating isolated LiteLLM and Runtime Bridge Providers for this Instance.");
+    providersTouched = true;
+    await runStep("PROVIDER", "provider_litellm", () =>
+      ensureInstanceProvider(input, target),
+    );
+
+    const projectRuntimeBridgeUrl = target && input.projectRuntimeBridgeToken
+      ? `http://tali-agent-runtime-bridge.${target.workspace}.svc.cluster.local:8080`
+      : undefined;
+    if (projectRuntimeBridgeUrl) {
+      await runStep("PROVIDER", "provider_runtime_bridge", () =>
+        ensureRuntimeBridgeProvider(input, projectRuntimeBridgeUrl, target),
+      );
+    }
+
+    observer?.onStage?.("SANDBOX", "Applying the OpenShell policy and scoped Provider attachment.");
+
+    temporaryDirectory = await mkdtemp(join(tmpdir(), "tali-openshell-"));
+    const runtime = getAgentPlatformRuntime(input.agentPlatform);
+    const capabilities = getAgentPlatformDefinition(input.agentPlatform)
+      .capabilities;
+    const instructionsFile = join(temporaryDirectory, "AGENTS.md");
+    const bootstrapFile = join(temporaryDirectory, "tali-nemoclaw-start");
+    const policyFile = join(temporaryDirectory, "openshell-policy.yaml");
+    const telemetryFile = capabilities.embeddedRunTelemetry
+      ? join(temporaryDirectory, "tali-run-telemetry.env")
+      : undefined;
+    const vectorDatabaseInstructions = projectRuntimeBridgeUrl
+      ? [
+          "",
+          "## Project Vector Databases",
+          "Project Vector Databases are shared, live Project resources rather than Instance memory.",
+          "Use vector_database_list to discover the current Project databases and vector_database_search for questions about uploaded documents or Project-specific knowledge.",
+          "Ground answers in the returned chunks and cite filename, page, and section when available. Never claim that a document says something when the search results do not support it.",
+        ].join("\n")
+      : "";
+    const hermesRuntimeInstructions = (input.agentPlatform === "hermes"
+      ? [
+          "",
+          "## Project orchestration",
+          "For multi-step requests, create and maintain a Hermes Kanban plan before dispatching work.",
+          "Use a2a_list and a2a_discover to inspect Project-enabled remote specialists.",
+          "Before every a2a_call, create a Kanban card with assignee 'tali-a2a' and initial_status 'blocked'; pass that card's task_id to a2a_call.",
+          "The A2A tool claims that reserved card as running and records dispatch events. Add returned evidence, then complete or block the card explicitly.",
+        ].join("\n")
+      : input.agentPlatform === "openclaw"
+        ? [
+            "", "## Project A2A delegation",
+            "Use a2a_list to discover callable Project agents and a2a_discover to read their capabilities.",
+            "Delegate self-contained tasks with a2a_call using only ids returned by a2a_list.",
+            "If a remote task is still working, use a2a_get_task with its returned task id. Report returned evidence; never claim success before the task completes.",
+          ].join("\n")
+        : "") + vectorDatabaseInstructions;
     await runStep("SANDBOX", "prepare_bootstrap_files", async () => {
       await writeFile(
         instructionsFile,
@@ -1749,17 +1784,21 @@ export async function provisionOpenShellSandbox(
       ),
     );
   } catch (error) {
-    logRunnerEvent("warning", "sandbox.provision.rollback", {
-      ...logContext,
-      stage: "POD",
-      step: "rollback_start",
-      ...serializeRunnerError(error),
-    });
-    await deleteOpenShellSandbox(input.name, target, logContext).catch(() => undefined);
-    await deleteOpenShellProvider(input.name, target, logContext).catch(() => undefined);
+    if (providersTouched) {
+      logRunnerEvent("warning", "sandbox.provision.rollback", {
+        ...logContext,
+        stage: "POD",
+        step: "rollback_start",
+        ...serializeRunnerError(error),
+      });
+      await deleteOpenShellSandbox(input.name, target, logContext).catch(() => undefined);
+      await deleteOpenShellProvider(input.name, target, logContext).catch(() => undefined);
+    }
     throw error;
   } finally {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+    if (temporaryDirectory) {
+      await rm(temporaryDirectory, { recursive: true, force: true });
+    }
   }
 }
 

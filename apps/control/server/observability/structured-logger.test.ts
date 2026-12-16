@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStructuredLogger, serializeError } from "./structured-logger";
+import { sanitizeAuditValue } from "./log-redaction";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -113,4 +114,15 @@ it("keeps component tags and fields isolated between consola child loggers", () 
   expect(records[0]).not.toHaveProperty("jobId");
   expect(records[1]).toMatchObject({ component: "control-worker", jobId: "job-b" });
   expect(records[1]).not.toHaveProperty("requestId");
+});
+
+it("redacts code_verifier and handles circular objects safely in audit payloads", () => {
+  const payload: Record<string, unknown> = {
+    code_verifier: "pkce-secret-value",
+    nested: { ok: true },
+  };
+  payload.self = payload;
+  const sanitized = sanitizeAuditValue(payload) as Record<string, unknown>;
+  expect(sanitized.code_verifier).toBe("[REDACTED]");
+  expect(sanitized.self).toBe("[CIRCULAR]");
 });

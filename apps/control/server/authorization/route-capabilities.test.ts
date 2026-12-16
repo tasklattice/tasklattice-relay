@@ -10,6 +10,12 @@ import {
 } from "./route-capabilities";
 
 describe("Project route capability declarations", () => {
+  it("fails closed without throwing on malformed percent-encoded Project paths", () => {
+    expect(
+      projectRouteAdmissionPolicy("GET", "/api/v1/projects/project-a/%E0%A4%A"),
+    ).toBeUndefined();
+  });
+
   it("requires settings access for Namespace checks and reconcile permission for repair", () => {
     expect(projectRouteAdmissionPolicy("GET", "/api/v1/projects/project-a/initialization/check")?.requirements)
       .toEqual([{ capability: "CAP_PROJECT_SETTINGS_UPDATE", resourceType: "Project" }]);

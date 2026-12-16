@@ -1,7 +1,7 @@
 import { sanitizeRuntimeMemoryText } from "../runtime-bridge/memory-runtime-sanitizer";
 
-const sensitiveKey =
-  /(?:authorization|cookie|password|passphrase|secret|token|credential|api[-_]?key|master[-_]?key|private[-_]?key|client[-_]?secret|database[-_]?url)/i;
+export const SENSITIVE_KEY_PATTERN =
+  /(?:authorization|cookie|password|passphrase|secret|token|credential|api[-_]?key|master[-_]?key|private[-_]?key|client[-_]?secret|database[-_]?url|code[-_]?verifier)/i;
 
 function sanitizeLogText(value: string, maxLength: number): string {
   // Preserve generated UUID correlation IDs; the memory sanitizer also masks
@@ -25,13 +25,14 @@ function sanitizeLogText(value: string, maxLength: number): string {
   return sanitizeRuntimeMemoryText(safe, maxLength);
 }
 
-function sanitizeLogValue(
+function sanitizeStructuredValue(
   value: unknown,
+  textSanitizer: (text: string) => string,
   depth = 0,
   seen = new WeakSet<object>(),
 ): unknown {
   if (depth > 8) return "[TRUNCATED]";
-  if (typeof value === "string") return sanitizeLogText(value, 4_096);
+  if (typeof value === "string") return textSanitizer(value);
   if (value === null || typeof value === "boolean" || typeof value === "number") {
     return value;
   }
@@ -41,14 +42,16 @@ function sanitizeLogValue(
   if (value instanceof Error) return errorFields(value);
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value)) {
-    return value.slice(0, 100).map((item) => sanitizeLogValue(item, depth + 1, seen));
+    return value.slice(0, 100).map((item) =>
+      sanitizeStructuredValue(item, textSanitizer, depth + 1, seen),
+    );
   }
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).slice(0, 100).map(([key, item]) => [
       key,
-      sensitiveKey.test(key)
+      SENSITIVE_KEY_PATTERN.test(key)
         ? "[REDACTED]"
-        : sanitizeLogValue(item, depth + 1, seen),
+        : sanitizeStructuredValue(item, textSanitizer, depth + 1, seen),
     ]),
   );
 }
@@ -75,5 +78,15 @@ export function serializeError(error: unknown): Record<string, unknown> {
 }
 
 export function sanitizeLogFields(fields: Record<string, unknown>): Record<string, unknown> {
-  return sanitizeLogValue(fields) as Record<string, unknown>;
+  return sanitizeStructuredValue(
+    fields,
+    (text) => sanitizeLogText(text, 4_096),
+  ) as Record<string, unknown>;
+}
+
+export function sanitizeAuditValue(value: unknown): unknown {
+  return sanitizeStructuredValue(
+    value,
+    (text) => sanitizeRuntimeMemoryText(text, 4_096),
+  );
 }

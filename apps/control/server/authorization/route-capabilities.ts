@@ -40,9 +40,17 @@ const requirement = (
 
 function projectTail(pathname: string): string[] | undefined {
   const match = pathname.match(/^\/api\/v1\/projects\/([^/]+)(?:\/(.*))?$/);
-  return match
-    ? (match[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent)
-    : undefined;
+  if (!match) return undefined;
+  const rawSegments = (match[2] ?? "").split("/").filter(Boolean);
+  const decoded: string[] = [];
+  for (const segment of rawSegments) {
+    try {
+      decoded.push(decodeURIComponent(segment));
+    } catch {
+      return undefined;
+    }
+  }
+  return decoded;
 }
 
 function policy(

@@ -775,6 +775,7 @@ export class InstanceService {
       durationMs: Date.now() - resolveStartedAt,
     });
     let instanceKey: LiteLLMVirtualKey | undefined;
+    let sandboxCreated = false;
     try {
       const keyStartedAt = Date.now();
       logStep("litellm_key", "started", { stage: "PROVIDER" });
@@ -895,6 +896,7 @@ export class InstanceService {
         ...(memory.runtime ? { memory: memory.runtime } : {}),
         mcpGatewayEnabled: false,
       }, agent.durableMemoryId, (agent.skillIds?.length ?? 0) > 0);
+      sandboxCreated = true;
       logStep("create_sandbox", "completed", {
         stage: runnerState.provisioningStage ?? "SANDBOX",
         runnerPhase: runnerState.phase,
@@ -933,6 +935,24 @@ export class InstanceService {
         durationMs: Date.now() - provisionStartedAt,
         ...serializeError(error),
       });
+      if (sandboxCreated) {
+        logStep("rollback_sandbox", "started", { stage: "SANDBOX" });
+        try {
+          const runtimeTarget = await this.runnerRuntimeTarget();
+          await this.runner.destroySandbox(
+            agent.sandboxName,
+            agent.agentPlatform,
+            runtimeTarget,
+            { instanceId: id, ...(operationId ? { operationId } : {}) },
+          );
+          logStep("rollback_sandbox", "completed", { stage: "SANDBOX" });
+        } catch (cleanupError) {
+          logStep("rollback_sandbox", "failed", {
+            stage: "SANDBOX",
+            ...serializeError(cleanupError),
+          });
+        }
+      }
       if (instanceKey) {
         logStep("rollback_litellm_key", "started", { stage: "PROVIDER" });
         await this.litellm.revokeKey(instanceKey.tokenId).catch(() => undefined);

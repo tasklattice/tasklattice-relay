@@ -3,7 +3,7 @@ import type { PlatformPrincipal } from "../auth/auth";
 import { requireAuth } from "../auth/auth";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
-import { sanitizeRuntimeMemoryText } from "../runtime-bridge/memory-runtime-sanitizer";
+import { sanitizeAuditValue } from "../observability/log-redaction";
 import { AuditLogService } from "./audit-log-service";
 import {
   decisiveAdmissionEvidence,
@@ -11,8 +11,6 @@ import {
 } from "../authorization/authorization-context";
 
 const maxBodyBytes = 64 * 1024;
-const sensitiveKey =
-  /(?:authorization|cookie|password|passphrase|secret|token|credential|api[-_]?key|master[-_]?key|private[-_]?key|client[-_]?secret|code[-_]?verifier)/i;
 const operationSegments = new Set([
   "discover",
   "exports",
@@ -77,26 +75,6 @@ const resources: Array<{
   { segment: "quota", prefix: "project_quota", type: "Project Quota" },
 ];
 
-function sanitize(value: unknown, depth = 0): unknown {
-  if (depth > 8) return "[TRUNCATED]";
-  if (value === null || typeof value === "boolean" || typeof value === "number") {
-    return value;
-  }
-  if (typeof value === "string") {
-    return sanitizeRuntimeMemoryText(value, 4096);
-  }
-  if (Array.isArray(value)) {
-    return value.slice(0, 100).map((item) => sanitize(item, depth + 1));
-  }
-  if (typeof value !== "object") return String(value);
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
-      key,
-      sensitiveKey.test(key) ? "[REDACTED]" : sanitize(item, depth + 1),
-    ]),
-  );
-}
-
 async function captureBody(request: Request): Promise<unknown> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!/application\/(?:[^;]+\+)?json/i.test(contentType)) {
@@ -118,7 +96,7 @@ async function captureBody(request: Request): Promise<unknown> {
         reason: "body_too_large",
       };
     }
-    return sanitize(JSON.parse(text));
+    return sanitizeAuditValue(JSON.parse(text));
   } catch {
     return { retained: false, reason: "unparseable_json" };
   }
@@ -597,7 +575,7 @@ export async function captureAuditRequest(
       || "unknown",
     method,
     ...(Object.keys(parameters).length
-      ? { parameters: sanitize(parameters) as Record<string, unknown> }
+      ? { parameters: sanitizeAuditValue(parameters) as Record<string, unknown> }
       : {}),
     path: url.pathname,
     requestId: request.headers.get("x-request-id")?.slice(0, 200) || crypto.randomUUID(),
@@ -640,7 +618,7 @@ export async function captureDeniedAdmissionRequest(
       || request.headers.get("x-real-ip")
       || "unknown",
     method: request.method.toUpperCase(),
-    parameters: sanitize(parameters) as Record<string, unknown>,
+    parameters: sanitizeAuditValue(parameters) as Record<string, unknown>,
     path: url.pathname,
     requestId: request.headers.get("x-request-id")?.slice(0, 200) || crypto.randomUUID(),
     startedAt: Date.now(),
@@ -833,5 +811,15 @@ export async function purgeExpiredAuditLogs(
   database: PrismaClient = prisma(),
   now = new Date(),
 ): Promise<number> {
-  return new AuditLogService("platform", database).purgeExpired(90, now);
+  return database.$transaction(async (transaction) => {
+    try {
+      const rows = await transaction.$queryRaw<Array<{ acquired: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(607392023::bigint) AS acquired
+      `;
+      if (rows[0]?.acquired === false) return 0;
+    } catch {
+      // In-memory pg-mem test adapters do not implement pg_try_advisory_xact_lock.
+    }
+    return new AuditLogService("platform", transaction as unknown as PrismaClient).purgeExpired(90, now);
+  });
 }

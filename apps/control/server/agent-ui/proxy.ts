@@ -1,3 +1,4 @@
+import { LRUCache } from "lru-cache";
 import { WebSocket } from "ws";
 import { resolveWebUiGatewayTarget } from "@tali/runner";
 import { requestOrigin } from "../http/request-origin";
@@ -35,6 +36,28 @@ async function readBounded(response: Response, limit = 16 * 1024 * 1024) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+const sessionValidationCache = new LRUCache<
+  string,
+  Awaited<ReturnType<typeof validateAgentUiSession>>,
+  { id: string; credential: string }
+>({
+  max: 256,
+  ttl: 5_000,
+  fetchMethod: async (_key, _stale, { context }) =>
+    validateAgentUiSession(context.id, context.credential),
+});
+
+function sessionCacheKey(id: string, credential: string): string {
+  return `${id}:${credential}`;
+}
+
+async function revalidateAgentUiSession(id: string, credential: string): Promise<void> {
+  const result = await sessionValidationCache.fetch(sessionCacheKey(id, credential), {
+    context: { id, credential },
+  });
+  if (!result) throw new Response("Agent session expired.", { status: 401 });
+}
+
 const requests = new Map<string, number>();
 let activeRequests = 0;
 export async function proxyAgentRequest(request: Request, publicBase?: string): Promise<Response> {
@@ -54,8 +77,28 @@ export async function proxyAgentRequest(request: Request, publicBase?: string): 
     const response = await proxyAgentResponse(request, publicBase);
     if (!response.body) { release(); return response; }
     const reader = response.body.getReader();
-    const timer = setInterval(() => { void validateAgentUiSession(route.id, route.credential).catch(() => { void reader.cancel(); release(); clearInterval(timer); }); }, 10_000);
-    const finish = () => { clearInterval(timer); release(); };
+    let timer: ReturnType<typeof setInterval>;
+    const finish = () => {
+      clearInterval(timer);
+      request.signal.removeEventListener("abort", onAbort);
+      release();
+    };
+    const onAbort = () => {
+      finish();
+      void reader.cancel().catch(() => undefined);
+    };
+    timer = setInterval(() => {
+      void revalidateAgentUiSession(route.id, route.credential).catch(() => {
+        finish();
+        void reader.cancel().catch(() => undefined);
+      });
+    }, 10_000);
+    timer.unref();
+    if (request.signal.aborted) {
+      onAbort();
+    } else {
+      request.signal.addEventListener("abort", onAbort, { once: true });
+    }
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
         try { const result = await reader.read(); if (result.done) { finish(); controller.close(); } else controller.enqueue(result.value); }
@@ -81,6 +124,7 @@ async function proxyAgentResponse(request: Request, publicBase?: string): Promis
     if (request.headers.get("origin") !== "null") return new Response(null, { status: 403, headers });
     if (request.method === "DELETE") {
       await prisma().agentUiSession.deleteMany({ where: { id: record.id } });
+      sessionValidationCache.delete(sessionCacheKey(route.id, route.credential));
       return new Response(null, { status: 204, headers });
     }
     if (request.method !== "POST") return new Response(null, { status: 405, headers });
@@ -190,8 +234,16 @@ const agentWebSocketHooks: Partial<Hooks> = {
       }
       const url = `${gatewayEndpoint.replace(/^http/, "ws").replace(/\/$/, "")}${path}`;
       const socket = new WebSocket(url, { headers, maxPayload: 8 * 1024 * 1024, handshakeTimeout: 15_000 });
-      const connection: Connection = { socket, connected: record.platform !== "openclaw", platform: record.platform, secret, sessionId: record.id, queue: [], queuedBytes: 0,
-        timer: setInterval(() => { void validateAgentUiSession(route.id, route.credential).catch(() => { peer.close(4401, "Agent access expired"); socket.close(); }); }, 10_000) };
+      const wsTimer = setInterval(() => {
+        void revalidateAgentUiSession(route.id, route.credential).catch(() => {
+          clearInterval(wsTimer);
+          connections.delete(peer.id);
+          try { peer.close(4401, "Agent access expired"); } catch { /* ignore */ }
+          socket.terminate();
+        });
+      }, 10_000);
+      wsTimer.unref();
+      const connection: Connection = { socket, connected: record.platform !== "openclaw", platform: record.platform, secret, sessionId: record.id, queue: [], queuedBytes: 0, timer: wsTimer };
       connections.set(peer.id, connection);
       socket.on("open", () => { for (const text of connection.queue) socket.send(text); connection.queue = []; connection.queuedBytes = 0; });
       socket.on("message", (data, binary) => {
