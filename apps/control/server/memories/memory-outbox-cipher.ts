@@ -1,9 +1,5 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHmac,
-  randomBytes,
-} from "node:crypto";
+import { createHmac } from "node:crypto";
+import { openAes256Gcm, sealAes256Gcm } from "../platform/platform-secret-crypto";
 
 const VERSION = "v1";
 
@@ -29,44 +25,23 @@ export class MemoryOutboxCipher {
   ) {}
 
   encrypt(value: unknown, memoryId: string, idempotencyKey: string): string {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", keyFor(this.secret(), this.projectId), iv);
-    cipher.setAAD(associatedData(memoryId, idempotencyKey));
-    const ciphertext = Buffer.concat([
-      cipher.update(JSON.stringify(value), "utf8"),
-      cipher.final(),
-    ]);
-    return [
-      VERSION,
-      iv.toString("base64url"),
-      cipher.getAuthTag().toString("base64url"),
-      ciphertext.toString("base64url"),
-    ].join(".");
+    return sealAes256Gcm(
+      JSON.stringify(value),
+      keyFor(this.secret(), this.projectId),
+      { separator: ".", aad: associatedData(memoryId, idempotencyKey) },
+    );
   }
 
   decrypt<T>(envelope: string, memoryId: string, idempotencyKey: string): T {
-    const [version, encodedIv, encodedTag, encodedCiphertext, extra] =
-      envelope.split(".");
-    if (
-      version !== VERSION
-      || !encodedIv
-      || !encodedTag
-      || !encodedCiphertext
-      || extra !== undefined
-    ) {
-      throw new Error("The Memory outbox payload envelope is invalid.");
-    }
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
+    const plaintext = openAes256Gcm(
+      envelope,
       keyFor(this.secret(), this.projectId),
-      Buffer.from(encodedIv, "base64url"),
+      {
+        separator: ".",
+        aad: associatedData(memoryId, idempotencyKey),
+        unsupportedFormatMessage: "The Memory outbox payload envelope is invalid.",
+      },
     );
-    decipher.setAAD(associatedData(memoryId, idempotencyKey));
-    decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(encodedCiphertext, "base64url")),
-      decipher.final(),
-    ]).toString("utf8");
     return JSON.parse(plaintext) as T;
   }
 }

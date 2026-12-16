@@ -10,6 +10,7 @@ import type {
   CreateInstanceLogSessionInput,
 } from "@tali/contracts";
 import { redactRuntimeDiagnostic } from "../instances/instance-http-view";
+import { kubernetesStatusCode } from "./project-resource-ownership";
 
 type ManagedAgentLogCoreApi = Pick<
   CoreV1Api,
@@ -66,14 +67,6 @@ function assertOwnedProjectAgentPod(
   if (!pod.spec?.containers.some((container) => container.name === "expert-agent")) {
     throw new Error("The Project Agent Pod does not contain the expected runtime container.");
   }
-}
-
-function kubernetesStatusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== "object") return undefined;
-  const candidate = error as { statusCode?: unknown; code?: unknown; response?: { statusCode?: unknown } };
-  const raw = candidate.statusCode ?? candidate.code ?? candidate.response?.statusCode;
-  const parsed = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function assertOwnedSandboxPod(

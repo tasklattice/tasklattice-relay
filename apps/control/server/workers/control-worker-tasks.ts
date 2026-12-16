@@ -1,6 +1,8 @@
 import { instanceIdSchema } from "@tali/contracts";
 import { runResourceOperation } from "./resource-operation-task";
 import { z } from "zod";
+import { purgeExpiredAuditLogs } from "../audit-logs/audit-request";
+import { CostIngestionService } from "../providers/cost-ingestion-service";
 import { ProviderRegistrationCleanup } from "../providers/provider-registration-cleanup";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
@@ -81,13 +83,19 @@ export interface ControlWorkerTaskDependencies {
     "attachQueueJob" | "create" | "latestForInstance"
   >;
   memories?: (projectId: string) => Pick<MemoryService, "processDueOutbox">;
+  costIngestion?: Pick<CostIngestionService, "syncAll">;
+  purgeExpiredAuditLogs?: () => Promise<number>;
 }
+
+const AUDIT_RETENTION_INTERVAL_MS = 60 * 60 * 1_000;
 
 export class ControlWorkerTasks {
   private readonly db: PrismaClient;
   private readonly deletionService: ProjectDeletionService;
   private readonly logger: StructuredLogger;
   private readonly runtimeTargets: ProjectRuntimeTargetService;
+  private readonly costIngestion: Pick<CostIngestionService, "syncAll">;
+  private lastAuditPurgeAt = 0;
 
   constructor(private readonly dependencies: ControlWorkerTaskDependencies) {
     this.db = dependencies.db ?? prisma();
@@ -97,6 +105,8 @@ export class ControlWorkerTasks {
       dependencies.logger ?? createStructuredLogger("control-worker");
     this.runtimeTargets =
       dependencies.runtimeTargets ?? new ProjectRuntimeTargetService(this.db);
+    this.costIngestion =
+      dependencies.costIngestion ?? new CostIngestionService(this.db);
   }
 
   async projectDeletion(
@@ -261,6 +271,42 @@ export class ControlWorkerTasks {
     const instanceJobsAttached = await this.attachInstanceLifecycleJobs();
     const memoryOutbox = await this.drainMemoryOutbox();
     const providerRegistrationsCleaned = await new ProviderRegistrationCleanup(this.db).drain();
+    let costSync: { syncedProjects: number; failedProjects: number } | undefined;
+    try {
+      const result = await this.costIngestion.syncAll();
+      costSync = {
+        syncedProjects: result.syncedProjects,
+        failedProjects: result.failedProjects.length,
+      };
+      if (result.failedProjects.length) {
+        this.logger.log("error", "cost.ingestion_partial_failure", {
+          failedProjects: result.failedProjects,
+        });
+      }
+    } catch (error) {
+      this.logger.log("error", "cost.ingestion_failed", serializeError(error));
+    }
+    let auditLogsPurged = 0;
+    const nowMs = Date.now();
+    if (reason === "startup" || nowMs - this.lastAuditPurgeAt >= AUDIT_RETENTION_INTERVAL_MS) {
+      this.lastAuditPurgeAt = nowMs;
+      try {
+        auditLogsPurged = await (this.dependencies.purgeExpiredAuditLogs
+          ? this.dependencies.purgeExpiredAuditLogs()
+          : purgeExpiredAuditLogs(this.db));
+        if (auditLogsPurged) {
+          this.logger.log("info", "audit.retention_completed", {
+            deleted: auditLogsPurged,
+            phase: reason,
+          });
+        }
+      } catch (error) {
+        this.logger.log("error", "audit.retention_failed", {
+          phase: reason,
+          ...serializeError(error),
+        });
+      }
+    }
     const projectIds = await this.runtimeTargets.reconciliationCandidateIds();
     let runtimeJobsEnqueued = 0;
     for (const projectId of projectIds) {
@@ -292,6 +338,8 @@ export class ControlWorkerTasks {
       runtimeJobsEnqueued,
       memoryOutbox,
       providerRegistrationsCleaned,
+      ...(costSync ? { costSync } : {}),
+      ...(auditLogsPurged ? { auditLogsPurged } : {}),
     });
   }
 

@@ -46,10 +46,6 @@ export interface DemoAgentDefinition {
   response: (prompt: string) => string;
 }
 
-const legacyAgentIdAliases: Record<string, string> = {
-  "a2a-github-daily-triage": "a2a-git-activity-digest",
-};
-
 export const demoAgentDefinitions: DemoAgentDefinition[] = [
   // --- Git Services (3) ---
   {
@@ -534,8 +530,7 @@ export function configuredDemoAgent(agent: AgentGardenEntry): AgentGardenEntry {
 }
 
 export function demoAgentEndpoint(id: string): string {
-  const canonicalId = legacyAgentIdAliases[id] ?? id;
-  return `${demoServiceOrigin()}/api/v1/demo-agents/${encodeURIComponent(canonicalId)}`;
+  return `${demoServiceOrigin()}/api/v1/demo-agents/${encodeURIComponent(id)}`;
 }
 
 export function demoAgentCardUrl(id: string): string {
@@ -543,8 +538,7 @@ export function demoAgentCardUrl(id: string): string {
 }
 
 export function getDemoAgentDefinition(id: string): DemoAgentDefinition {
-  const canonicalId = legacyAgentIdAliases[id] ?? id;
-  const definition = demoAgentDefinitions.find((agent) => agent.id === canonicalId);
+  const definition = demoAgentDefinitions.find((agent) => agent.id === id);
   if (!definition) throw new Error("Demo Agent was not found.");
   return definition;
 }

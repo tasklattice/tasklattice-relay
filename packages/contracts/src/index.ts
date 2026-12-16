@@ -2249,9 +2249,6 @@ export const agentGardenRuntimeInstanceSchema = z.union([
   projectAgentRuntimeInstanceSchema,
 ]);
 
-/** @deprecated Use a2aAgentInstanceSchema. */
-export const managedA2aInstanceSchema = a2aAgentInstanceSchema;
-
 export const agentGardenSnapshotSchema = z.object({
   agents: z.array(agentGardenEntrySchema),
   instances: z.array(agentGardenRuntimeInstanceSchema),
@@ -2644,8 +2641,6 @@ export type AgentGardenRuntimeInstance = z.infer<
   typeof agentGardenRuntimeInstanceSchema
 >;
 export type A2aAgentInstance = z.infer<typeof a2aAgentInstanceSchema>;
-/** @deprecated Use A2aAgentInstance. */
-export type ManagedA2aInstance = A2aAgentInstance;
 export type CreateAccessPolicyInput = z.infer<typeof createAccessPolicySchema>;
 export type UpdateAccessPolicyInput = z.infer<typeof updateAccessPolicySchema>;
 export type KnowledgeSourceDefinition = z.infer<typeof knowledgeSourceDefinitionSchema>;

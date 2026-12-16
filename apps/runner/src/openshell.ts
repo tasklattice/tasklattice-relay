@@ -35,6 +35,7 @@ import {
   grpcGetSandbox,
   grpcHealth,
   grpcListSandboxes,
+  grpcListServices,
   grpcStartSandbox,
   OpenShellGrpcError,
 } from "./openshell-grpc-client.js";
@@ -1277,12 +1278,19 @@ export async function ensureOpenShellWebUiEndpoint(
       `${agentPlatform} is a terminal-only Agent and does not publish an HTTP endpoint.`,
     );
   }
-  const existing = await runCommand(
-    openShellBinary(),
-    openShellWebUiServiceArguments(name, "get", target),
-  );
-  let endpointUrl = parseOpenShellServiceUrl(existing.stdout);
-  if (existing.exitCode !== 0 || !endpointUrl) {
+  let endpointUrl: string | undefined;
+  try {
+    const services = await grpcListServices(
+      openShellGatewayEndpoint(target),
+      openShellWorkspace(target),
+      name,
+    );
+    const service = services.find((item) => item.name === nemoClawWebUiService);
+    endpointUrl = service?.url || service?.gatewayUrl || service?.applicationUrl;
+  } catch {
+    // Fall back to expose below if the service has not been registered yet.
+  }
+  if (!endpointUrl) {
     const exposed = await runCommand(
       openShellBinary(),
       openShellWebUiServiceArguments(name, "expose", target),
@@ -1304,52 +1312,31 @@ export async function ensureOpenShellWebUiEndpoint(
     );
   }
 
-  if (agentPlatform === "hermes") {
-    const proxyProbe = await runCommand(
-      openShellBinary(),
-      openShellHermesWebUiProbeArguments(name, target),
-    );
-    if (proxyProbe.exitCode !== 0) {
-      // An older Hermes image may still have the unauthenticated Dashboard on
-      // this port. Never leave the predictable route published when the
-      // authentication boundary cannot prove it owns the listener.
-      await deleteOpenShellWebUiEndpoint(name, target);
-      throw new Error(
-        "The Hermes Dashboard authentication proxy is not ready; the unauthenticated endpoint remains unavailable.",
-      );
-    }
-    return endpointUrl;
+  const probeSpec = agentPlatform === "hermes"
+    ? {
+        args: openShellHermesWebUiProbeArguments(name, target),
+        error: "The Hermes Dashboard authentication proxy is not ready; the unauthenticated endpoint remains unavailable.",
+      }
+    : agentPlatform === "openclaw"
+      ? {
+          args: openShellOpenClawWebUiProbeArguments(name, target),
+          error: "The OpenClaw Control Web UI is not ready; Web UI access was not issued.",
+        }
+      : endpointKind === "codex-app-server"
+        ? {
+            args: openShellCodexServiceProbeArguments(name, target),
+            error: "The Codex App-Server bridge is not ready; service endpoint was not issued.",
+          }
+        : undefined;
+  if (!probeSpec) {
+    throw new Error("This Agent does not publish an HTTP endpoint.");
   }
-
-  if (agentPlatform === "openclaw") {
-    const probe = await runCommand(
-      openShellBinary(),
-      openShellOpenClawWebUiProbeArguments(name, target),
-    );
-    if (probe.exitCode !== 0) {
-      await deleteOpenShellWebUiEndpoint(name, target);
-      throw new Error(
-        "The OpenClaw Control Web UI is not ready; Web UI access was not issued.",
-      );
-    }
-    return endpointUrl;
+  const probe = await runCommand(openShellBinary(), probeSpec.args);
+  if (probe.exitCode !== 0) {
+    await deleteOpenShellWebUiEndpoint(name, target);
+    throw new Error(probeSpec.error);
   }
-
-  if (endpointKind === "codex-app-server") {
-    const probe = await runCommand(
-      openShellBinary(),
-      openShellCodexServiceProbeArguments(name, target),
-    );
-    if (probe.exitCode !== 0) {
-      await deleteOpenShellWebUiEndpoint(name, target);
-      throw new Error(
-        "The Codex App-Server bridge is not ready; service endpoint was not issued.",
-      );
-    }
-    return endpointUrl;
-  }
-
-  throw new Error("This Agent does not publish an HTTP endpoint.");
+  return endpointUrl;
 }
 
 export async function issueOpenShellWebUiEndpoint(
@@ -1531,48 +1518,56 @@ async function createOpenShellNemoClawSandbox(
   });
 }
 
-async function ensureInstanceProvider(
-  input: ProvisionInput,
-  target?: OpenShellTarget,
-): Promise<void> {
-  await ensureLiteLlmProviderProfile(input.inferenceEndpoint, target, input.runTelemetry.endpoint);
-  const providerName = openShellProviderName(input.name);
+async function ensureOpenShellNamedProvider(options: {
+  providerName: string;
+  expectedType: string;
+  command: { args: string[]; env: NodeJS.ProcessEnv };
+  failureMessage: string;
+  target?: OpenShellTarget;
+}): Promise<void> {
   const existing = await runCommand(
     openShellBinary(),
-    openShellArguments(["provider", "get", providerName], target),
+    openShellArguments(["provider", "get", options.providerName], options.target),
   );
   if (existing.exitCode === 0) {
-    const plain = stripAnsi(existing.stdout);
-    const providerType = plain.match(/^\s*Type:\s*(\S+)/m)?.[1];
-    if (providerType === taliLiteLlmProviderProfileId) return;
+    const providerType = stripAnsi(existing.stdout).match(/^\s*Type:\s*(\S+)/m)?.[1];
+    if (providerType === options.expectedType) return;
     throw new Error(
-      `Existing OpenShell Provider ${providerName} uses unsupported type ${providerType ?? "unknown"}; remove it before reprovisioning this Instance.`,
+      `Existing OpenShell Provider ${options.providerName} uses unsupported type ${providerType ?? "unknown"}; remove it before reprovisioning this Instance.`,
     );
   }
-
-  const apiKey = input.apiKey;
-  if (!apiKey)
-    throw new Error(
-      "A LiteLLM virtual key is required to create the OpenShell provider.",
-    );
-
-  const command = inferenceProviderCreateCommand(input, target);
   const created = await runCommand(
     openShellBinary(),
-    command.args,
-    command.env,
+    options.command.args,
+    options.command.env,
   );
   if (created.exitCode !== 0) {
     // Another concurrent request may have created the shared provider.
     const retry = await runCommand(
       openShellBinary(),
-      openShellArguments(["provider", "get", providerName], target),
+      openShellArguments(["provider", "get", options.providerName], options.target),
     );
-    if (retry.exitCode !== 0)
-      throw new Error(
-        created.stderr.trim() || "Unable to configure the Instance Provider.",
-      );
+    if (retry.exitCode !== 0) {
+      throw new Error(created.stderr.trim() || options.failureMessage);
+    }
   }
+}
+
+async function ensureInstanceProvider(
+  input: ProvisionInput,
+  target?: OpenShellTarget,
+): Promise<void> {
+  await ensureLiteLlmProviderProfile(input.inferenceEndpoint, target, input.runTelemetry.endpoint);
+  if (!input.apiKey) {
+    throw new Error("A LiteLLM virtual key is required to create the OpenShell provider.");
+  }
+  await ensureOpenShellNamedProvider({
+    providerName: openShellProviderName(input.name),
+    expectedType: taliLiteLlmProviderProfileId,
+    command: inferenceProviderCreateCommand(input, target),
+    failureMessage: "Unable to configure the Instance Provider.",
+    ...(target ? { target } : {}),
+  });
 }
 
 async function ensureRuntimeBridgeProvider(
@@ -1581,44 +1576,18 @@ async function ensureRuntimeBridgeProvider(
   target?: OpenShellTarget,
 ): Promise<void> {
   await ensureRuntimeBridgeProviderProfile(runtimeBridgeUrl, target);
-  const providerName = openShellRuntimeBridgeProviderName(input.name);
-  const existing = await runCommand(
-    openShellBinary(),
-    openShellArguments(["provider", "get", providerName], target),
-  );
-  if (existing.exitCode === 0) {
-    const plain = stripAnsi(existing.stdout);
-    const providerType = plain.match(/^\s*Type:\s*(\S+)/m)?.[1];
-    if (providerType === taliRuntimeBridgeProviderProfileId) return;
-    throw new Error(
-      `Existing OpenShell Provider ${providerName} uses type ${providerType ?? "unknown"}; remove it before reprovisioning this Instance.`,
-    );
-  }
-  if (!input.projectRuntimeBridgeToken)
+  if (!input.projectRuntimeBridgeToken) {
     throw new Error(
       "An Instance-scoped Runtime Bridge token is required to attach Project runtime capabilities.",
     );
-  const command = runtimeBridgeProviderCreateCommand(
-    input,
-    runtimeBridgeUrl,
-    target,
-  );
-  const created = await runCommand(
-    openShellBinary(),
-    command.args,
-    command.env,
-  );
-  if (created.exitCode !== 0) {
-    const retry = await runCommand(
-      openShellBinary(),
-      openShellArguments(["provider", "get", providerName], target),
-    );
-    if (retry.exitCode !== 0)
-      throw new Error(
-        created.stderr.trim()
-          || "Unable to configure the Runtime Bridge Provider.",
-      );
   }
+  await ensureOpenShellNamedProvider({
+    providerName: openShellRuntimeBridgeProviderName(input.name),
+    expectedType: taliRuntimeBridgeProviderProfileId,
+    command: runtimeBridgeProviderCreateCommand(input, runtimeBridgeUrl, target),
+    failureMessage: "Unable to configure the Runtime Bridge Provider.",
+    ...(target ? { target } : {}),
+  });
 }
 
 export async function provisionOpenShellSandbox(

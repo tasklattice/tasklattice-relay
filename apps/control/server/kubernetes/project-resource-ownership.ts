@@ -5,6 +5,18 @@ import {
 } from "@kubernetes/client-node";
 import { projectRuntimeNamespaceSchema } from "@tali/contracts";
 
+export function kubernetesStatusCode(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as {
+    statusCode?: unknown;
+    code?: unknown;
+    response?: { statusCode?: unknown };
+  };
+  const raw = candidate.code ?? candidate.statusCode ?? candidate.response?.statusCode;
+  const parsed = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function namespaceOwner(namespace: V1Namespace, projectId: string): V1OwnerReference {
   const metadata = namespace.metadata;
   if (!metadata?.uid || !metadata.name || metadata.deletionTimestamp

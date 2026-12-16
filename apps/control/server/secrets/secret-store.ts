@@ -1,5 +1,6 @@
 import { CoreV1Api, KubeConfig, type V1Secret } from "@kubernetes/client-node";
 import { kubernetesResourceName } from "@tali/contracts/resource-identity";
+import { kubernetesStatusCode } from "../kubernetes/project-resource-ownership";
 import { DatabaseSecretStore } from "./database-secret-store";
 
 export interface SecretStore {
@@ -25,13 +26,6 @@ function kubernetesSlug(value: string, fallback: string): string {
 
 function kubernetesSecretName(projectId: string, resourceId: string): string {
   return kubernetesResourceName("secret", JSON.stringify([projectId, resourceId]));
-}
-
-function kubernetesStatusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== "object") return undefined;
-  const candidate = error as { code?: unknown; statusCode?: unknown };
-  const status = Number(candidate.code ?? candidate.statusCode);
-  return Number.isFinite(status) ? status : undefined;
 }
 
 export function kubernetesSecretLabels(

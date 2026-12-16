@@ -4,7 +4,6 @@ import { controlRequestId } from "../observability/request-diagnostics";
 import {
   captureAuditRequest,
   captureDeniedAdmissionRequest,
-  purgeExpiredAuditLogs,
   writeAuditResponse,
   type CapturedAuditRequest,
 } from "../audit-logs/audit-request";
@@ -16,8 +15,6 @@ import {
 interface AuditRequestContext extends Record<string, unknown> {
   platformAuditCapture?: CapturedAuditRequest;
 }
-
-const cleanupIntervalMs = 24 * 60 * 60 * 1000;
 
 const logger = createStructuredLogger("control");
 
@@ -48,25 +45,4 @@ export default definePlugin((nitro) => {
       void write;
     }
   });
-
-  let purging = false;
-  const runPurge = (phase: "initial" | "scheduled") => {
-    if (purging) return;
-    purging = true;
-    void purgeExpiredAuditLogs()
-      .then((deleted) => {
-        if (deleted) logger.log("info", "audit.retention_completed", { deleted, phase });
-      })
-      .catch((error) => {
-        logger.log("error", "audit.retention_failed", { phase, ...serializeError(error) });
-      })
-      .finally(() => {
-        purging = false;
-      });
-  };
-
-  runPurge("initial");
-  const timer = setInterval(() => runPurge("scheduled"), cleanupIntervalMs);
-  timer.unref();
-  nitro.hooks.hook("close", () => clearInterval(timer));
 });

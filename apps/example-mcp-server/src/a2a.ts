@@ -34,10 +34,6 @@ interface DemoA2aAgent {
   execute(prompt: string): Promise<GitAgentRunResult>;
 }
 
-const legacyAliases: Record<string, string> = {
-  "a2a-github-daily-triage": "a2a-git-activity-digest",
-};
-
 const demoA2aAgents: DemoA2aAgent[] = [
   {
     id: "a2a-git-activity-digest",
@@ -196,8 +192,7 @@ const sendMessageSchema = z.object({
 }).passthrough();
 
 export function getDemoA2aAgent(id: string): DemoA2aAgent {
-  const canonical = legacyAliases[id] ?? id;
-  const agent = demoA2aAgents.find((candidate) => candidate.id === canonical);
+  const agent = demoA2aAgents.find((candidate) => candidate.id === id);
   if (!agent) {
     throw new Error(`Unknown demo A2A Agent: ${id}`);
   }

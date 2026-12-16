@@ -403,3 +403,49 @@ it.each([0, 2])("classifies lifecycle retry %i relative to the retry limit", asy
     expect.objectContaining({ retryCount, retryLimit: 2 }),
   );
 });
+
+it("runs cost ingestion and audit retention inside singleton worker maintenance", async () => {
+  const db = createTestPrisma();
+  const syncAll = vi.fn(async () => ({
+    attemptedProjects: 1,
+    syncedProjects: 1,
+    failedProjects: [],
+  }));
+  const purgeAudit = vi.fn(async () => 3);
+  const logger = quietLogger();
+  const tasks = new ControlWorkerTasks({
+    db,
+    deletionService: {} as ProjectDeletionService,
+    jobs: {
+      boss: { getQueues: vi.fn(async () => []) },
+      enqueueProjectRuntimeReconcile: vi.fn(async () => null),
+    } as unknown as PgBossControlJobQueue,
+    logger,
+    runtimeTargets: {
+      reconciliationCandidateIds: vi.fn(async () => []),
+    } as unknown as ProjectRuntimeTargetService,
+    costIngestion: { syncAll },
+    purgeExpiredAuditLogs: purgeAudit,
+  });
+
+  await tasks.maintenance(
+    metadata(CONTROL_JOB_QUEUES.maintenance, { reason: "startup" }),
+  );
+  expect(syncAll).toHaveBeenCalledOnce();
+  expect(purgeAudit).toHaveBeenCalledOnce();
+  expect(logger.log).toHaveBeenCalledWith(
+    "info",
+    "maintenance.completed",
+    expect.objectContaining({
+      costSync: { syncedProjects: 1, failedProjects: 0 },
+      auditLogsPurged: 3,
+    }),
+  );
+
+  // Scheduled tick within 1 hour runs cost sync again but throttles audit purge.
+  await tasks.maintenance(
+    metadata(CONTROL_JOB_QUEUES.maintenance, { reason: "scheduled" }),
+  );
+  expect(syncAll).toHaveBeenCalledTimes(2);
+  expect(purgeAudit).toHaveBeenCalledTimes(1);
+});

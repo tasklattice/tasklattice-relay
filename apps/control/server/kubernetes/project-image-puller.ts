@@ -1,6 +1,6 @@
 import { type KubernetesObjectApi, PatchStrategy, type V1Namespace } from "@kubernetes/client-node";
 import { getWorkerConfig } from "../config/worker-config";
-import { namespaceOwner } from "./project-resource-ownership";
+import { kubernetesStatusCode, namespaceOwner } from "./project-resource-ownership";
 
 export function projectImagePullerBinding(namespace: V1Namespace, projectId: string) {
   const config = getWorkerConfig().openshift;
@@ -46,13 +46,11 @@ export async function reconcileProjectImagePuller(
         throw new Error("Refusing to adopt a RoleBinding not owned by this Project Namespace.");
       }
     } catch (error) {
-      if (Number((error as { code?: unknown; statusCode?: unknown })?.code
-        ?? (error as { statusCode?: unknown })?.statusCode) !== 404) throw error;
+      if (kubernetesStatusCode(error) !== 404) throw error;
     }
     await objects.patch(desired, undefined, undefined, "tali-project-image-puller", false, PatchStrategy.ServerSideApply);
   } catch (error) {
-    const status = (error as { code?: unknown; statusCode?: unknown } | null)?.code
-      ?? (error as { statusCode?: unknown } | null)?.statusCode;
+    const status = kubernetesStatusCode(error);
     throw new Error(`OpenShift image pull authorization failed${status ? ` (HTTP ${status})` : ""}: RoleBinding ${source}/${name}, tenant=${owner.name}, role=system:image-puller. Check Worker RoleBinding create/patch and scoped bind permissions. ${error instanceof Error ? error.message : "Kubernetes API rejected the request."}`, { cause: error });
   }
 }

@@ -1,7 +1,7 @@
 import { type KubernetesObjectApi, PatchStrategy, type V1Namespace, type V1RoleBinding } from "@kubernetes/client-node";
 import { getWorkerConfig } from "../config/worker-config";
 import { projectPullServiceAccounts } from "./project-image-pull-readiness";
-import { namespaceOwner } from "./project-resource-ownership";
+import { kubernetesStatusCode, namespaceOwner } from "./project-resource-ownership";
 
 export function projectSccBindings(namespace: V1Namespace, projectId: string) {
   const config = getWorkerConfig();
@@ -61,7 +61,7 @@ export async function reconcileProjectScc(
         throw new Error(`Refusing to replace foreign, terminating or incompatible SCC RoleBinding ${owner.name}/${binding.metadata!.name}.`);
       }
     } catch (error) {
-      if (status(error) !== 404) throw authorizationError(binding, error);
+      if (kubernetesStatusCode(error) !== 404) throw authorizationError(binding, error);
     }
   }
   for (const binding of desired) {
@@ -74,12 +74,7 @@ export async function reconcileProjectScc(
   }
 }
 
-function status(error: unknown): number {
-  const value = error as { code?: unknown; statusCode?: unknown } | null;
-  return Number(value?.code ?? value?.statusCode);
-}
-
 function authorizationError(binding: V1RoleBinding, error: unknown): Error {
-  const code = status(error);
+  const code = kubernetesStatusCode(error);
   return new Error(`OpenShift SCC authorization failed${code ? ` (HTTP ${code})` : ""}: RoleBinding ${binding.metadata!.namespace}/${binding.metadata!.name}, role=${binding.roleRef.name}. Check Worker RoleBinding create/patch and SCC ClusterRole bind permissions. ${error instanceof Error ? error.message : "Kubernetes API rejected the request."}`, { cause: error });
 }

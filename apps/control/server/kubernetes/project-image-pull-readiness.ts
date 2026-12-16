@@ -1,7 +1,7 @@
 import { CoreV1Api, KubeConfig, type V1Secret, type V1ServiceAccount } from "@kubernetes/client-node";
 import { PromiseMiddlewareWrapper } from "@kubernetes/client-node/dist/gen/middleware.js";
 import { getWorkerConfig, type WorkerConfig } from "../config/worker-config";
-import { namespaceOwner } from "./project-resource-ownership";
+import { kubernetesStatusCode as status, namespaceOwner } from "./project-resource-ownership";
 
 type PullSecret = { name: string };
 type Target = { namespace: string; projectId: string; assertCurrent?: () => Promise<void> };
@@ -20,11 +20,6 @@ export function projectPullServiceAccounts(serviceName: string) {
     throw new Error("Project OpenShell service name is too long: Gateway and Sandbox ServiceAccounts would collide. Shorten serviceNamePrefix.");
   }
   return accounts;
-}
-
-function status(error: unknown): number {
-  return Number((error as { code?: unknown; statusCode?: unknown })?.code
-    ?? (error as { statusCode?: unknown })?.statusCode);
 }
 
 /** Complete registry references only. Never reinterpret an external registry or a short name. */
@@ -185,7 +180,7 @@ export class ProjectImagePullReadiness {
         } catch (error) {
           // Do not serialize Kubernetes request/response bodies, which can contain Secret data.
           const code = status(error);
-          if (!(code === 429 || code >= 500 || ["AbortError", "TimeoutError"].includes((error as Error)?.name))) {
+          if (!(code === 429 || (code !== undefined && code >= 500) || ["AbortError", "TimeoutError"].includes((error as Error)?.name))) {
             const detail = error instanceof ImagePullPreparationError ? error.message
               : "check Worker API permissions and resource availability";
             throw new Error(`OpenShift image pull preparation failed: namespace=${target.namespace}, SA=${account.name}${code ? ` (HTTP ${code})` : ""}: ${detail}`);

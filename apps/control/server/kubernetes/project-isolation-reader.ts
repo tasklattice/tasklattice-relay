@@ -1,6 +1,6 @@
 import { PatchStrategy, type KubernetesObjectApi, type V1Namespace } from "@kubernetes/client-node";
 import { getWorkerConfig } from "../config/worker-config";
-import { namespaceOwner } from "./project-resource-ownership";
+import { kubernetesStatusCode, namespaceOwner } from "./project-resource-ownership";
 
 /** Grant Control diagnostic reads of tenant Secrets, never Worker/configuration Secrets. */
 export function projectIsolationReaderResources(namespace: V1Namespace, projectId: string) {
@@ -32,7 +32,7 @@ export async function reconcileProjectIsolationReader(
         throw new Error("Refusing to adopt foreign or terminating Project diagnostic RBAC.");
       }
     } catch (error) {
-      if (Number((error as { code?: unknown; statusCode?: unknown }).code ?? (error as { statusCode?: unknown }).statusCode) !== 404) throw error;
+      if (kubernetesStatusCode(error) !== 404) throw error;
     }
   }
   for (const resource of resources) await objects.patch(resource, undefined, undefined, "tali-project-isolation-reader", false, PatchStrategy.ServerSideApply);
