@@ -28,10 +28,12 @@ fi
 
 # Refuse to install a competing second SPIRE server when another namespace or
 # release already runs SPIRE in this cluster.
-existing_spire="$(kubectl --context "$kube_context" get statefulsets -A -o json | jq -r \
+existing_spire="$(kubectl --context "$kube_context" get statefulsets,deployments -A -o json | jq -r \
   --arg ns "$spire_namespace" --arg rel "$spire_release" '
-    [.items[] | select(any(.spec.template.spec.containers[];
-      .name == "spire-server" or (.image | contains("spire-server")))) |
+    def server: test("(^|-)spi(re|ffe)-server($|-)");
+    [.items[] | select((.metadata.name | server) or
+      any(.spec.template.spec.containers[];
+        (.name | server) or (.image | split("/") | last | split("@")[0] | split(":")[0] | server))) |
       select(.metadata.namespace != $ns or
         (.metadata.annotations["meta.helm.sh/release-name"] // "") != $rel) |
       "\(.metadata.namespace)/\(.metadata.name)"] | join(", ")

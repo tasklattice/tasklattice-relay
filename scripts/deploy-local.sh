@@ -120,13 +120,15 @@ fi
 spiffe_mode="${SPIFFE_MODE:-managed}"
 spire_namespace="${SPIRE_NAMESPACE:-spire-system}"
 spiffe_trust_domain="${SPIFFE_TRUST_DOMAIN:-relay.local}"
-spiffe_class_name="${SPIFFE_CLASS_NAME:-${spire_namespace}-spire}"
+spire_release="${SPIRE_RELEASE:-spire}"
+spiffe_class_name="${SPIFFE_CLASS_NAME:-${spire_namespace}-${spire_release}}"
 spiffe_manage_rules="${SPIFFE_MANAGE_RULES:-true}"
 spiffe_helm_args=()
 case "$spiffe_mode" in
   managed)
     KUBE_CONTEXT="$kube_context" \
       SPIRE_NAMESPACE="$spire_namespace" \
+      SPIRE_RELEASE="$spire_release" \
       SPIFFE_TRUST_DOMAIN="$spiffe_trust_domain" \
       bash "$repository_root/scripts/deploy-spiffe-local.sh"
     ;;

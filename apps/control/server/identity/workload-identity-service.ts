@@ -3,6 +3,7 @@ import {
   CustomObjectsApi,
   KubeConfig,
   StorageV1Api,
+  type V1ConfigMap,
   type V1Pod,
 } from "@kubernetes/client-node";
 import { PromiseMiddlewareWrapper } from "@kubernetes/client-node/dist/gen/middleware.js";
@@ -172,10 +173,70 @@ function formatSelector(matchLabels?: Record<string, string>): string {
     .join(", ");
 }
 
+const componentPatterns = {
+  server: /(?:^|-)spi(?:re|ffe)-server(?:-|$)/,
+  agent: /(?:^|-)spi(?:re|ffe)-agent(?:-|$)/,
+  csi: /(?:^|-)spiffe-csi-driver(?:-|$)/,
+  injector: /(?:^|-)spiffe-pod-injector(?:-|$)/,
+};
+
+function matchesSpireComponent(pod: V1Pod, component: keyof typeof componentPatterns): boolean {
+  const labels = pod.metadata?.labels ?? {};
+  // Helm hooks share the server's labels and prefix, but are not replicas.
+  if (pod.metadata?.annotations?.["helm.sh/hook"] || labels["batch.kubernetes.io/job-name"] || labels["job-name"]
+    || pod.metadata?.ownerReferences?.some((owner) => owner.kind === "Job")) return false;
+
+  const pattern = componentPatterns[component];
+  const identifiers = [
+    labels["app.kubernetes.io/name"], labels["app.kubernetes.io/component"], labels.app,
+    ...(pod.spec?.containers ?? []).flatMap((container) => [
+      container.name, container.image?.split("/").pop()?.split(/[:@]/)[0],
+    ]),
+  ];
+  if (identifiers.some((value) => value && pattern.test(value))) return true;
+  if ((component === "server" || component === "agent")
+    && labels["app.kubernetes.io/name"] === component
+    && /(?:^|-)spi(?:re|ffe)(?:-|$)/.test(labels["app.kubernetes.io/part-of"] ?? "")) return true;
+  return pattern.test(pod.metadata?.name ?? "");
+}
+
+function mountedConfigMaps(pods: V1Pod[], maps: V1ConfigMap[]): V1ConfigMap[] {
+  const names = new Set<string>();
+  for (const pod of pods) {
+    for (const volume of pod.spec?.volumes ?? []) {
+      if (volume.configMap?.name) names.add(volume.configMap.name);
+      for (const source of volume.projected?.sources ?? []) {
+        if (source.configMap?.name) names.add(source.configMap.name);
+      }
+    }
+  }
+  return maps.filter((map) => map.metadata?.name && names.has(map.metadata.name));
+}
+
 function parseTrustDomainFromConfig(rawConfig?: string): string | null {
-  if (!rawConfig) return null;
-  const match = rawConfig.match(/trust_domain\s*=\s*"([^"]+)"/);
+  // SPIRE accepts both HCL and the JSON emitted by the hardened Helm chart.
+  const match = rawConfig?.match(/(?:"trust_domain"\s*:|\btrust_domain\s*=)\s*"([^"]+)"/);
   return match?.[1]?.trim() || null;
+}
+
+function parseTrustBundle(data: V1ConfigMap["data"]): string | null {
+  const pem = data?.["bundle.crt"]?.trim();
+  if (pem) return pem;
+  const raw = data?.["bundle.spiffe"]?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { keys?: Array<{ use?: string; x5c?: string[] }> };
+    const certs = (parsed.keys ?? [])
+      .filter((key) => key.use === "x509-svid" && Array.isArray(key.x5c))
+      .flatMap((key) => key.x5c ?? [])
+      .map((der) => {
+        const wrapped = der.match(/.{1,64}/g)?.join("\n") ?? der;
+        return `-----BEGIN CERTIFICATE-----\n${wrapped}\n-----END CERTIFICATE-----`;
+      });
+    return certs.join("\n") || null;
+  } catch {
+    return null;
+  }
 }
 
 interface SpireClusterState {
@@ -189,15 +250,14 @@ interface SpireClusterState {
   attestationRules: AttestationRuleSnapshot[];
 }
 
-async function inspectSpireCluster(
+export async function inspectSpireCluster(
   clients: NonNullable<ReturnType<typeof makeKubeClients>>,
 ): Promise<SpireClusterState> {
   const opts = timeoutOptions(4000);
   let spirePods: V1Pod[] = [];
   let csiDriverRegistered = false;
   let rules: AttestationRuleSnapshot[] = [];
-  let discoveredTrustDomain = process.env.TALI_SPIFFE_TRUST_DOMAIN?.trim() || "";
-  let trustBundlePem: string | null = null;
+  let configMaps: V1ConfigMap[] = [];
 
   await Promise.all([
     clients.core
@@ -207,38 +267,9 @@ async function inspectSpireCluster(
       })
       .catch(() => undefined),
     clients.core
-      .readNamespacedConfigMap({ name: "spire-server", namespace: SPIRE_NAMESPACE }, opts)
-      .then((cm) => {
-        const parsed = parseTrustDomainFromConfig(cm.data?.["server.conf"]);
-        if (parsed && !discoveredTrustDomain) discoveredTrustDomain = parsed;
-      })
-      .catch(() => undefined),
-    clients.core
-      .readNamespacedConfigMap({ name: "spire-bundle", namespace: SPIRE_NAMESPACE }, opts)
-      .then((cm) => {
-        const pem = cm.data?.["bundle.crt"]?.trim();
-        if (pem) {
-          trustBundlePem = pem;
-          return;
-        }
-        const rawSpiffe = cm.data?.["bundle.spiffe"]?.trim();
-        if (rawSpiffe) {
-          try {
-            const parsed = JSON.parse(rawSpiffe) as {
-              keys?: Array<{ use?: string; x5c?: string[] }>;
-            };
-            const certs = (parsed.keys ?? [])
-              .filter((k) => k.use === "x509-svid" && Array.isArray(k.x5c))
-              .flatMap((k) => k.x5c ?? [])
-              .map((derB64) => {
-                const wrapped = derB64.match(/.{1,64}/g)?.join("\n") ?? derB64;
-                return `-----BEGIN CERTIFICATE-----\n${wrapped}\n-----END CERTIFICATE-----`;
-              });
-            trustBundlePem = certs.length > 0 ? certs.join("\n") : rawSpiffe;
-          } catch {
-            trustBundlePem = rawSpiffe;
-          }
-        }
+      .listNamespacedConfigMap({ namespace: SPIRE_NAMESPACE }, opts)
+      .then((res) => {
+        configMaps = res.items ?? [];
       })
       .catch(() => undefined),
     clients.storage
@@ -280,12 +311,15 @@ async function inspectSpireCluster(
       .catch(() => undefined),
   ]);
 
+  const componentPods = (component: keyof typeof componentPatterns) =>
+    spirePods.filter((pod) => matchesSpireComponent(pod, component));
+  const servers = componentPods("server");
+  const agents = componentPods("agent");
   const countComponent = (
     name: string,
     role: string,
-    matcher: (pod: V1Pod) => boolean,
+    matching: V1Pod[],
   ): WorkloadIdentityComponentStatus => {
-    const matching = spirePods.filter(matcher);
     const readyCount = matching.filter(isPodReady).length;
     return {
       name,
@@ -300,7 +334,7 @@ async function inspectSpireCluster(
   const standaloneWebhook = countComponent(
     "Sandbox Pod Injector",
     "Mutating webhook for OpenShell & opt-in pods",
-    (p) => (p.metadata?.name ?? "").startsWith("tali-spiffe-pod-injector"),
+    componentPods("injector"),
   );
   const webhookComponent: WorkloadIdentityComponentStatus = embeddedWebhookReady
     ? {
@@ -313,15 +347,9 @@ async function inspectSpireCluster(
     : standaloneWebhook;
 
   const components: WorkloadIdentityComponentStatus[] = [
-    countComponent("SPIRE Server", "CA & SVID signing authority", (p) =>
-      (p.metadata?.name ?? "").startsWith("spire-server"),
-    ),
-    countComponent("SPIRE Agent", "Node & kernel PID workload attestation", (p) =>
-      (p.metadata?.name ?? "").startsWith("spire-agent"),
-    ),
-    countComponent("SPIFFE CSI Driver", "Workload API Unix socket delivery", (p) =>
-      (p.metadata?.name ?? "").includes("spiffe-csi-driver"),
-    ),
+    countComponent("SPIRE Server", "CA & SVID signing authority", servers),
+    countComponent("SPIRE Agent", "Node & kernel PID workload attestation", agents),
+    countComponent("SPIFFE CSI Driver", "Workload API Unix socket delivery", componentPods("csi")),
     webhookComponent,
   ];
 
@@ -330,7 +358,13 @@ async function inspectSpireCluster(
   const podInjectorReady = webhookComponent.ready;
   const enabled = serverReady && agentReady;
 
-  const resolvedTrustDomain = discoveredTrustDomain || "relay.local";
+  const serverConfig = mountedConfigMaps(servers, configMaps)
+    .find((map) => map.data?.["server.conf"]);
+  const resolvedTrustDomain = process.env.TALI_SPIFFE_TRUST_DOMAIN?.trim()
+    || parseTrustDomainFromConfig(serverConfig?.data?.["server.conf"]) || "relay.local";
+  const bundle = mountedConfigMaps(agents, configMaps)
+    .find((map) => map.data?.["bundle.crt"] || map.data?.["bundle.spiffe"]);
+  const trustBundlePem = parseTrustBundle(bundle?.data);
   return {
     enabled,
     trustDomain: resolvedTrustDomain,
