@@ -29,9 +29,13 @@ def _fast_check(
     ):
         raise ValueError('Invalid Fabric runtime handle')
     if handle['runtime_id'] != 'codex-app-server-bridge':
+        env = {
+            **os.environ,
+            'FABRIC_HOST_SOCKET': os.path.join(os.path.dirname(handle_path), 'fabric.sock'),
+        }
         proc = subprocess.run(
             [ctl_bin, 'check', '--agent', 'main', '--runtime-id', handle['runtime_id'], '--ready'],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, timeout=15, env=env,
         )
         try:
             envelope = json.loads(proc.stdout)

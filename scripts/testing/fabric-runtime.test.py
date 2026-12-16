@@ -561,7 +561,13 @@ class FabricConfigurationTests(unittest.TestCase):
             handle_path.chmod(0o600)
 
             ctl_pass = Path(tmp) / 'ctl-pass'
-            ctl_pass.write_text('#!/bin/sh\necho \'{"status":"succeeded","result":{"outcome":"passed"}}\'\n')
+            expected_sock = str(Path(tmp) / 'fabric.sock')
+            ctl_pass.write_text(
+                '#!/bin/sh\n'
+                f'if [ "$FABRIC_HOST_SOCKET" != "{expected_sock}" ]; then '
+                'echo \'{"status":"failed","error":{"code":"host_unavailable"}}\'; exit 1; fi\n'
+                'echo \'{"status":"succeeded","result":{"outcome":"passed"}}\'\n'
+            )
             ctl_pass.chmod(0o700)
             runtime._fast_check(str(handle_path), str(ctl_pass))
 
