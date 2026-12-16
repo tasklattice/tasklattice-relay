@@ -96,7 +96,8 @@ COPY --chmod=0555 scripts/credential-bootstrap/bootstrap-secrets.mjs /app/script
 USER 10001
 # COPY --chmod also sets newly created parent directories. Validate the shipped
 # entrypoint as the actual non-root user so inaccessible parents fail the build.
-RUN node --check /app/scripts/credential-bootstrap/bootstrap-secrets.mjs
+RUN node --check /app/scripts/credential-bootstrap/bootstrap-secrets.mjs \
+    && node --input-type=module -e 'import { LRUCache } from "lru-cache"; import { createParser } from "eventsource-parser"; if (typeof LRUCache !== "function" || typeof createParser !== "function") process.exit(1);'
 EXPOSE 8080
 CMD ["node", "apps/control/.output/server/index.mjs"]
 

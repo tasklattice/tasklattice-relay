@@ -91,6 +91,9 @@
     "images:build:dev:sandbox:claude": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=claude NEMOCLAW_CLAUDE_IMAGE=ghcr.io/tasklattice/tali-agent-claude:dev bash scripts/build-nemoclaw-sandbox.sh",
     "images:build:dev:sandbox:openclaw": "NEMOCLAW_BUILD_OUTPUT=local NEMOCLAW_AGENT_PLATFORM=openclaw NEMOCLAW_OPENCLAW_IMAGE=ghcr.io/tasklattice/tali-agent-openclaw:dev bash scripts/build-nemoclaw-sandbox.sh"
   },
+  "dependencies": {
+    "lru-cache": "^11.6.0"
+  },
   "devDependencies": {
     "yaml": "^2.8.1"
   },
