@@ -2,6 +2,7 @@ import {
   siAtlassian,
   siCloudflare,
   siGithub,
+  siKubernetes,
   siMysql,
   siPostgresql,
   siRedis,
@@ -21,6 +22,8 @@ const icons: Record<string, SimpleIcon> = {
   context7: siUpstash,
   "context7-docs": siUpstash,
   github: siGithub,
+  k8s: siKubernetes,
+  kubernetes: siKubernetes,
   mysql: siMysql,
   postgresql: siPostgresql,
   redis: siRedis,
@@ -119,6 +122,7 @@ export function resolveMcpServerBrand(
 function inferKnownBrand(identity: string): string {
   const knownBrands: ReadonlyArray<[brand: string, signals: readonly string[]]> = [
     ["github", ["github", "githubcopilot"]],
+    ["kubernetes", ["kubernetes", "k8s"]],
     ["cloudflare", ["cloudflare"]],
     ["atlassian", ["atlassian", "jira", "confluence"]],
     ["slack", ["slack"]],

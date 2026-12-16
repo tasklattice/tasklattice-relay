@@ -61,6 +61,13 @@ describe("resolveMcpServerBrand", () => {
     }, registryServers)).toBe("github");
   });
 
+  it("resolves Kubernetes branding for k8s-readonly-mcp even on internal tali endpoints", () => {
+    expect(resolveMcpServerBrand({
+      name: "k8s-readonly-mcp",
+      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+    }, registryServers)).toBe("kubernetes");
+  });
+
   it("keeps unknown custom servers on the generic fallback", () => {
     expect(resolveMcpServerBrand({
       name: "Private tools",

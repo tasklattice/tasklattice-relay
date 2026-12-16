@@ -47,6 +47,7 @@ export const Route = createFileRoute("/$projectId/mcp-servers")({
   validateSearch: z.object({
     register: z.boolean().optional(),
     category: z.string().optional(),
+    server: z.string().optional(),
   }),
   component: McpServers,
 });
@@ -153,10 +154,15 @@ function McpServers() {
   const visible = items.filter((item) => `${item.name} ${item.category} ${item.endpoint ?? item.command ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   const registryServers = catalog.data?.mcpRegistryServers ?? [];
   const [copiedRegistryUrl, setCopiedRegistryUrl] = useState(false);
-  const [selectedId, setSelectedId] = useState("");
-  const [detailOpen, setDetailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const catalogOpen = Boolean(searchParams.register);
+  const setSelectedServerInUrl = (serverId?: string) => {
+    void navigate({
+      to: "/$projectId/mcp-servers",
+      params: { projectId },
+      search: serverId ? { server: serverId } : {},
+    });
+  };
   const setCatalogOpen = (open: boolean) => {
     void navigate({
       to: "/$projectId/mcp-servers",
@@ -172,16 +178,18 @@ function McpServers() {
     && (server.packages ?? []).some((pkg) => pkg.transport.type === "stdio"));
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
-  const selected = items.find((item) => item.id === selectedId);
+  const selected = searchParams.server
+    ? items.find((item) => item.id === searchParams.server || item.name === searchParams.server)
+    : undefined;
+  const detailOpen = Boolean(selected) && !deleteOpen && !formOpen && !catalogOpen;
 
   const saveServer = useMutation({
     mutationFn: ({ id, input }: { id?: string; input: CreateMcpServerDefinitionInput }) =>
       id ? api.updateMcpServer(id, input) : api.createMcpServer(input),
     onSuccess: async (server) => {
-      setSelectedId(server.id);
       setFormOpen(false);
       setFormError("");
-      setDetailOpen(true);
+      setSelectedServerInUrl(server.id);
       setNotice(server.status === "HEALTHY"
         ? `LiteLLM registration completed. ${server.tools.length} tools were discovered and bound to this Project.`
         : `The desired configuration was saved, but LiteLLM reconciliation needs attention: ${server.lastDiscoveryError ?? server.status}.`);
@@ -201,8 +209,7 @@ function McpServers() {
     mutationFn: (id: string) => api.deleteResource("mcp-servers", id),
     onSuccess: async () => {
       setDeleteOpen(false);
-      setDetailOpen(false);
-      setSelectedId("");
+      setSelectedServerInUrl(undefined);
       setNotice("MCP Server, its Project permission binding, and its local tool snapshot were removed.");
       await queryClient.invalidateQueries({ queryKey: scope.key("resource-catalog") });
     },
@@ -210,8 +217,7 @@ function McpServers() {
 
   const openForm = (item?: McpServerDefinition, registryEntry?: McpRegistryServer) => {
     saveServer.reset();
-    setDetailOpen(false);
-    setCatalogOpen(false);
+    if (catalogOpen) setCatalogOpen(false);
     setFormOpen(true);
     setEditingId(item?.id ?? null);
     setDraft(item ? editableServer(item) : registryEntry ? draftFromRegistryServer(registryEntry) : emptyDraft);
@@ -286,8 +292,7 @@ function McpServers() {
               onClick={() => {
                 checkServer.reset();
                 deleteServer.reset();
-                setSelectedId(item.id);
-                setDetailOpen(true);
+                setSelectedServerInUrl(item.id);
                 setNotice("");
               }}
               className="grid min-h-24 w-full gap-3 border-b px-5 py-4 text-left transition-colors last:border-b-0 hover:bg-muted/45 focus-visible:outline-2 focus-visible:outline-offset-[-2px] lg:grid-cols-[minmax(0,1fr)_150px_120px_8rem] sm:items-center"
@@ -345,15 +350,17 @@ function McpServers() {
       </EntitySheet>
 
       <EntitySheet
-        open={detailOpen && Boolean(selected)}
-        onOpenChange={setDetailOpen}
+        open={detailOpen}
+        onOpenChange={(open) => {
+          if (!open) setSelectedServerInUrl(undefined);
+        }}
         eyebrow="MCP Server"
         title={selected?.name ?? "MCP server details"}
         description="Connection health, discovered tools, and effective Project access."
         width="lg"
         footer={(
           <>
-            <Button variant="destructive" disabled={deleteServer.isPending} onClick={() => { deleteServer.reset(); setDetailOpen(false); setDeleteOpen(true); }}>
+            <Button variant="destructive" disabled={deleteServer.isPending} onClick={() => { deleteServer.reset(); setDeleteOpen(true); }}>
               <Trash2 />Remove MCP
             </Button>
             <Button variant="outline" onClick={() => selected && openForm(selected)}><Pencil /> Update configuration</Button>
