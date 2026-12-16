@@ -15,13 +15,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { McpBrandIcon } from "./mcp-brand-icon";
+import { McpBrandIcon, resolveMcpRegistryBrand } from "./mcp-brand-icon";
 
 type RegistrySourceMode = "builtin" | "external";
 
 interface RelayMeta {
   category?: string;
-  logo?: string;
 }
 
 function readRelayMeta(server: McpRegistryServer): RelayMeta {
@@ -31,25 +30,6 @@ function readRelayMeta(server: McpRegistryServer): RelayMeta {
 
 function serverCategory(server: McpRegistryServer): string {
   return readRelayMeta(server).category?.trim() || "Registry";
-}
-
-function serverBrand(server: McpRegistryServer): string {
-  const explicit = readRelayMeta(server).logo;
-  if (explicit) return explicit;
-  const hay = `${server.name} ${server.title ?? ""} ${server.repository?.url ?? server.websiteUrl ?? ""}`.toLowerCase();
-  for (const [brand, signals] of [
-    ["github", ["github"]],
-    ["cloudflare", ["cloudflare"]],
-    ["atlassian", ["atlassian", "jira", "confluence"]],
-    ["postgresql", ["postgres"]],
-    ["mysql", ["mysql"]],
-    ["redis", ["redis"]],
-    ["context7", ["context7"]],
-    ["deepwiki", ["deepwiki"]],
-  ] as const) {
-    if (signals.some((signal) => hay.includes(signal))) return brand;
-  }
-  return "";
 }
 
 function transportLabel(server: McpRegistryServer): string {
@@ -292,7 +272,7 @@ export function McpTemplateCatalog({
                       )}
                     >
                       <span className="grid size-11 shrink-0 place-items-center rounded-md border bg-background shadow-xs transition-transform duration-200 group-hover:scale-[1.03]">
-                        <McpBrandIcon brand={serverBrand(server)} />
+                        <McpBrandIcon brand={resolveMcpRegistryBrand(server)} />
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col self-stretch">
                         <strong className="truncate text-sm leading-5">{server.title ?? server.name}</strong>

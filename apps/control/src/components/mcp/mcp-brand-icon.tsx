@@ -9,7 +9,7 @@ import {
   siUpstash,
   type SimpleIcon,
 } from "simple-icons";
-import type { McpRegistryServerResponse, McpServerDefinition } from "@tali/contracts";
+import type { McpRegistryServer, McpRegistryServerResponse, McpServerDefinition } from "@tali/contracts";
 import { useState } from "react";
 import { BookOpenText, ServerCog } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand-logo";
@@ -72,10 +72,33 @@ export function McpBrandIcon({
   );
 }
 
-type BrandableServer = Pick<McpServerDefinition, "endpoint" | "name" | "sourceUrl" | "templateId">;
+type BrandableServer = Pick<McpServerDefinition, "endpoint" | "name" | "sourceUrl" | "templateId">
+  & Partial<Pick<McpServerDefinition, "id">>;
+
+// Resolve built-in identities before inspecting a shared cluster hostname.
+function builtInBrand(id: string | undefined): string | undefined {
+  switch (id) {
+    case "tali-control-plane-mcp":
+    case "io.tasklattice/control_plane":
+      return "tali";
+    case "k8s-readonly-mcp":
+    case "io.tasklattice/self_k8s":
+      return "kubernetes";
+  }
+}
 
 function normalizedEndpoint(endpoint: string | undefined): string {
   return endpoint?.trim().replace(/\/+$/, "").toLowerCase() ?? "";
+}
+
+export function resolveMcpRegistryBrand(server: McpRegistryServer): string {
+  const builtIn = builtInBrand(server.name);
+  if (builtIn) return builtIn;
+  const relayMeta = (server._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"];
+  if (relayMeta && typeof relayMeta === "object" && "logo" in relayMeta && typeof relayMeta.logo === "string") {
+    return relayMeta.logo;
+  }
+  return inferKnownBrand(`${server.name} ${server.title ?? ""} ${server.repository?.url ?? server.websiteUrl ?? ""}`.toLowerCase());
 }
 
 /**
@@ -83,20 +106,16 @@ function normalizedEndpoint(endpoint: string | undefined): string {
  * instances created before a catalog template was introduced visually linked
  * to that template without rewriting their Project-owned configuration.
  */
-function registryEntryLogo(entry: McpRegistryServerResponse): string {
-  const relayMeta = (entry.server._meta as Record<string, unknown> | undefined)?.["io.tasklattice/relay"];
-  if (relayMeta && typeof relayMeta === "object" && "logo" in relayMeta && typeof relayMeta.logo === "string") {
-    return relayMeta.logo;
-  }
-  return inferKnownBrand(`${entry.server.name} ${entry.server.title ?? ""} ${entry.server.repository?.url ?? entry.server.websiteUrl ?? ""}`.toLowerCase());
-}
-
 export function resolveMcpServerBrand(
   server: BrandableServer,
   registryServers: readonly McpRegistryServerResponse[],
 ): string {
+  const builtIn = builtInBrand(server.id) ?? builtInBrand(server.templateId);
+  if (builtIn) return builtIn;
+  if (!server.id && server.name === "TaskLattice Relay Control Plane") return "tali";
+
   const referenced = registryServers.find((entry) => entry.server.name === server.templateId);
-  if (referenced) return registryEntryLogo(referenced);
+  if (referenced) return resolveMcpRegistryBrand(referenced.server);
 
   const declaredIdentity = `${server.name} ${server.sourceUrl ?? ""}`.toLowerCase();
   const declaredBrand = inferKnownBrand(declaredIdentity);
@@ -107,7 +126,7 @@ export function resolveMcpServerBrand(
       normalizedEndpoint(remote.url) === normalizedEndpoint(server.endpoint),
     ));
 
-  if (matching) return registryEntryLogo(matching);
+  if (matching) return resolveMcpRegistryBrand(matching.server);
 
   const identity = `${declaredIdentity} ${server.endpoint ?? ""}`.toLowerCase();
   const endpointBrand = inferKnownBrand(identity);

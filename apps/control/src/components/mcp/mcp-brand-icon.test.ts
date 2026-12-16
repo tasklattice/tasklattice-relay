@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { McpRegistryServerResponse } from "@tali/contracts";
-import { resolveMcpServerBrand } from "./mcp-brand-icon";
+import { resolveMcpRegistryBrand, resolveMcpServerBrand } from "./mcp-brand-icon";
 
 const registryServers: McpRegistryServerResponse[] = [
   {
@@ -31,6 +31,35 @@ const registryServers: McpRegistryServerResponse[] = [
 ];
 
 describe("resolveMcpServerBrand", () => {
+  it("keeps the Relay mark when the control plane runs on a Kubernetes hostname", () => {
+    expect(resolveMcpServerBrand({
+      id: "tali-control-plane-mcp",
+      name: "TaskLattice Relay Control Plane",
+      endpoint: "https://control.k8s.example/api/internal/mcp/tp-demo",
+    }, registryServers)).toBe("tali");
+  });
+
+  it("recognizes the control plane by its full name without an ID", () => {
+    expect(resolveMcpServerBrand({
+      name: "TaskLattice Relay Control Plane",
+      endpoint: "https://control.k8s.example/api/internal/mcp/tp-demo",
+    }, registryServers)).toBe("tali");
+  });
+
+  it("identifies the inspector independently of its display name and Relay gateway", () => {
+    expect(resolveMcpServerBrand({
+      id: "k8s-readonly-mcp",
+      name: "Cluster inspector",
+      endpoint: "http://tali-relay-control:38080/mcp",
+    }, registryServers)).toBe("kubernetes");
+  });
+
+  it("distinguishes the two built-in registry entries", () => {
+    const entry = { description: "Project MCP", version: "1.0.0" };
+    expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/control_plane" })).toBe("tali");
+    expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/self_k8s" })).toBe("kubernetes");
+  });
+
   it("uses the referenced MCP Registry server entry", () => {
     expect(resolveMcpServerBrand({
       templateId: "com.cloudflare/docs-mcp",
