@@ -41,6 +41,7 @@ import {
   type ReflectResult,
   type RetainContentResult,
 } from "./memory-provider";
+import { decodeMemoryCursor, encodeMemoryCursor } from "./memory-domain";
 import { createMemoryProvider } from "./memory-provider-factory";
 import { MemoryOutboxCipher } from "./memory-outbox-cipher";
 import { AgentTrajectoryService } from "../trajectories/trajectory-service";
@@ -211,26 +212,24 @@ function sanitizeExportConversation(
 }
 
 function encodeFilteredConversationCursor(offset: number): string {
-  return Buffer.from(JSON.stringify({ kind: "filtered-conversations", offset }), "utf8")
-    .toString("base64url");
+  return encodeMemoryCursor({ kind: "filtered-conversations", offset });
 }
 
 function decodeFilteredConversationCursor(value: string | null | undefined): number {
   if (!value) return 0;
-  try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as {
-      kind?: unknown;
-      offset?: unknown;
-    };
-    if (
-      parsed.kind !== "filtered-conversations"
-      || !Number.isInteger(parsed.offset)
-      || (parsed.offset as number) < 0
-    ) throw new Error("Invalid cursor.");
-    return parsed.offset as number;
-  } catch {
-    throw new Error("Invalid Memory page cursor.");
-  }
+  return decodeMemoryCursor(
+    value,
+    (parsed) =>
+      parsed.kind === "filtered-conversations"
+      && typeof parsed.offset === "number"
+      && Number.isInteger(parsed.offset)
+      && parsed.offset >= 0
+        ? parsed.offset
+        : undefined,
+    () => {
+      throw new Error("Invalid Memory page cursor.");
+    },
+  );
 }
 
 export class MemoryService {

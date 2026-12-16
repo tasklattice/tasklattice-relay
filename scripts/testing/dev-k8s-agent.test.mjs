@@ -70,7 +70,11 @@ test("local bootstrap saves a limited card, binds the ready route later and reus
   await configureInspector(client);
   assert.equal(instances.length, 0);
   assert.equal(agents[0].integrationType, "codex");
-  const toolNames = [...resource("ConfigMap").data["server.mjs"].matchAll(/name: "(k8s_\w+)"/g)].map(m => m[1]);
+  const mcpSource = readFileSync(
+    new URL("../../apps/example-mcp-server/src/k8s-readonly-mcp.ts", import.meta.url),
+    "utf8",
+  );
+  const toolNames = [...mcpSource.matchAll(/registerTool\(\s*"(k8s_\w+)"/g)].map(m => m[1]);
   assert.equal(toolNames.length, 7);
   assert.deepEqual(servers[0].readOnlyTools, toolNames);
   assert.deepEqual(policies[0].serverRules, [{ mcpServerId: "server", defaultDecision: "DENY",

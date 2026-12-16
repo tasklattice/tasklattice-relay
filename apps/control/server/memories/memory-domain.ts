@@ -78,3 +78,24 @@ export function transitionMemoryBindingStatus(
     event: { type: "memory_binding.status_changed", from, to },
   };
 }
+
+export function encodeMemoryCursor(payload: Record<string, unknown>): string {
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+export function decodeMemoryCursor<T>(
+  value: string,
+  parse: (raw: Record<string, unknown>) => T | undefined,
+  onInvalid: () => never,
+): T {
+  try {
+    const decoded = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as unknown;
+    if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+      const parsed = parse(decoded as Record<string, unknown>);
+      if (parsed !== undefined) return parsed;
+    }
+  } catch {
+    // Handled uniformly by onInvalid below.
+  }
+  return onInvalid();
+}

@@ -14,6 +14,8 @@ import {
   type PrismaClient,
 } from "../generated/prisma/client";
 import {
+  decodeMemoryCursor,
+  encodeMemoryCursor,
   transitionMemoryBindingStatus,
   transitionMemoryStatus,
 } from "./memory-domain";
@@ -84,29 +86,24 @@ interface StableCursor {
 }
 
 function encodeStableCursor(at: Date, id: string): string {
-  return Buffer.from(JSON.stringify({ at: at.toISOString(), id }), "utf8")
-    .toString("base64url");
+  return encodeMemoryCursor({ at: at.toISOString(), id });
 }
 
 function decodeStableCursor(value: string | null | undefined): StableCursor | undefined {
   if (!value) return undefined;
-  try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as {
-      at?: unknown;
-      id?: unknown;
-    };
-    if (
-      typeof parsed.at !== "string"
-      || Number.isNaN(Date.parse(parsed.at))
-      || typeof parsed.id !== "string"
-      || !parsed.id
-    ) {
-      throw new Error("Invalid cursor.");
-    }
-    return { at: parsed.at, id: parsed.id };
-  } catch {
-    throw new Error("Invalid Memory page cursor.");
-  }
+  return decodeMemoryCursor(
+    value,
+    (parsed) =>
+      typeof parsed.at === "string"
+      && !Number.isNaN(Date.parse(parsed.at))
+      && typeof parsed.id === "string"
+      && parsed.id
+        ? { at: parsed.at, id: parsed.id }
+        : undefined,
+    () => {
+      throw new Error("Invalid Memory page cursor.");
+    },
+  );
 }
 
 function jsonInput(value: unknown): Prisma.InputJsonValue {

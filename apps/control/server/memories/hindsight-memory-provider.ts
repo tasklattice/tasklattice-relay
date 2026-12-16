@@ -21,6 +21,7 @@ import {
   type MemoryPage,
 } from "@tali/contracts";
 import { z } from "zod";
+import { decodeMemoryCursor, encodeMemoryCursor } from "./memory-domain";
 import {
   MemoryProviderError,
   type AppendConversationInput,
@@ -122,26 +123,25 @@ function operationUuid(input: string): string {
 }
 
 function encodeCursor(offset: number): string {
-  return Buffer.from(JSON.stringify({ offset }), "utf8").toString("base64url");
+  return encodeMemoryCursor({ offset });
 }
 
 function decodeCursor(cursor: string | null | undefined): number {
   if (!cursor) return 0;
-  try {
-    const value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
-      offset?: unknown;
-    };
-    if (typeof value.offset === "number" && Number.isInteger(value.offset) && value.offset >= 0) {
-      return value.offset;
-    }
-  } catch {
-    // Mapped to the stable validation error below.
-  }
-  throw new MemoryProviderError({
-    code: "invalid_request",
-    message: "The Memory page cursor is invalid.",
-    retryable: false,
-  });
+  return decodeMemoryCursor(
+    cursor,
+    (value) =>
+      typeof value.offset === "number" && Number.isInteger(value.offset) && value.offset >= 0
+        ? value.offset
+        : undefined,
+    () => {
+      throw new MemoryProviderError({
+        code: "invalid_request",
+        message: "The Memory page cursor is invalid.",
+        retryable: false,
+      });
+    },
+  );
 }
 
 function itemTimestamp(raw: RawMemory): string {
