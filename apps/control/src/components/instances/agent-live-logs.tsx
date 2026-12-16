@@ -38,6 +38,7 @@ export function AgentLiveLogs({
   initContainers,
   instanceId,
   podName,
+  streamLabel,
 }: {
   containers?: readonly string[];
   defaultContainer?: string;
@@ -45,6 +46,7 @@ export function AgentLiveLogs({
   initContainers?: readonly string[];
   instanceId: string;
   podName: string;
+  streamLabel?: string;
 }) {
   const mainContainers = containers?.length ? containers : [defaultContainer];
   const initContainerList = initContainers ?? [];
@@ -54,7 +56,7 @@ export function AgentLiveLogs({
   const [tailLines, setTailLines] = useState(500);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<PodLogConnectionState>("connecting");
-  const [message, setMessage] = useState("Opening Kubernetes Pod log stream…");
+  const [message, setMessage] = useState("Connecting to Agent console logs…");
   const [lines, setLines] = useState<string[]>([]);
   const pendingChunkRef = useRef("");
 
@@ -71,7 +73,7 @@ export function AgentLiveLogs({
     pendingChunkRef.current = "";
     setLines([]);
     setState("connecting");
-    setMessage("Opening Kubernetes Pod log stream…");
+    setMessage("Connecting to Agent console logs…");
     let disposed = false;
     let session: TerminalSession | undefined;
     let listener: ((event: TerminalSessionEvent) => void) | undefined;
@@ -102,8 +104,10 @@ export function AgentLiveLogs({
             setState("connected");
             setMessage(
               previous
-                ? `Previous container (${container})`
-                : `Streaming ${container}`,
+                ? "Previous restart"
+                : totalContainers > 1
+                  ? `Streaming ${container}`
+                  : "Streaming console",
             );
           } else if (event.type === "message") {
             pushChunk(event.data);
@@ -129,8 +133,10 @@ export function AgentLiveLogs({
           setState("connected");
           setMessage(
             previous
-              ? `Previous container (${container})`
-              : `Streaming ${container}`,
+              ? "Previous restart"
+              : totalContainers > 1
+                ? `Streaming ${container}`
+                : "Streaming console",
           );
         }
       } catch (error) {
@@ -173,6 +179,7 @@ export function AgentLiveLogs({
       previous={previous}
       state={state}
       statusMessage={message}
+      {...(streamLabel ? { streamLabel } : {})}
       tailLines={tailLines}
     />
   );

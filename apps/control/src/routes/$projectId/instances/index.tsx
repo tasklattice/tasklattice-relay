@@ -297,9 +297,13 @@ function InstanceLifecycleStatus({ instance }: { instance: Agent }) {
       <Link
         to="/$projectId/instances/$instanceId"
         params={{ projectId, instanceId: instance.id }}
+        search={{
+          creating: true,
+          ...(instance.operationId ? { operationId: instance.operationId } : {}),
+        }}
         className="inline-flex h-7 items-center gap-1.5 rounded-md border border-destructive-border bg-destructive-surface px-2.5 text-xs font-medium text-destructive hover:brightness-[0.98] focus-visible:outline-2"
       >
-        <AlertTriangle className="size-3.5" />Failed<span className="sr-only"> — view failure details</span>
+        <AlertTriangle className="size-3.5" />Failed<span className="sr-only"> — view creation logs</span>
       </Link>
     );
   }
@@ -316,8 +320,12 @@ function InstanceLifecycleStatus({ instance }: { instance: Agent }) {
     <Link
       to="/$projectId/instances/$instanceId"
       params={{ projectId, instanceId: instance.id }}
+      search={{
+        creating: true,
+        ...(instance.operationId ? { operationId: instance.operationId } : {}),
+      }}
       className="inline-flex items-center gap-1.5 rounded-md border border-info-border bg-info-surface px-2.5 py-1 text-xs font-medium text-info-foreground hover:brightness-[0.98] focus-visible:outline-2"
-      title={`${state.progress}% complete`}
+      title={`${state.progress}% complete — view creation logs`}
     >
       <Spinner className="size-3.5 text-info" />
       <span>Creating {step}/5</span>
@@ -368,9 +376,17 @@ function PrimaryInstanceAction({ canInteract, instance }: { canInteract: boolean
   }
   if (instance.status === "FAILED") {
     return (
-      <ActionTooltip label="View failure details">
+      <ActionTooltip label="View creation logs">
         <Button asChild variant="outline" size="icon" className="size-8">
-          <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: instance.id }} aria-label={`View failure details for ${instance.name}`}>
+          <Link
+            to="/$projectId/instances/$instanceId"
+            params={{ projectId, instanceId: instance.id }}
+            search={{
+              creating: true,
+              ...(instance.operationId ? { operationId: instance.operationId } : {}),
+            }}
+            aria-label={`View creation logs for ${instance.name}`}
+          >
             <AlertTriangle className="size-4" />
           </Link>
         </Button>

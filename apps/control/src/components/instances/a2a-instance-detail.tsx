@@ -464,6 +464,7 @@ function A2aLogs({
         <AgentLiveLogs
           instanceId={detail.id}
           defaultContainer={detail.kind === "PROJECT_AGENT" ? "expert-agent" : "agent"}
+          streamLabel={detail.name}
           podName={
             detail.runtimeView.podName ?? detail.runtimeView.workloadName!
           }

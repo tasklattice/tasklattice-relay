@@ -140,6 +140,7 @@ export function PodLogViewer({
   previous = false,
   state,
   statusMessage,
+  streamLabel,
   tailLines = 500,
 }: {
   container: string;
@@ -155,8 +156,10 @@ export function PodLogViewer({
   previous?: boolean;
   state: PodLogConnectionState;
   statusMessage: string;
+  streamLabel?: string;
   tailLines?: number;
 }) {
+  const displayTarget = streamLabel || podName;
   const isInitContainer = initContainers.includes(container);
   const totalContainerCount = containers.length + initContainers.length;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -290,7 +293,7 @@ export function PodLogViewer({
             {onPreviousChange ? (
               <ToolbarToggle
                 active={previous}
-                label={previous ? "Showing previous container (click for current)" : "Show previous container logs"}
+                label={previous ? "Showing previous restart (click for current)" : "Show previous restart logs"}
                 onClick={() => onPreviousChange(!previous)}
               >
                 <History className="size-3.5" />
@@ -392,7 +395,7 @@ export function PodLogViewer({
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder="Filter…"
-              aria-label="Filter Pod logs"
+              aria-label="Filter logs"
               className="h-7 bg-background pr-7 pl-7 font-mono text-xs"
             />
             {filter ? (
@@ -414,7 +417,7 @@ export function PodLogViewer({
               className="mr-1.5 hidden items-center gap-1.5 font-mono text-[11px] text-muted-foreground xl:inline-flex"
             >
               <span className={cn("size-1.5 rounded-full", statusDot)} />
-              <span>{podName}</span>
+              <span>{displayTarget}</span>
               <span className="opacity-60">·</span>
               <span className="tabular-nums">
                 {filter.trim() ? `${visibleLines.length}/${lines.length}` : lines.length}
@@ -482,7 +485,7 @@ export function PodLogViewer({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            aria-label={`Live stdout and stderr stream for Pod ${podName} (${container})`}
+            aria-label={`Live console log stream for ${displayTarget}`}
             style={{
               fontFamily:
                 'ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',

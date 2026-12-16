@@ -4,7 +4,7 @@ import type {
   InstanceLifecycleOperation,
   SupervisorAgentInstanceDetail,
 } from "@tali/contracts";
-import { ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -35,9 +35,10 @@ import {
   InstanceNotFoundState,
 } from "@/components/instances/instance-detail-states";
 import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
-import { InstanceLifecycleLogs } from "@/components/instances/instance-lifecycle-logs";
 import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";
@@ -88,15 +89,20 @@ function AgentDetail() {
         : 5_000;
     },
   });
+  const activeOperationId =
+    search.operationId ??
+    (detail.data?.kind === "SUPERVISOR"
+      ? detail.data.instance.operationId
+      : undefined);
   const creationOperation = useQuery({
     queryKey: scope.key(
       "instance-lifecycle-operation",
       instanceId,
-      search.operationId ?? "none",
+      activeOperationId ?? "none",
     ),
     queryFn: () =>
-      api.getInstanceLifecycleOperation(instanceId, search.operationId!),
-    enabled: Boolean(search.creating && search.operationId),
+      api.getInstanceLifecycleOperation(instanceId, activeOperationId!),
+    enabled: Boolean(search.creating && activeOperationId),
     retry: 2,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
@@ -104,15 +110,15 @@ function AgentDetail() {
     },
   });
   useEffect(() => {
-    if (!search.creating || !search.operationId) return;
+    if (!search.creating || !activeOperationId) return;
     const queryKey = scope.key(
       "instance-lifecycle-operation",
       instanceId,
-      search.operationId,
+      activeOperationId,
     );
     const source = new EventSource(
       projectScopedPath(
-        `/api/v1/instances/${encodeURIComponent(instanceId)}/operations/${encodeURIComponent(search.operationId)}/events`,
+        `/api/v1/instances/${encodeURIComponent(instanceId)}/operations/${encodeURIComponent(activeOperationId)}/events`,
         projectId,
       ),
     );
@@ -127,13 +133,13 @@ function AgentDetail() {
     source.onerror = () => source.close();
     return () => source.close();
   }, [
+    activeOperationId,
     detail,
     instanceId,
     projectId,
     queryClient,
     scope,
     search.creating,
-    search.operationId,
   ]);
 
   if (detail.isPending) return <InstanceDetailSkeleton />;
@@ -195,9 +201,6 @@ function SupervisorInstanceDetail({
   const [publishCardOpen, setPublishCardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMinimized, setDrawerMinimized] = useState(false);
-  const [logView, setLogView] = useState<"pod" | "lifecycle">(
-    agent.status === "READY" ? "pod" : "lifecycle",
-  );
   const modelRouting = useQuery({
     queryKey: scope.key("model-routing", agent.modelRoutingId),
     queryFn: () => api.getModelRouting(agent.modelRoutingId),
@@ -506,89 +509,95 @@ function SupervisorInstanceDetail({
       {renderedTab === "logs" ? (
         <div role="tabpanel" aria-label="Logs" className="space-y-4 pt-5">
           {(() => {
-            const canStreamPod =
+            const podName = detail.runtimeView.podName ?? detail.runtimeView.workloadName;
+            const canStreamConsole =
+              visibleAgent.status === "READY" &&
               detail.capabilities.liveLogs &&
-              Boolean(detail.runtimeView.podName || detail.runtimeView.workloadName) &&
-              visibleAgent.status !== "FAILED" &&
-              visibleAgent.status !== "DESTROYING";
-            const activeLogView = canStreamPod ? logView : "lifecycle";
-            const podTarget =
-              detail.runtimeView.namespace &&
-              (detail.runtimeView.podName || detail.runtimeView.workloadName)
-                ? `${detail.runtimeView.namespace}/${detail.runtimeView.podName ?? detail.runtimeView.workloadName}`
-                : undefined;
+              Boolean(podName);
+
+            if (canStreamConsole && podName) {
+              return (
+                <AgentLiveLogs
+                  instanceId={visibleAgent.id}
+                  podName={podName}
+                  streamLabel={visibleAgent.name}
+                  containers={["agent"]}
+                  extraActions={isAuditor && permissions.canViewAuditLogs ? (
+                    <Button
+                      asChild
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <Link
+                        to="/$projectId/audit-logs"
+                        params={{ projectId }}
+                        search={{ view: "sandbox", instanceId: visibleAgent.id }}
+                      >
+                        <ShieldCheck className="size-3.5" />
+                        {t("openSandboxAudit")}
+                      </Link>
+                    </Button>
+                  ) : undefined}
+                />
+              );
+            }
+
+            const creationSearch = {
+              creating: true as const,
+              ...(visibleAgent.operationId
+                ? { operationId: visibleAgent.operationId }
+                : {}),
+            };
+            const isProvisioning = visibleAgent.status === "PROVISIONING";
+            const isFailed = visibleAgent.status === "FAILED";
+            const isDestroying = visibleAgent.status === "DESTROYING";
 
             return (
-              <>
-                {canStreamPod ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <div
-                      role="tablist"
-                      aria-label="Log source"
-                      className="inline-flex rounded-md border bg-muted/40 p-0.5"
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeLogView === "pod"}
-                        onClick={() => setLogView("pod")}
+              <Card>
+                <CardContent className="flex flex-col items-start gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    {isProvisioning || isDestroying ? (
+                      <Spinner className="mt-0.5 size-4 shrink-0 text-link" />
+                    ) : (
+                      <AlertCircle
                         className={cn(
-                          "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                          activeLogView === "pod"
-                            ? "bg-background text-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
+                          "mt-0.5 size-4 shrink-0",
+                          isFailed ? "text-destructive" : "text-muted-foreground",
                         )}
-                      >
-                        Pod logs
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeLogView === "lifecycle"}
-                        onClick={() => setLogView("lifecycle")}
-                        className={cn(
-                          "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                          activeLogView === "lifecycle"
-                            ? "bg-background text-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        Lifecycle
-                      </button>
+                      />
+                    )}
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">
+                        {isProvisioning
+                          ? "Agent console logs become available once creation completes."
+                          : isFailed
+                            ? "Agent console logs are unavailable because creation failed."
+                            : isDestroying
+                              ? "Agent console logs are unavailable while the Agent is being removed."
+                              : "Agent console logs are currently unavailable."}
+                      </p>
+                      {isFailed && visibleAgent.error ? (
+                        <p className="max-w-2xl font-mono text-xs text-destructive">
+                          {visibleAgent.error}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
-                ) : null}
-                {activeLogView === "pod" && canStreamPod ? (
-                  <AgentLiveLogs
-                    instanceId={visibleAgent.id}
-                    podName={detail.runtimeView.podName ?? detail.runtimeView.workloadName!}
-                    containers={["agent"]}
-                    initContainers={["openshell-sandbox-bootstrap", "workspace-init"]}
-                    extraActions={isAuditor && permissions.canViewAuditLogs ? (
-                      <Button
-                        asChild
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  {isProvisioning || isFailed ? (
+                    <Button asChild variant={isProvisioning ? "default" : "outline"} size="sm">
+                      <Link
+                        to="/$projectId/instances/$instanceId"
+                        params={{ projectId, instanceId: visibleAgent.id }}
+                        search={creationSearch}
                       >
-                        <Link
-                          to="/$projectId/audit-logs"
-                          params={{ projectId }}
-                          search={{ view: "sandbox", instanceId: visibleAgent.id }}
-                        >
-                          <ShieldCheck className="size-3.5" />
-                          {t("openSandboxAudit")}
-                        </Link>
-                      </Button>
-                    ) : undefined}
-                  />
-                ) : (
-                  <InstanceLifecycleLogs
-                    agent={visibleAgent}
-                    {...(podTarget ? { podTarget } : {})}
-                  />
-                )}
-              </>
+                        {isProvisioning ? "View creation progress" : "View creation logs"}
+                        <ArrowRight />
+                      </Link>
+                    </Button>
+                  ) : null}
+                </CardContent>
+              </Card>
             );
           })()}
         </div>

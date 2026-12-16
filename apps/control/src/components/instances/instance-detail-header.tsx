@@ -122,7 +122,26 @@ export function InstanceHeader({
       }
       actions={
         <>
-          {platform.interactionSurface === "terminal" &&
+          {agent.status === "PROVISIONING" || agent.status === "FAILED" ? (
+            <Button
+              asChild
+              variant={agent.status === "PROVISIONING" ? "default" : "outline"}
+            >
+              <Link
+                to="/$projectId/instances/$instanceId"
+                params={{ projectId, instanceId: agent.id }}
+                search={{
+                  creating: true,
+                  ...(agent.operationId ? { operationId: agent.operationId } : {}),
+                }}
+              >
+                <FileText />
+                {agent.status === "PROVISIONING"
+                  ? "Creation progress"
+                  : "Creation logs"}
+              </Link>
+            </Button>
+          ) : platform.interactionSurface === "terminal" &&
           access.terminal.enabled ? (
             onOpenTerminalDrawer ? (
               <Button

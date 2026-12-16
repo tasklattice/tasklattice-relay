@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Circle, Ex
 import { useEffect } from "react";
 import { ProvisioningLog } from "@/components/agents/provisioning-log";
 import { resolveProvisioningState } from "@/components/agents/provisioning-state";
+import { InstanceLifecycleLogs } from "@/components/instances/instance-lifecycle-logs";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
@@ -40,12 +41,13 @@ export function AgentCreationExperience({
   const logs = operation?.events.map((event) => event.message) ?? agent.logs;
 
   if (lifecycleStatus === "succeeded" || agent.status === "READY") {
-    return <ReadyState agent={agent} logs={logs} />;
+    return <ReadyState agent={agent} logs={logs} {...(operation ? { operation } : {})} />;
   }
   if (lifecycleStatus === "failed" || agent.status === "FAILED") {
     return (
       <FailedState
         agent={agent}
+        {...(operation ? { operation } : {})}
         {...(operation?.errorSummary ? { error: operation.errorSummary } : {})}
         logs={logs}
       />
@@ -84,13 +86,38 @@ export function AgentCreationExperience({
         </ol>
       </div>
 
-      <CreationDetails logs={logs} state="live" />
-      <Button asChild variant="ghost" className="mt-3"><Link to="/$projectId/instances" params={{ projectId }}>Continue in background</Link></Button>
+      <CreationDetails
+        agent={agent}
+        {...(operation ? { operation } : {})}
+        logs={logs}
+        state="live"
+        defaultOpen
+      />
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <Button asChild variant="outline" size="sm">
+          <Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: agent.id }}>
+            Open Agent details
+          </Link>
+        </Button>
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/$projectId/instances" params={{ projectId }}>
+            Continue in background
+          </Link>
+        </Button>
+      </div>
     </main>
   );
 }
 
-function ReadyState({ agent, logs }: { agent: Agent; logs: string[] }) {
+function ReadyState({
+  agent,
+  logs,
+  operation,
+}: {
+  agent: Agent;
+  logs: string[];
+  operation?: InstanceLifecycleOperation;
+}) {
   const projectId = useCurrentProjectId();
   const platform = getAgentPlatformPresentation(agent.agentPlatform);
   const endpointReady = agent.httpEndpoint?.status === "READY" && Boolean(agent.httpEndpoint.url);
@@ -131,7 +158,12 @@ function ReadyState({ agent, logs }: { agent: Agent; logs: string[] }) {
           <Button asChild size="lg" variant="outline" className="min-w-48"><Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: agent.id }}><TerminalSquare /> Open {platform.name}</Link></Button>
         )}
       </div>
-      <CreationDetails logs={logs} state="complete" />
+      <CreationDetails
+        agent={agent}
+        {...(operation ? { operation } : {})}
+        logs={logs}
+        state="complete"
+      />
     </main>
   );
 }
@@ -140,14 +172,16 @@ function FailedState({
   agent,
   error,
   logs,
+  operation,
 }: {
   agent: Agent;
   error?: string;
   logs: string[];
+  operation?: InstanceLifecycleOperation;
 }) {
   const projectId = useCurrentProjectId();
   return (
-    <main aria-live="assertive" className="mx-auto flex min-h-[calc(100vh-12rem)] w-full max-w-3xl flex-col items-center justify-center px-4 py-12 text-center">
+    <main aria-live="assertive" className="mx-auto flex min-h-[calc(100vh-12rem)] w-full max-w-5xl flex-col items-center justify-center px-4 py-12 text-center">
       <span className="grid size-24 place-items-center rounded-full bg-destructive/10 text-destructive"><AlertTriangle className="size-12" /></span>
       <h1 className="mt-7 font-display text-3xl font-semibold tracking-[-0.02em]">We couldn’t create this Supervisor</h1>
       <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{error ?? agent.error ?? "Provisioning stopped before the runtime became available."}</p>
@@ -155,19 +189,49 @@ function FailedState({
         <Button asChild><Link to="/$projectId/instances" params={{ projectId }} search={{ create: "instance" }}><RotateCw /> Try again</Link></Button>
         <Button asChild variant="outline"><Link to="/$projectId/instances/$instanceId" params={{ projectId, instanceId: agent.id }}>Open Supervisor details</Link></Button>
       </div>
-      <CreationDetails logs={logs} state="failed" defaultOpen />
+      <CreationDetails
+        agent={agent}
+        {...(operation ? { operation } : {})}
+        logs={logs}
+        state="failed"
+        defaultOpen
+      />
     </main>
   );
 }
 
-function CreationDetails({ defaultOpen = false, logs, state }: { defaultOpen?: boolean; logs: string[]; state: "complete" | "failed" | "live" }) {
+function CreationDetails({
+  agent,
+  defaultOpen = false,
+  logs,
+  operation,
+  state,
+}: {
+  agent: Agent;
+  defaultOpen?: boolean;
+  logs: string[];
+  operation?: InstanceLifecycleOperation;
+  state: "complete" | "failed" | "live";
+}) {
+  const hasStructuredLifecycle = Boolean(operation?.events.length || agent.operationId);
   return (
     <Collapsible defaultOpen={defaultOpen} className="mt-5 w-full text-left">
       <div className="flex justify-center">
-        <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">View creation details <ChevronDown /></Button></CollapsibleTrigger>
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" size="sm">
+            Creation logs <ChevronDown />
+          </Button>
+        </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="mt-3">
-        <ProvisioningLog lines={logs} state={state} />
+      <CollapsibleContent className="mt-3 space-y-4">
+        {hasStructuredLifecycle ? (
+          <InstanceLifecycleLogs
+            agent={agent}
+            {...(operation ? { operation } : {})}
+          />
+        ) : (
+          <ProvisioningLog lines={logs} state={state} />
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

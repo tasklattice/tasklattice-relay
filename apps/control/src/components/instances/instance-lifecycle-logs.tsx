@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type {
   Instance as Agent,
   InstanceLifecycleEvent,
+  InstanceLifecycleOperation,
 } from "@tali/contracts";
 import { AlertCircle, Check, CheckCircle2, Clock, Copy } from "lucide-react";
 import { useState } from "react";
@@ -55,9 +56,11 @@ function EventLevelIcon({ level }: { level: InstanceLifecycleEvent["level"] }) {
 
 export function InstanceLifecycleLogs({
   agent,
+  operation: providedOperation,
   podTarget,
 }: {
   agent: Agent;
+  operation?: InstanceLifecycleOperation;
   podTarget?: string;
 }) {
   const scope = useProjectQueryScope();
@@ -69,7 +72,7 @@ export function InstanceLifecycleLogs({
     ),
     queryFn: () =>
       api.getInstanceLifecycleOperation(agent.id, agent.operationId!),
-    enabled: Boolean(agent.operationId),
+    enabled: Boolean(agent.operationId) && !providedOperation,
     retry: 1,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
@@ -80,7 +83,7 @@ export function InstanceLifecycleLogs({
     },
   });
 
-  const operation = operationQuery.data;
+  const operation = providedOperation ?? operationQuery.data;
   const events = operation?.events ?? [];
   const errorMessage = operation?.errorSummary ?? agent.error;
 
@@ -89,12 +92,12 @@ export function InstanceLifecycleLogs({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <CopyChip label="instanceId" value={agent.id} />
-          {agent.operationId ? (
+          {agent.operationId && !providedOperation ? (
             <CopyChip label="operationId" value={agent.operationId} />
           ) : null}
           {podTarget ? <CopyChip label="pod" value={podTarget} /> : null}
         </div>
-        {agent.operationId ? (
+        {agent.operationId && !providedOperation ? (
           <Button
             type="button"
             variant="outline"
