@@ -3,6 +3,7 @@ import type { PlatformPrincipal } from "../auth/auth";
 import { requireAuth } from "../auth/auth";
 import { prisma } from "../db/prisma";
 import type { PrismaClient } from "../generated/prisma/client";
+import { decodePathSegments, matchSegments, type MethodSpec } from "../http/route-pattern";
 import { sanitizeAuditValue } from "../observability/log-redaction";
 import { AuditLogService } from "./audit-log-service";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../authorization/authorization-context";
 
 const maxBodyBytes = 64 * 1024;
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const operationSegments = new Set([
   "discover",
   "exports",
@@ -53,11 +55,7 @@ export interface CapturedAuditRequest {
   userAgent: string;
 }
 
-const resources: Array<{
-  segment: string;
-  prefix: string;
-  type: string;
-}> = [
+const resources: ReadonlyArray<{ segment: string; prefix: string; type: string }> = [
   { segment: "terminal-sessions", prefix: "terminal_session", type: "Terminal Session" },
   { segment: "access-policies", prefix: "access_policy", type: "Access Policy" },
   { segment: "model-routings", prefix: "model_routing", type: "Routing" },
@@ -75,12 +73,91 @@ const resources: Array<{
   { segment: "quota", prefix: "project_quota", type: "Project Quota" },
 ];
 
+const STATIC_AUDIT_ROUTES: ReadonlyArray<{
+  methods: MethodSpec;
+  pattern: string;
+  build: (params: Record<string, string>, method: string) => AuditDescriptor;
+}> = [
+  {
+    methods: "GET",
+    pattern: ":projectId/instances/:instanceId/ui/*",
+    build: (p) => ({
+      action: "agent_ui.open",
+      objectType: "Agent Web UI",
+      operation: "open",
+      projectId: p.projectId!,
+      objectId: p.instanceId!,
+    }),
+  },
+  { methods: "PUT", pattern: "api/v1/access-context", build: () => ({ action: "user.access_context_select", objectType: "Access Context", operation: "switch" }) },
+  { methods: "GET", pattern: "api/v1/projects", build: () => ({ action: "user.project_context_sync", objectType: "Project Membership", operation: "sync" }) },
+  { methods: "POST", pattern: "api/v1/projects", build: () => ({ action: "project.create", objectType: "Project", operation: "create" }) },
+  { methods: "POST", pattern: "api/v1/platform/projects", build: () => ({ action: "platform.project_create", objectType: "Project", operation: "create" }) },
+  { methods: "POST", pattern: "api/v1/platform/departments", build: () => ({ action: "platform.department_create", objectType: "Department", operation: "create" }) },
+  { methods: "PUT", pattern: "api/v1/platform/settings", build: () => ({ action: "platform.settings_update", objectId: "platform", objectType: "Platform Settings", operation: "update" }) },
+  { methods: "PUT", pattern: "api/v1/platform/infrastructure", build: () => ({ action: "platform.infrastructure_update", objectId: "platform", objectType: "Platform Infrastructure", operation: "update" }) },
+  { methods: "POST", pattern: "api/v1/platform/infrastructure/validate", build: () => ({ action: "platform.infrastructure_validate", objectId: "platform", objectType: "Platform Infrastructure", operation: "validate" }) },
+  { methods: "PUT", pattern: "api/v1/platform/security", build: () => ({ action: "platform.security_update", objectId: "platform", objectType: "Platform Security", operation: "update" }) },
+  { methods: "PUT", pattern: "api/v1/platform/security/role-bindings", build: () => ({ action: "platform.security_role_bindings_update", objectId: "platform", objectType: "Platform Security Role Bindings", operation: "update" }) },
+  { methods: "POST", pattern: "api/v1/platform/security/validate", build: () => ({ action: "platform.security_validate", objectId: "platform", objectType: "Platform Security", operation: "validate" }) },
+  { methods: "PUT", pattern: "api/v1/platform/email", build: () => ({ action: "platform.email_update", objectId: "platform", objectType: "Platform Email", operation: "update" }) },
+  { methods: "POST", pattern: "api/v1/platform/email/validate", build: () => ({ action: "platform.email_validate", objectId: "platform", objectType: "Platform Email", operation: "validate" }) },
+  { methods: "PATCH", pattern: "api/v1/departments/:id", build: (p) => ({ action: "department.update", objectId: p.id!, objectType: "Department", operation: "update" }) },
+  { methods: "PUT", pattern: "api/v1/departments/:id/settings", build: (p) => ({ action: "department.settings_update", objectId: p.id!, objectType: "Department Settings", operation: "update" }) },
+  { methods: "POST", pattern: "api/auth/sign-in/username", build: () => ({ action: "auth.login", objectType: "Session", operation: "login" }) },
+  { methods: "POST", pattern: "api/auth/sign-out", build: () => ({ action: "auth.logout", objectType: "Session", operation: "logout" }) },
+  { methods: "GET", pattern: "api/auth/callback/corporate-sso", build: () => ({ action: "auth.sso_callback", objectType: "Session", operation: "login" }) },
+  { methods: "PATCH", pattern: "api/v1/profile", build: () => ({ action: "profile.update", objectType: "User Profile", operation: "update" }) },
+  { methods: "POST", pattern: "api/v1/profile/password", build: () => ({ action: "credential.rotate", objectType: "Credential", operation: "rotate" }) },
+  { methods: "POST", pattern: "api/v1/notifications/read-all", build: () => ({ action: "notification.read_all", objectType: "Notification", operation: "update" }) },
+  { methods: "PATCH", pattern: "api/v1/notifications/:id", build: (p) => ({ action: "notification.update", objectId: p.id!, objectType: "Notification", operation: "update" }) },
+  { methods: "POST", pattern: "api/v1/demo-agents/:id", build: (p) => ({ action: "demo_agent.execute", objectId: p.id!, objectType: "Demo Agent", operation: "execute" }) },
+  { methods: "POST", pattern: "api/v1/runtime-bridge/coordinators/:coordId/agents/:agentId", build: (p) => ({ action: "agent_delegation.execute", objectId: p.agentId!, objectType: "A2A Agent", operation: "execute" }) },
+  { methods: "POST", pattern: "api/v1/runtime-bridge/coordinators/:coordId/vector-databases/:dbId/search", build: (p) => ({ action: "vector_database.search", objectId: p.dbId!, objectType: "Vector Database", operation: "search" }) },
+  { methods: "POST", pattern: "api/v1/runtime-bridge/coordinators/:coordId/memory/:op", build: (p) => (p.op === "recall" || p.op === "retain" ? { action: `memory.${p.op}`, objectId: p.coordId!, objectType: "Durable Memory", operation: p.op } : undefined as unknown as AuditDescriptor) },
+];
+
+const AGENT_RUNTIME_OPERATIONS: Record<string, readonly [string, string]> = {
+  "runs/events": ["run_event", "observe"],
+  "resources/knowledge/search": ["knowledge_search", "search"],
+  "resources/mcp/call": ["mcp_call", "execute"],
+  "resources/models/complete": ["model_complete", "execute"],
+};
+
+function resolveResourceAudit(
+  method: string,
+  tail: readonly string[],
+  options: { prefix?: string; typePrefix?: string; projectId?: string; keepDeleteCustomOp?: boolean },
+): AuditDescriptor | undefined {
+  const resource = resources.find((candidate) => tail.includes(candidate.segment));
+  if (!resource) return undefined;
+  const resourceIndex = tail.lastIndexOf(resource.segment);
+  const possibleId = tail[resourceIndex + 1];
+  const customOperation = tail.find((segment) => operationSegments.has(segment));
+  const operation = method === "DELETE"
+    ? (options.keepDeleteCustomOp ? customOperation ?? "delete" : "delete")
+    : customOperation
+      ? customOperation.replaceAll("-", "_")
+      : resource.segment === "invitations"
+        ? "invite"
+        : method === "POST"
+          ? "create"
+          : "update";
+  return {
+    action: `${options.prefix ?? ""}${resource.prefix}.${operation}`,
+    ...(possibleId && !operationSegments.has(possibleId) && possibleId !== "discover"
+      ? { objectId: possibleId }
+      : {}),
+    objectType: `${options.typePrefix ?? ""}${resource.type}`,
+    operation,
+    ...(options.projectId ? { projectId: options.projectId } : {}),
+  };
+}
+
 async function captureBody(request: Request): Promise<unknown> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!/application\/(?:[^;]+\+)?json/i.test(contentType)) {
-    return contentType
-      ? { contentType, retained: false }
-      : undefined;
+    return contentType ? { contentType, retained: false } : undefined;
   }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maxBodyBytes) {
@@ -103,302 +180,68 @@ async function captureBody(request: Request): Promise<unknown> {
 }
 
 function descriptor(method: string, path: string): AuditDescriptor | undefined {
-  const agentUi = path.match(/^\/([^/]+)\/instances\/([^/]+)\/ui(?:\/|$)/);
-  if (method === "GET" && agentUi) {
-    return { action: "agent_ui.open", objectType: "Agent Web UI", operation: "open",
-      projectId: decodeURIComponent(agentUi[1]!), objectId: decodeURIComponent(agentUi[2]!) };
-  }
-  if (method === "PUT" && path === "/api/v1/access-context") {
-    return {
-      action: "user.access_context_select",
-      objectType: "Access Context",
-      operation: "switch",
-    };
-  }
-  if (method === "GET" && path === "/api/v1/projects") {
-    return {
-      action: "user.project_context_sync",
-      objectType: "Project Membership",
-      operation: "sync",
-    };
-  }
-  if (method === "POST" && path === "/api/v1/projects") {
-    return { action: "project.create", objectType: "Project", operation: "create" };
-  }
-  if (method === "POST" && path === "/api/v1/platform/projects") {
-    return {
-      action: "platform.project_create",
-      objectType: "Project",
-      operation: "create",
-    };
-  }
-  if (method === "POST" && path === "/api/v1/platform/departments") {
-    return {
-      action: "platform.department_create",
-      objectType: "Department",
-      operation: "create",
-    };
-  }
-  if (method === "PUT" && path === "/api/v1/platform/settings") {
-    return {
-      action: "platform.settings_update",
-      objectId: "platform",
-      objectType: "Platform Settings",
-      operation: "update",
-    };
-  }
-  if (method === "PUT" && path === "/api/v1/platform/infrastructure") {
-    return {
-      action: "platform.infrastructure_update",
-      objectId: "platform",
-      objectType: "Platform Infrastructure",
-      operation: "update",
-    };
-  }
-  if (
-    method === "POST"
-    && path === "/api/v1/platform/infrastructure/validate"
-  ) {
-    return {
-      action: "platform.infrastructure_validate",
-      objectId: "platform",
-      objectType: "Platform Infrastructure",
-      operation: "validate",
-    };
-  }
-  if (method === "PUT" && path === "/api/v1/platform/security") {
-    return {
-      action: "platform.security_update",
-      objectId: "platform",
-      objectType: "Platform Security",
-      operation: "update",
-    };
-  }
-  if (
-    method === "PUT"
-    && path === "/api/v1/platform/security/role-bindings"
-  ) {
-    return {
-      action: "platform.security_role_bindings_update",
-      objectId: "platform",
-      objectType: "Platform Security Role Bindings",
-      operation: "update",
-    };
-  }
-  if (method === "PUT" && path === "/api/v1/platform/email") {
-    return {
-      action: "platform.email_update",
-      objectId: "platform",
-      objectType: "Platform Email",
-      operation: "update",
-    };
-  }
-  if (method === "POST" && path === "/api/v1/platform/security/validate") {
-    return {
-      action: "platform.security_validate",
-      objectId: "platform",
-      objectType: "Platform Security",
-      operation: "validate",
-    };
-  }
-  if (method === "POST" && path === "/api/v1/platform/email/validate") {
-    return {
-      action: "platform.email_validate",
-      objectId: "platform",
-      objectType: "Platform Email",
-      operation: "validate",
-    };
-  }
-  const departmentMatch = path.match(/^\/api\/v1\/departments\/([^/]+)$/);
-  if (departmentMatch && method === "PATCH") {
-    return {
-      action: "department.update",
-      objectId: decodeURIComponent(departmentMatch[1]!),
-      objectType: "Department",
-      operation: "update",
-    };
-  }
-  const departmentSettingsMatch = path.match(
-    /^\/api\/v1\/departments\/([^/]+)\/settings$/,
-  );
-  if (departmentSettingsMatch && method === "PUT") {
-    return {
-      action: "department.settings_update",
-      objectId: decodeURIComponent(departmentSettingsMatch[1]!),
-      objectType: "Department Settings",
-      operation: "update",
-    };
-  }
-  const departmentAssignmentMatch = path.match(
+  const segments = decodePathSegments(path);
+  if (!segments) return undefined;
+
+  // Department assignment route needs the matched literal segment ("models" | "model-routings")
+  const deptAssign = path.match(
     /^\/api\/v1\/departments\/([^/]+)\/(models|model-routings)\/([^/]+)\/assignments(?:\/([^/]+))?$/,
   );
-  if (
-    departmentAssignmentMatch
-    && (method === "POST" || method === "DELETE")
-  ) {
-    const routing = departmentAssignmentMatch[2] === "model-routings";
+  if (deptAssign && (method === "POST" || method === "DELETE")) {
+    const routing = deptAssign[2] === "model-routings";
     const operation = method === "POST" ? "assign" : "unassign";
     return {
       action: `department_${routing ? "model_routing" : "model"}.${operation}`,
-      objectId: decodeURIComponent(departmentAssignmentMatch[3]!),
+      objectId: decodeURIComponent(deptAssign[3]!),
       objectType: routing ? "Department Routing" : "Department Model",
       operation,
     };
   }
-  const departmentResourceMatch = path.match(
-    /^\/api\/v1\/departments\/([^/]+)\/(.*)$/,
-  );
-  if (departmentResourceMatch) {
-    const tail = departmentResourceMatch[2]!
-      .split("/")
-      .filter(Boolean)
-      .map(decodeURIComponent);
-    const unsafe = method === "POST" || method === "PUT"
-      || method === "PATCH" || method === "DELETE";
-    const resource = resources.find((candidate) => tail.includes(candidate.segment));
-    if (unsafe && resource) {
-      const resourceIndex = tail.lastIndexOf(resource.segment);
-      const possibleId = tail[resourceIndex + 1];
-      const customOperation = tail.find((segment) => operationSegments.has(segment));
-      const operation = method === "DELETE"
-        ? customOperation ?? "delete"
-        : customOperation
-          ? customOperation.replaceAll("-", "_")
-          : method === "POST"
-            ? "create"
-            : "update";
-      return {
-        action: `department_${resource.prefix}.${operation}`,
-        ...(
-          possibleId
-          && !operationSegments.has(possibleId)
-          && possibleId !== "discover"
-            ? { objectId: possibleId }
-            : {}
-        ),
-        objectType: `Department ${resource.type}`,
-        operation,
-      };
-    }
+
+  for (const route of STATIC_AUDIT_ROUTES) {
+    const params = matchSegments(method, segments, route.methods, route.pattern);
+    if (!params) continue;
+    const built = route.build(params, method);
+    if (built) return built;
   }
-  if (path === "/api/auth/sign-in/username" && method === "POST") {
-    return { action: "auth.login", objectType: "Session", operation: "login" };
+
+  // Department generic resource mutations
+  if (segments[0] === "api" && segments[1] === "v1" && segments[2] === "departments" && segments.length >= 5) {
+    if (!UNSAFE_METHODS.has(method)) return undefined;
+    return resolveResourceAudit(method, segments.slice(4), {
+      prefix: "department_",
+      typePrefix: "Department ",
+      keepDeleteCustomOp: true,
+    });
   }
-  if (path === "/api/auth/sign-out" && method === "POST") {
-    return { action: "auth.logout", objectType: "Session", operation: "logout" };
-  }
-  if (path === "/api/auth/callback/corporate-sso" && method === "GET") {
-    return { action: "auth.sso_callback", objectType: "Session", operation: "login" };
-  }
-  if (path === "/api/v1/profile" && method === "PATCH") {
-    return { action: "profile.update", objectType: "User Profile", operation: "update" };
-  }
-  if (path === "/api/v1/profile/password" && method === "POST") {
-    return { action: "credential.rotate", objectType: "Credential", operation: "rotate" };
-  }
-  if (path === "/api/v1/notifications/read-all" && method === "POST") {
-    return {
-      action: "notification.read_all",
-      objectType: "Notification",
-      operation: "update",
-    };
-  }
-  const notificationMatch = path.match(/^\/api\/v1\/notifications\/([^/]+)$/);
-  if (notificationMatch && method === "PATCH") {
-    return {
-      action: "notification.update",
-      objectId: decodeURIComponent(notificationMatch[1]!),
-      objectType: "Notification",
-      operation: "update",
-    };
-  }
-  if (/^\/api\/v1\/demo-agents\/[^/]+$/.test(path) && method === "POST") {
-    return {
-      action: "demo_agent.execute",
-      objectId: decodeURIComponent(path.split("/").at(-1) ?? ""),
-      objectType: "Demo Agent",
-      operation: "execute",
-    };
-  }
-  const runtimeBridgeDispatch = path.match(
-    /^\/api\/v1\/runtime-bridge\/coordinators\/([^/]+)\/agents\/([^/]+)$/,
-  );
-  if (runtimeBridgeDispatch && method === "POST") {
-    return {
-      action: "agent_delegation.execute",
-      objectId: decodeURIComponent(runtimeBridgeDispatch[2]!),
-      objectType: "A2A Agent",
-      operation: "execute",
-    };
-  }
-  const runtimeBridgeVectorSearch = path.match(
-    /^\/api\/v1\/runtime-bridge\/coordinators\/[^/]+\/vector-databases\/([^/]+)\/search$/,
-  );
-  if (runtimeBridgeVectorSearch && method === "POST") {
-    return {
-      action: "vector_database.search",
-      objectId: decodeURIComponent(runtimeBridgeVectorSearch[1]!),
-      objectType: "Vector Database",
-      operation: "search",
-    };
-  }
-  const runtimeBridgeMemory = path.match(
-    /^\/api\/v1\/runtime-bridge\/coordinators\/([^/]+)\/memory\/(recall|retain)$/,
-  );
-  if (runtimeBridgeMemory && method === "POST") {
-    const operation = runtimeBridgeMemory[2]!;
-    return {
-      action: `memory.${operation}`,
-      objectId: decodeURIComponent(runtimeBridgeMemory[1]!),
-      objectType: "Durable Memory",
-      operation,
-    };
-  }
-  const agentRuntimeOperation = path.match(
+
+  // Runtime-bridge agent operations
+  const agentRuntimeOp = path.match(
     /^\/api\/v1\/runtime-bridge\/agents\/([^/]+)\/versions\/([^/]+)\/(runs\/events|resources\/knowledge\/search|resources\/mcp\/call|resources\/models\/complete)$/,
   );
-  if (agentRuntimeOperation && method === "POST") {
-    const operation = ({
-      "runs/events": ["run_event", "observe"],
-      "resources/knowledge/search": ["knowledge_search", "search"],
-      "resources/mcp/call": ["mcp_call", "execute"],
-      "resources/models/complete": ["model_complete", "execute"],
-    } as const)[agentRuntimeOperation[3] as
-      | "runs/events"
-      | "resources/knowledge/search"
-      | "resources/mcp/call"
-      | "resources/models/complete"];
+  if (agentRuntimeOp && method === "POST") {
+    const op = AGENT_RUNTIME_OPERATIONS[agentRuntimeOp[3]!]!;
     return {
-      action: `agent_runtime.${operation[0]}`,
-      objectId: decodeURIComponent(agentRuntimeOperation[1]!),
+      action: `agent_runtime.${op[0]}`,
+      objectId: decodeURIComponent(agentRuntimeOp[1]!),
       objectType: "Agent Runtime",
-      operation: operation[1],
+      operation: op[1],
     };
   }
 
-  const projectMatch = path.match(/^\/api\/v1\/projects\/([^/]+)(?:\/(.*))?$/);
-  if (!projectMatch) return undefined;
-  const projectId = decodeURIComponent(projectMatch[1]!);
-  const tail = (projectMatch[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
+  // Project-scoped routes
+  if (segments[0] !== "api" || segments[1] !== "v1" || segments[2] !== "projects" || !segments[3]) {
+    return undefined;
+  }
+  const projectId = segments[3];
+  const tail = segments.slice(4);
   if (!tail.length) {
     const operation = method === "DELETE" ? "delete" : "update";
-    return {
-      action: `project.${operation}`,
-      ...(projectId ? { objectId: projectId } : {}),
-      objectType: "Project",
-      operation,
-      projectId,
-    };
+    return { action: `project.${operation}`, objectId: projectId, objectType: "Project", operation, projectId };
   }
+  if (!UNSAFE_METHODS.has(method)) return undefined;
 
-  const unsafe = method === "POST" || method === "PUT"
-    || method === "PATCH" || method === "DELETE";
-  if (!unsafe) return undefined;
-
-  if (
-    tail[0] === "instances"
-    && tail[2] === "access-policies"
-  ) {
+  if (tail[0] === "instances" && tail[2] === "access-policies") {
     return {
       action: "instance.access_policies_update",
       ...(tail[1] ? { objectId: tail[1] } : {}),
@@ -407,19 +250,10 @@ function descriptor(method: string, path: string): AuditDescriptor | undefined {
       projectId,
     };
   }
-
   if (tail[0] === "role" && method === "PUT") {
-    return {
-      action: "project_role.switch",
-      objectId: projectId,
-      objectType: "Project Role",
-      operation: "switch",
-      projectId,
-    };
+    return { action: "project_role.switch", objectId: projectId, objectType: "Project Role", operation: "switch", projectId };
   }
-
   if (tail[0] === "agents") {
-    const agentId = tail[1];
     const operation = tail[2] === "test-runs"
       ? "test"
       : tail[2] === "publications"
@@ -429,75 +263,35 @@ function descriptor(method: string, path: string): AuditDescriptor | undefined {
           : "create";
     return {
       action: `agent.${operation}`,
-      ...(agentId ? { objectId: agentId } : {}),
+      ...(tail[1] ? { objectId: tail[1] } : {}),
       objectType: "Agent",
       operation,
       projectId,
     };
   }
-
-  if (
-    tail[0] === "catalog"
-    && tail[1] === "vector-databases"
-    && tail[3] === "chunks"
-  ) {
+  if (tail[0] === "catalog" && tail[1] === "vector-databases" && tail[3] === "chunks") {
     if (tail.length === 4 && method === "PUT") {
-      return {
-        action: "vector_chunk.batch_upsert",
-        ...(tail[2] ? { objectId: tail[2] } : {}),
-        objectType: "Vector Chunk",
-        operation: "update",
-        projectId,
-      };
+      return { action: "vector_chunk.batch_upsert", ...(tail[2] ? { objectId: tail[2] } : {}), objectType: "Vector Chunk", operation: "update", projectId };
     }
     if (tail.length === 5 && method === "DELETE") {
-      return {
-        action: "vector_chunk.delete",
-        ...(tail[4] ? { objectId: tail[4] } : {}),
-        objectType: "Vector Chunk",
-        operation: "delete",
-        projectId,
-      };
+      return { action: "vector_chunk.delete", ...(tail[4] ? { objectId: tail[4] } : {}), objectType: "Vector Chunk", operation: "delete", projectId };
     }
   }
 
-  const resource = resources.find((candidate) => tail.includes(candidate.segment));
-  if (!resource) {
-    return {
-      action: `project.${method.toLowerCase()}`,
-      objectId: projectId,
-      objectType: "Project",
-      operation: method.toLowerCase(),
-      projectId,
-    };
-  }
-  const resourceIndex = tail.lastIndexOf(resource.segment);
-  const possibleId = tail[resourceIndex + 1];
-  const customOperation = tail.find((segment) => operationSegments.has(segment));
-  const operation = method === "DELETE"
-    ? "delete"
-    : customOperation
-      ? customOperation.replaceAll("-", "_")
-      : resource.segment === "invitations"
-        ? "invite"
-        : method === "POST"
-          ? "create"
-          : "update";
-
-  return {
-    action: `${resource.prefix}.${operation}`,
-    ...(
-      possibleId
-      && !operationSegments.has(possibleId)
-      && possibleId !== "discover"
-        ? { objectId: possibleId }
-        : {}
-    ),
-    objectType: resource.type,
-    operation,
+  return resolveResourceAudit(method, tail, { projectId }) ?? {
+    action: `project.${method.toLowerCase()}`,
+    objectId: projectId,
+    objectType: "Project",
+    operation: method.toLowerCase(),
     projectId,
   };
 }
+
+const SENSITIVE_INSTANCE_READS = {
+  interaction: ["instance.interact", "Agent Instance"],
+  logs: ["instance.logs_view", "Runtime Log"],
+  audit: ["instance.audit_view", "Instance Audit"],
+} as const;
 
 function sensitiveReadDescriptor(url: URL): AuditDescriptor | undefined {
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
@@ -506,41 +300,55 @@ function sensitiveReadDescriptor(url: URL): AuditDescriptor | undefined {
   );
   if (!match) return undefined;
   const projectId = decodeURIComponent(match[1]!);
-  const instanceId = match[2] ? decodeURIComponent(match[2]) : undefined;
-  if (instanceId) {
-    const interaction = match[3] === "interaction";
-    const logs = match[3] === "logs";
-    return {
-      action: interaction
-        ? "instance.interact"
-        : logs
-          ? "instance.logs_view"
-          : "instance.audit_view",
-      objectId: instanceId,
-      objectType: interaction
-        ? "Agent Instance"
-        : logs
-          ? "Runtime Log"
-          : "Instance Audit",
-      operation: "view",
-      projectId,
-    };
+  if (match[2]) {
+    const [action, objectType] = SENSITIVE_INSTANCE_READS[match[3] as keyof typeof SENSITIVE_INSTANCE_READS];
+    return { action, objectId: decodeURIComponent(match[2]), objectType, operation: "view", projectId };
   }
   if (url.searchParams.get("include_sensitive") !== "true") return undefined;
-  return {
-    action: "audit_log.sensitive_content_view",
-    objectType: "Audit Log",
-    operation: "view",
-    projectId,
-  };
+  return { action: "audit_log.sensitive_content_view", objectType: "Audit Log", operation: "view", projectId };
 }
 
 function traceContext(request: Request): PlatformAuditLogEvent["trace"] | undefined {
-  const traceparent = request.headers.get("traceparent");
-  const match = traceparent?.match(
+  const match = request.headers.get("traceparent")?.match(
     /^[\da-f]{2}-([\da-f]{32})-([\da-f]{16})-[\da-f]{2}$/i,
   );
   return match ? { traceId: match[1]!.toLowerCase(), spanId: match[2]!.toLowerCase() } : undefined;
+}
+
+async function buildAuditEnvelope(
+  request: Request,
+  url: URL,
+  requestDescriptor: AuditDescriptor,
+  options?: { admission?: readonly AdmissionEvidence[]; body?: unknown },
+): Promise<CapturedAuditRequest> {
+  let auth: PlatformPrincipal | undefined;
+  try {
+    auth = await requireAuth(request);
+  } catch {
+    auth = undefined;
+  }
+  const parameters = Object.fromEntries(url.searchParams.entries());
+  if (requestDescriptor.projectId) parameters.projectId = requestDescriptor.projectId;
+  const trace = traceContext(request);
+  return {
+    ...(options?.admission ? { admission: options.admission } : {}),
+    ...(auth ? { auth } : {}),
+    ...(options?.body !== undefined ? { body: options.body } : {}),
+    descriptor: requestDescriptor,
+    ipAddress:
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+      || request.headers.get("x-real-ip")
+      || "unknown",
+    method: request.method.toUpperCase(),
+    ...(Object.keys(parameters).length
+      ? { parameters: sanitizeAuditValue(parameters) as Record<string, unknown> }
+      : {}),
+    path: url.pathname,
+    requestId: request.headers.get("x-request-id")?.slice(0, 200) || crypto.randomUUID(),
+    startedAt: Date.now(),
+    ...(trace ? { trace } : {}),
+    userAgent: (request.headers.get("user-agent") || "unknown").slice(0, 1000),
+  };
 }
 
 export async function captureAuditRequest(
@@ -551,38 +359,12 @@ export async function captureAuditRequest(
   const requestDescriptor = descriptor(method, url.pathname)
     ?? (method === "GET" ? sensitiveReadDescriptor(url) : undefined);
   if (!requestDescriptor) return undefined;
-  let auth: PlatformPrincipal | undefined;
-  try {
-    auth = await requireAuth(request);
-  } catch {
-    auth = undefined;
-  }
-  const parameters = Object.fromEntries(url.searchParams.entries());
-  if (requestDescriptor.projectId) parameters.projectId = requestDescriptor.projectId;
-  return {
-    ...(auth ? { auth } : {}),
-    ...(request.body
-      ? {
-          body: requestDescriptor.action.startsWith("agent_runtime.")
-            ? { retained: false, reason: "agent_runtime_payload" }
-            : await captureBody(request),
-        }
-      : {}),
-    descriptor: requestDescriptor,
-    ipAddress:
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-      || request.headers.get("x-real-ip")
-      || "unknown",
-    method,
-    ...(Object.keys(parameters).length
-      ? { parameters: sanitizeAuditValue(parameters) as Record<string, unknown> }
-      : {}),
-    path: url.pathname,
-    requestId: request.headers.get("x-request-id")?.slice(0, 200) || crypto.randomUUID(),
-    startedAt: Date.now(),
-    ...(traceContext(request) ? { trace: traceContext(request) } : {}),
-    userAgent: (request.headers.get("user-agent") || "unknown").slice(0, 1000),
-  };
+  const body = request.body
+    ? requestDescriptor.action.startsWith("agent_runtime.")
+      ? { retained: false, reason: "agent_runtime_payload" }
+      : await captureBody(request)
+    : undefined;
+  return buildAuditEnvelope(request, url, requestDescriptor, { body });
 }
 
 /**
@@ -595,36 +377,18 @@ export async function captureDeniedAdmissionRequest(
   evidence: AdmissionEvidence,
 ): Promise<CapturedAuditRequest> {
   const url = new URL(request.url);
-  let auth: PlatformPrincipal | undefined;
-  try {
-    auth = await requireAuth(request);
-  } catch {
-    auth = undefined;
-  }
-  const parameters = Object.fromEntries(url.searchParams.entries());
-  parameters.projectId = evidence.projectId;
-  return {
-    admission: [evidence],
-    ...(auth ? { auth } : {}),
-    descriptor: {
+  return buildAuditEnvelope(
+    request,
+    url,
+    {
       action: "authorization.denied",
       ...(evidence.resourceId ? { objectId: evidence.resourceId } : {}),
       objectType: evidence.resourceType,
       operation: "authorize",
       projectId: evidence.projectId,
     },
-    ipAddress:
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-      || request.headers.get("x-real-ip")
-      || "unknown",
-    method: request.method.toUpperCase(),
-    parameters: sanitizeAuditValue(parameters) as Record<string, unknown>,
-    path: url.pathname,
-    requestId: request.headers.get("x-request-id")?.slice(0, 200) || crypto.randomUUID(),
-    startedAt: Date.now(),
-    ...(traceContext(request) ? { trace: traceContext(request) } : {}),
-    userAgent: (request.headers.get("user-agent") || "unknown").slice(0, 1000),
-  };
+    { admission: [evidence] },
+  );
 }
 
 async function responseJson(response: Response): Promise<Record<string, unknown> | undefined> {
@@ -652,8 +416,7 @@ function resultSubject(result?: Record<string, unknown>): Record<string, unknown
 async function principalFromResponseCookie(
   response: Response,
 ): Promise<PlatformPrincipal | undefined> {
-  const setCookie = response.headers.get("set-cookie") ?? "";
-  const cookie = setCookie
+  const cookie = (response.headers.get("set-cookie") ?? "")
     .split(/,(?=\s*[^;,]+=)/)
     .map((value) => value.split(";", 1)[0]?.trim())
     .filter(Boolean)
@@ -661,9 +424,7 @@ async function principalFromResponseCookie(
   if (!cookie) return undefined;
   try {
     return await requireAuth(
-      new Request("http://tasklattice.local/audit-session", {
-        headers: { cookie },
-      }),
+      new Request("http://tasklattice.local/audit-session", { headers: { cookie } }),
     );
   } catch {
     return undefined;
@@ -725,21 +486,21 @@ export async function writeAuditResponse(
   const body = captured.body && typeof captured.body === "object"
     ? captured.body as Record<string, unknown>
     : undefined;
+  const pickString = (...values: unknown[]): string | undefined =>
+    values.find((v): v is string => typeof v === "string" && v.length > 0);
   const objectId =
-    (typeof subject?.id === "string" ? subject.id : undefined)
-    || (typeof subject?.email === "string" ? subject.email : undefined)
-    || captured.descriptor.objectId
-    || (typeof body?.id === "string" ? body.id : undefined)
-    || projectId
-    || "platform";
+    pickString(subject?.id, subject?.email, captured.descriptor.objectId, body?.id, projectId)
+    ?? "platform";
   const objectName =
-    (typeof subject?.name === "string" ? subject.name : undefined)
-    || (typeof subject?.displayName === "string" ? subject.displayName : undefined)
-    || (typeof subject?.email === "string" ? subject.email : undefined)
-    || (typeof body?.name === "string" ? body.name : undefined)
-    || (typeof body?.displayName === "string" ? body.displayName : undefined)
-    || (typeof body?.email === "string" ? body.email : undefined)
-    || objectId;
+    pickString(
+      subject?.name,
+      subject?.displayName,
+      subject?.email,
+      body?.name,
+      body?.displayName,
+      body?.email,
+    )
+    ?? objectId;
   const verb = operationVerb(captured.descriptor.operation, outcome);
   const actorName = actor?.displayName
     || (typeof body?.username === "string" ? body.username : "Anonymous");
