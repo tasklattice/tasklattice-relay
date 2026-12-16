@@ -46,15 +46,16 @@ test("local bootstrap saves a limited card, binds the ready route later and reus
       if (path === "/catalog/mcp-servers/server/discover") return servers[0];
       if (path === "/access-policies") {
         if (!body) return { data: policies };
-        policies.push({ id: "policy", ...body });
+        policies.push({ id: "a122775d-2601-4e9d-a473-dc66acbfa031", ...body });
         return policies[0];
       }
       if (path === "/model-routings") return { data: routes };
       if (path === "/agent-garden") return { agents };
       if (path === "/agent-garden/cards") {
+        assert.ok(!("accessPolicyIds" in body));
         agents[0] = { id: body.id, integrationType: body.agentPlatform, usageMode: body.servingMode.toUpperCase(),
           configuration: { defaultModelRoutingId: body.modelRoutingId, defaultSystemPrompt: body.systemPrompt,
-            defaultSkillIds: JSON.stringify(body.skillIds), defaultAccessPolicyIds: JSON.stringify(body.accessPolicyIds),
+            defaultSkillIds: JSON.stringify(body.skillIds),
             defaultMcpServerIds: JSON.stringify(body.mcpServerIds) } };
         return agents[0];
       }
@@ -79,13 +80,27 @@ test("local bootstrap saves a limited card, binds the ready route later and reus
   assert.deepEqual(servers[0].readOnlyTools, toolNames);
   assert.deepEqual(policies[0].serverRules, [{ mcpServerId: "server", defaultDecision: "DENY",
     tools: toolNames.map(toolName => ({ toolName, decision: "ALLOW" })) }]);
+  assert.ok(!("defaultAccessPolicyIds" in agents[0].configuration));
+  agents[0].configuration.defaultAccessPolicyIds = '["self-k8s-readonly"]';
+  await configureInspector(client);
+  assert.ok(!("defaultAccessPolicyIds" in agents[0].configuration));
   routes.push({ name: "orbstack-ops-deepseek", id: "ops", status: "READY" });
   await configureInspector(client);
   await configureInspector(client);
   assert.deepEqual([servers.length, policies.length, instances.length], [1, 1, 1]);
+  assert.deepEqual(instances[0].accessPolicyIds, [policies[0].id]);
   assert.equal(instances[0].modelRoutingId, "ops");
   assert.equal(instances[0].servingMode, "hybrid");
   assert.equal(agents[0].configuration.defaultModelRoutingId, "ops");
+  // Helm already installed a managed card and a release-prefixed MCP service.
+  agents[0].source = "BUILT_IN";
+  agents[0].configuration.defaultSystemPrompt = "Built-in inspector";
+  delete agents[0].configuration.defaultModelRoutingId;
+  servers[0].endpoint = "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp";
+  servers[0].authReference = "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token";
+  await configureInspector(client);
+  assert.equal(agents[0].configuration.defaultSystemPrompt, "Built-in inspector");
+  assert.equal(agents[0].configuration.defaultModelRoutingId, undefined);
   policies[0].serverRules[0].defaultDecision = "ALLOW";
   await assert.rejects(configureInspector(client), /allowlist/);
 });

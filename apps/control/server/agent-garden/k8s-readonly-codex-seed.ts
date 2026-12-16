@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   agentGardenEntrySchema,
   mcpServerDefinitionSchema,
@@ -9,20 +10,21 @@ import {
 } from "@tali/contracts";
 import { getControlConfig } from "../config/control-config";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
+import { lockProjectRow } from "../projects/project-row-lock";
 import { ProjectStore } from "../projects/project-store";
 import { AgentGardenStore } from "./agent-garden-store";
 
 export const DEFAULT_K8S_READONLY_PROJECT_ID = "tp-v3i65n4c7jslo";
 export const K8S_READONLY_MCP_ID = "k8s-readonly-mcp";
 export const K8S_READONLY_MCP_ALIAS = "self_k8s";
-export const K8S_READONLY_POLICY_ID = "self-k8s-readonly";
+export const K8S_READONLY_POLICY_NAME = "self-k8s-readonly";
 export const K8S_READONLY_CARD_ID = "sre-k8s-readonly-codex";
 const inFlightDefaultInstantiations = new Set<string>();
 
 export interface K8sReadonlyCodexBlueprintResult {
   created: boolean;
   mcpServerId: string;
-  policyId: string;
+  policyId: string | null;
   card: AgentGardenEntry;
 }
 
@@ -146,13 +148,17 @@ export async function ensureK8sReadonlyCodexBlueprint(
   const projectStore = new ProjectStore(projectId, database);
   const gardenStore = new AgentGardenStore(projectId, database);
 
-  // Batch the three read checks in one round-trip (hot path on every Agent Garden snapshot).
-  const [existingServers, policyRows, existingCard] = await Promise.all([
-    projectStore.listMcpServerDefinitions(),
-    database.accessPolicyRecord.findMany({
+  const findPolicy = async (db: Prisma.TransactionClient) => {
+    const rows = await db.accessPolicyRecord.findMany({
       where: { projectId, deletedAt: null },
-      select: { id: true, payload: true },
-    }),
+      select: { payload: true },
+    });
+    return rows.map((row) => row.payload as unknown as AccessPolicy)
+      .find((policy) => policy.name === K8S_READONLY_POLICY_NAME);
+  };
+  const [existingServers, existingPolicy, existingCard] = await Promise.all([
+    projectStore.listMcpServerDefinitions(),
+    findPolicy(database),
     gardenStore.getAgent(K8S_READONLY_CARD_ID),
   ]);
 
@@ -162,15 +168,6 @@ export async function ensureK8sReadonlyCodexBlueprint(
       s.name === K8S_READONLY_MCP_ID ||
       s.alias === K8S_READONLY_MCP_ALIAS,
   );
-  let policyId = policyRows.find((row) => {
-    const payload = row.payload as Partial<AccessPolicy> | null;
-    return row.id === K8S_READONLY_POLICY_ID || payload?.name === K8S_READONLY_POLICY_ID;
-  })?.id;
-
-  if (mcpServer && policyId && existingCard) {
-    return { created: false, mcpServerId: mcpServer.id, policyId, card: existingCard };
-  }
-
   // 1. Ensure read-only Kubernetes MCP server in project catalog
   if (!mcpServer) {
     const tools: McpToolDefinition[] = K8S_READONLY_TOOL_SPECS.map((spec) => ({
@@ -216,66 +213,56 @@ export async function ensureK8sReadonlyCodexBlueprint(
   }
 
   // 2. Ensure read-only Access Policy restricted to the 7 diagnostic tools
-  if (!policyId) {
-    const policy: AccessPolicy = {
-      id: K8S_READONLY_POLICY_ID,
-      name: K8S_READONLY_POLICY_ID,
+  const mcpServerId = mcpServer.id;
+  const policy = existingPolicy ?? await database.$transaction(async (tx) => {
+    // Concurrent catalog reads must reuse the same project-local UUID.
+    await lockProjectRow(tx, projectId);
+    const stored = await findPolicy(tx);
+    if (stored) return stored;
+
+    const candidate: AccessPolicy = {
+      id: randomUUID(),
+      name: K8S_READONLY_POLICY_NAME,
       status: "ACTIVE",
-      serverRules: [
-        {
-          mcpServerId: mcpServer.id,
-          defaultDecision: "DENY",
-          tools: K8S_READONLY_TOOL_NAMES.map((toolName) => ({
-            toolName,
-            decision: "ALLOW",
-          })),
-        },
-      ],
+      serverRules: [{
+        mcpServerId,
+        defaultDecision: "DENY",
+        tools: K8S_READONLY_TOOL_NAMES.map((toolName) => ({ toolName, decision: "ALLOW" })),
+      }],
       revision: 1,
       createdBy: "system:setup",
       createdAt: now,
       updatedAt: now,
     };
     const version: AccessPolicyVersion = {
-      policyId: policy.id,
+      policyId: candidate.id,
       revision: 1,
       actor: "system:setup",
       summary: "Built-in read-only Kubernetes diagnostics allowlist.",
-      snapshot: policy,
+      snapshot: candidate,
       createdAt: now,
     };
-    await database.$transaction(async (tx) => {
-      await tx.accessPolicyRecord.createMany({
-        data: [
-          {
-            projectId,
-            id: policy.id,
-            payload: json(policy),
-            createdAt: now,
-            updatedAt: now,
-          },
-        ],
-        skipDuplicates: true,
-      });
-      await tx.accessPolicyVersionRecord.createMany({
-        data: [
-          {
-            projectId,
-            policyId: policy.id,
-            revision: 1,
-            payload: json(version),
-            createdAt: now,
-          },
-        ],
-        skipDuplicates: true,
-      });
+    await tx.accessPolicyRecord.create({
+      data: { projectId, id: candidate.id, payload: json(candidate), createdAt: now, updatedAt: now },
     });
-    policyId = policy.id;
-  }
+    await tx.accessPolicyVersionRecord.create({
+      data: { projectId, policyId: candidate.id, revision: 1, payload: json(version), createdAt: now },
+    });
+    return candidate;
+  });
+
+  // Never auto-bind a disabled or repurposed policy just because its name matches.
+  const [rule] = policy.serverRules;
+  const policyId = policy.status === "ACTIVE" && policy.serverRules.length === 1
+    && rule?.mcpServerId === mcpServerId && rule.defaultDecision === "DENY"
+    && rule.tools.length === K8S_READONLY_TOOL_NAMES.length
+    && K8S_READONLY_TOOL_NAMES.every((name) =>
+      rule.tools.some((tool) => tool.toolName === name && tool.decision === "ALLOW"))
+    ? policy.id : null;
 
   // 3. Ensure Hybrid Codex SRE Inspector Agent Card in Agent Garden
   if (existingCard) {
-    return { created: false, mcpServerId: mcpServer.id, policyId, card: existingCard };
+    return { created: false, mcpServerId, policyId, card: existingCard };
   }
 
   const card = agentGardenEntrySchema.parse({
@@ -317,7 +304,6 @@ export async function ensureK8sReadonlyCodexBlueprint(
       defaultSystemPrompt: K8S_READONLY_SYSTEM_PROMPT,
       defaultSkillIds: JSON.stringify(K8S_READONLY_SKILLS),
       defaultMcpServerIds: JSON.stringify([mcpServer.id]),
-      defaultAccessPolicyIds: JSON.stringify([policyId]),
     },
     skills: [
       {
@@ -341,7 +327,7 @@ export async function ensureK8sReadonlyCodexBlueprint(
   });
 
   await gardenStore.saveAgent(card);
-  return { created: true, mcpServerId: mcpServer.id, policyId, card };
+  return { created: true, mcpServerId, policyId, card };
 }
 
 export type DefaultCodexInstanceCreator = (
@@ -422,7 +408,7 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
     if (!ownerUserId) return false;
 
     const blueprint = await ensureK8sReadonlyCodexBlueprint(database, projectId);
-    if (!blueprint) return false;
+    if (!blueprint?.policyId) return false;
 
     const availableSkills = new Set(skillRows.map((skill) => skill.id));
     const skillIds = K8S_READONLY_SKILLS.filter((skillId) => availableSkills.has(skillId));

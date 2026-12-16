@@ -1,12 +1,15 @@
+import { createInstanceSchema } from "@tali/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { getControlConfig } from "../config/control-config";
+import { configuredService } from "../test/configured-agent-service";
 import { createTestStore } from "../test/store";
 import { databaseAgentCatalog } from "./database-agent-catalog";
 import {
   ensureDefaultK8sReadonlyCodexInstance,
+  ensureK8sReadonlyCodexBlueprint,
   K8S_READONLY_CARD_ID,
   K8S_READONLY_MCP_ID,
-  K8S_READONLY_POLICY_ID,
+  K8S_READONLY_POLICY_NAME,
   K8S_READONLY_TOOL_NAMES,
 } from "./k8s-readonly-codex-seed";
 import { seedAgentCatalogForExistingProjects } from "./seed-agent-catalog";
@@ -59,25 +62,18 @@ describe("seedAgentCatalogForExistingProjects", () => {
         [...K8S_READONLY_TOOL_NAMES].sort(),
       );
 
-      const policy = await project.database().accessPolicyRecord.findUnique({
-        where: {
-          projectId_id: {
-            projectId: project.projectId,
-            id: K8S_READONLY_POLICY_ID,
-          },
-        },
+      const blueprint = await ensureK8sReadonlyCodexBlueprint(project.database(), project.projectId);
+      if (!blueprint?.policyId) throw new Error("Missing inspector policy");
+      expect(blueprint.created).toBe(false);
+      expect(blueprint?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
+      const policy = await project.database().accessPolicyRecord.findUniqueOrThrow({
+        where: { projectId_id: { projectId: project.projectId, id: blueprint.policyId } },
       });
-      expect(policy).toBeTruthy();
-
-      const card = await project.database().agentCatalogRecord.findUnique({
-        where: {
-          projectId_id: {
-            projectId: project.projectId,
-            id: K8S_READONLY_CARD_ID,
-          },
-        },
+      expect(policy.payload).toMatchObject({
+        id: blueprint.policyId,
+        name: K8S_READONLY_POLICY_NAME,
+        status: "ACTIVE",
       });
-      expect(card).toBeTruthy();
 
       // Re-running is idempotent
       await expect(
@@ -86,6 +82,41 @@ describe("seedAgentCatalogForExistingProjects", () => {
         projects: 1,
         records: 0,
       });
+    } finally {
+      config.k8s_readonly_mcp = previous;
+    }
+  });
+
+  it("binds the project policy only at instance creation and skips a disabled policy", async () => {
+    const { store, service } = await configuredService();
+    const config = getControlConfig();
+    const previous = config.k8s_readonly_mcp;
+    config.k8s_readonly_mcp = {
+      enabled: true,
+      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+      auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
+    };
+
+    try {
+      const db = store.database();
+      const blueprint = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
+      if (!blueprint?.policyId) throw new Error("Missing inspector policy");
+      const { policyId } = blueprint;
+      const deploy = () => ensureDefaultK8sReadonlyCodexInstance(db, store.projectId, {
+        targetProjectId: store.projectId,
+        createInstance: (input, actor, key) =>
+          service.create(createInstanceSchema.parse(input), actor, key),
+      });
+      await service.accessPolicies.update(policyId, { status: "DRAFT" }, "local-admin");
+      await expect(deploy()).resolves.toBe(false);
+      await service.accessPolicies.update(policyId, { status: "ACTIVE" }, "local-admin");
+      await expect(deploy()).resolves.toBe(true);
+      const instance = await store.getByCreationIdempotencyKey("local-admin", K8S_READONLY_CARD_ID);
+      expect(instance?.accessPolicyIds).toEqual([policyId]);
+      expect(instance?.mcpServerIds).toEqual([blueprint.mcpServerId]);
+      const updated = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
+      expect(updated?.card.configuration.defaultModelRoutingId).toBe("routing-a");
+      expect(updated?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
     } finally {
       config.k8s_readonly_mcp = previous;
     }
@@ -184,7 +215,6 @@ describe("seedAgentCatalogForExistingProjects", () => {
           runtime: "openshell",
           modelRoutingId: "routing-ready-default",
           mcpServerIds: [K8S_READONLY_MCP_ID],
-          accessPolicyIds: [K8S_READONLY_POLICY_ID],
         }),
         "local-admin",
         K8S_READONLY_CARD_ID,

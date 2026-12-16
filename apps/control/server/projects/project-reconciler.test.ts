@@ -4,7 +4,7 @@ import { createTestStore } from "../test/store";
 import {
   K8S_READONLY_CARD_ID,
   K8S_READONLY_MCP_ID,
-  K8S_READONLY_POLICY_ID,
+  ensureK8sReadonlyCodexBlueprint,
 } from "../agent-garden/k8s-readonly-codex-seed";
 import {
   BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS,
@@ -99,6 +99,7 @@ describe("ProjectReconciler", () => {
         getProjectBootstrapMarker(db, project.projectId, BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS),
       ).resolves.toBeNull();
 
+      const blueprint = await ensureK8sReadonlyCodexBlueprint(db, project.projectId);
       // Once a READY Model Routing exists, reconcile creates the instance and writes an 'applied' marker.
       await project.saveModelRouting(readyRouting("routing-1"));
       const deployed = await reconciler.reconcileBuiltinResources(project.projectId, {
@@ -111,7 +112,7 @@ describe("ProjectReconciler", () => {
         expect.objectContaining({
           name: K8S_READONLY_CARD_ID,
           mcpServerIds: [K8S_READONLY_MCP_ID],
-          accessPolicyIds: [K8S_READONLY_POLICY_ID],
+          accessPolicyIds: [blueprint?.policyId],
           modelRoutingId: "routing-1",
         }),
         "local-admin",

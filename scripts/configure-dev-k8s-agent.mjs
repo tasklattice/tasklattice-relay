@@ -30,13 +30,16 @@ export async function configureInspector(client) {
   await select("project", "ROLE_PROJECT_ADMIN", project.id);
   const request = (path, init) => client.project(project.id, path, init);
   const list = async path => (await request(path)).data;
+  const existing = (await request("/agent-garden")).agents.find(a => a.id === name);
+  const builtIn = existing?.source === "BUILT_IN";
+  const service = builtIn ? "tali-relay-k8s-readonly-mcp" : "k8s-readonly-mcp";
   const catalog = await request("/catalog");
   for (const id of skills) assert(catalog.skills.some(s => s.id === id && s.status === "PUBLISHED"), id);
   const definition = {
     name: "k8s-readonly-mcp", alias: "self_k8s", category: "Operations",
     description: "Read-only Kubernetes diagnostics for the local OrbStack cluster.",
-    transport: "http", endpoint: "http://k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-    authType: "bearer_token", authReference: "k8s://tali/k8s-readonly-mcp-auth#token",
+    transport: "http", endpoint: `http://${service}.tali.svc.cluster.local:8080/mcp`,
+    authType: "bearer_token", authReference: `k8s://tali/${service}-auth#token`,
     internalNetworkOnly: true, allowedTools: tools, readOnlyTools: tools,
   };
   const prior = catalog.mcpServers.find(m => m.name === definition.name || m.alias === definition.alias);
@@ -62,22 +65,25 @@ export async function configureInspector(client) {
   assert.equal(policy.status, "ACTIVE");
   assert.deepEqual(policy.serverRules, rules, "Existing inspector policy differs from the read-only allowlist");
   const route = (await list("/model-routings")).find(r => r.name === "orbstack-ops-deepseek" && r.status === "READY");
-  const bindings = { agentPlatform: "codex", servingMode: "hybrid", skillIds: skills,
-    mcpServerIds: [server.id], accessPolicyIds: [policy.id], modelRoutingId: route?.id ?? null };
-  const existing = (await request("/agent-garden")).agents.find(a => a.id === name);
+  const cardBindings = { agentPlatform: "codex", servingMode: "hybrid", skillIds: skills,
+    mcpServerIds: [server.id], modelRoutingId: route?.id ?? null };
   if (existing) {
     assert.equal(existing.integrationType, "codex");
     assert.equal(existing.usageMode, "HYBRID");
-    assert.deepEqual(JSON.parse(existing.configuration.defaultMcpServerIds), bindings.mcpServerIds);
-    assert.deepEqual(JSON.parse(existing.configuration.defaultAccessPolicyIds), bindings.accessPolicyIds);
+    assert.deepEqual(JSON.parse(existing.configuration.defaultMcpServerIds), cardBindings.mcpServerIds);
     assert.deepEqual(JSON.parse(existing.configuration.defaultSkillIds), skills);
-    assert.equal(existing.configuration.defaultSystemPrompt, systemPrompt, "Preserving modified Agent Card");
-    if (existing.configuration.defaultModelRoutingId) {
+    if (builtIn) {
+      assert.equal(existing.configuration.defaultAccessPolicyIds, undefined);
+    } else {
+      assert.equal(existing.configuration.defaultSystemPrompt, systemPrompt, "Preserving modified Agent Card");
+    }
+    if (!builtIn && existing.configuration.defaultModelRoutingId) {
       assert.equal(existing.configuration.defaultModelRoutingId, route?.id, "Preserving existing model binding");
     }
   }
-  if (!existing || (route && !existing.configuration.defaultModelRoutingId)) {
-    await request("/agent-garden/cards", post({ id: name, name, description, systemPrompt, ...bindings,
+  if (!builtIn && (!existing || existing.configuration.defaultAccessPolicyIds
+      || (route && !existing.configuration.defaultModelRoutingId))) {
+    await request("/agent-garden/cards", post({ id: name, name, description, systemPrompt, ...cardBindings,
       category: "Operations", tags: ["Kubernetes", "SRE", "Codex", "Read-only"], icon: "k8s-iac" }));
   }
   console.log(`Configured ${project.name}/${name} with ${tools.length} read-only tools.`);
@@ -85,6 +91,7 @@ export async function configureInspector(client) {
     console.log("Card saved without inference. Configure orbstack-ops-deepseek to start the local instance.");
     return;
   }
+  const bindings = { ...cardBindings, accessPolicyIds: [policy.id] };
   const current = (await list("/instances")).find(i => i.name === name);
   const id = current?.id ?? (await request("/instances", {
     ...post({ name, description, systemPrompt, runtime: "openshell", ...bindings }),

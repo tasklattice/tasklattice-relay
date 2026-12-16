@@ -194,7 +194,10 @@ also deploys `k8s-readonly-mcp` and registers the hybrid Codex card
 this step. The inspector can read cluster-wide workload, event, storage and
 bounded Pod log data. It cannot read Secrets, exec into Pods or change resources.
 The MCP endpoint is internal and requires a bearer token stored in Kubernetes.
-The project policy allows only seven diagnostic tools.
+The inspector card carries no Access Policy IDs. When creating an instance
+manually, select the Project's active `self-k8s-readonly` policy to enable the
+seven diagnostic tools. Automatic setup resolves the policy in that Project
+and checks the read-only allowlist before binding it to the instance.
 
 The card is available before a provider is configured. A ready Project routing
 named `orbstack-ops-deepseek` enables the instance. After configuring the routing,
