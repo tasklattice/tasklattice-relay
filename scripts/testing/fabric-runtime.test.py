@@ -551,6 +551,32 @@ class FabricConfigurationTests(unittest.TestCase):
         self.assertNotIn('th-0', client._threads)
         self.assertIn(f'th-{bridge.MAX_CACHED_THREADS + 24}', client._threads)
 
+    def test_fast_check_unwraps_fabric_ctl_envelope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            handle_path = Path(tmp) / 'runtime.json'
+            handle_path.write_text(json.dumps({
+                'platform': 'openclaw',
+                'runtime_id': 'runtime-123-1',
+            }))
+            handle_path.chmod(0o600)
+
+            ctl_pass = Path(tmp) / 'ctl-pass'
+            ctl_pass.write_text('#!/bin/sh\necho \'{"status":"succeeded","result":{"outcome":"passed"}}\'\n')
+            ctl_pass.chmod(0o700)
+            runtime._fast_check(str(handle_path), str(ctl_pass))
+
+            ctl_not_ready = Path(tmp) / 'ctl-not-ready'
+            ctl_not_ready.write_text('#!/bin/sh\necho \'{"status":"succeeded","result":{"outcome":"failed"}}\'\n')
+            ctl_not_ready.chmod(0o700)
+            with self.assertRaisesRegex(RuntimeError, 'Fabric runtime is not ready'):
+                runtime._fast_check(str(handle_path), str(ctl_not_ready))
+
+            ctl_error = Path(tmp) / 'ctl-error'
+            ctl_error.write_text('#!/bin/sh\necho \'{"status":"failed","error":{"code":"runtime_stopped"}}\'\nexit 1\n')
+            ctl_error.chmod(0o700)
+            with self.assertRaisesRegex(RuntimeError, 'Fabric check failed: runtime_stopped'):
+                runtime._fast_check(str(handle_path), str(ctl_error))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,39 +6,62 @@ import os
 import sys
 
 # Fast zero-heavy-import path for frequent `tali-fabric check` readiness probes.
-if __name__ == '__main__' and len(sys.argv) == 2 and sys.argv[1] == 'check':
+def _fast_check(
+    handle_path: str = '/sandbox/.tali/runtime.json',
+    ctl_bin: str = '/opt/fabric/bin/fabric-agent-ctl',
+) -> None:
     import http.client
     import json
+    import re
+    import stat
     import subprocess
+
+    meta = os.lstat(handle_path)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
+        raise ValueError('Unsafe Fabric runtime handle')
+    with open(handle_path, 'r', encoding='utf-8') as f:
+        handle = json.load(f)
+    if (
+        not isinstance(handle, dict)
+        or handle.get('platform') not in ('hermes', 'codex', 'claude', 'openclaw')
+        or not isinstance(handle.get('runtime_id'), str)
+        or not re.fullmatch(r'[a-zA-Z0-9_.-]+', handle['runtime_id'])
+    ):
+        raise ValueError('Invalid Fabric runtime handle')
+    if handle['runtime_id'] != 'codex-app-server-bridge':
+        proc = subprocess.run(
+            [ctl_bin, 'check', '--agent', 'main', '--runtime-id', handle['runtime_id'], '--ready'],
+            capture_output=True, text=True, timeout=15,
+        )
+        try:
+            envelope = json.loads(proc.stdout)
+        except ValueError as err:
+            raise RuntimeError('Fabric returned an invalid envelope') from err
+        if proc.returncode != 0 or not isinstance(envelope, dict) or envelope.get('status') != 'succeeded':
+            detail = envelope.get('error') if isinstance(envelope, dict) else None
+            code = detail.get('code', 'unknown') if isinstance(detail, dict) else 'unknown'
+            raise RuntimeError(f'Fabric check failed: {code}')
+        result = envelope.get('result')
+        if not isinstance(result, dict) or result.get('outcome') != 'passed':
+            raise RuntimeError('Fabric runtime is not ready')
+    if handle.get('serving_mode') in ('service', 'hybrid'):
+        conn = http.client.HTTPConnection('127.0.0.1', int(handle.get('service_port', 18789)), timeout=5)
+        try:
+            conn.request('GET', '/health')
+            resp = conn.getresponse()
+            resp.read()
+            if resp.status != 200:
+                raise RuntimeError(f'Codex service bridge unhealthy: HTTP {resp.status}')
+        finally:
+            conn.close()
+
+
+if __name__ == '__main__' and len(sys.argv) == 2 and sys.argv[1] == 'check':
+    import subprocess as _subprocess
     try:
-        with open('/sandbox/.tali/runtime.json', 'r', encoding='utf-8') as _f:
-            _handle = json.load(_f)
-        if not isinstance(_handle, dict) or not _handle.get('runtime_id'):
-            raise RuntimeError('Fabric runtime is not started')
-        if _handle['runtime_id'] != 'codex-app-server-bridge':
-            _env = os.environ.copy()
-            _env['FABRIC_HOST_SOCKET'] = '/sandbox/.tali/fabric.sock'
-            _proc = subprocess.run(
-                ['/opt/fabric/bin/fabric-agent-ctl', 'check', '--agent', 'main',
-                 '--runtime-id', str(_handle['runtime_id']), '--ready'],
-                capture_output=True, text=True, timeout=15, env=_env,
-            )
-            if _proc.returncode != 0:
-                raise RuntimeError(_proc.stderr.strip() or 'Fabric control command failed')
-            if json.loads(_proc.stdout).get('outcome') != 'passed':
-                raise RuntimeError('Fabric runtime is not ready')
-        if _handle.get('serving_mode') in ('service', 'hybrid'):
-            _conn = http.client.HTTPConnection('127.0.0.1', int(_handle.get('service_port', 18789)), timeout=5)
-            try:
-                _conn.request('GET', '/health')
-                _resp = _conn.getresponse()
-                _resp.read()
-                if _resp.status != 200:
-                    raise RuntimeError(f'Codex service bridge unhealthy: HTTP {_resp.status}')
-            finally:
-                _conn.close()
+        _fast_check()
         sys.exit(0)
-    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as _err:
+    except (ValueError, KeyError, OSError, RuntimeError, _subprocess.SubprocessError) as _err:
         sys.exit(f'TaskLattice Fabric runtime failed: {_err}')
 
 import base64
