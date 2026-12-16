@@ -84,7 +84,7 @@ describe("Memory metrics", () => {
     expect(output).toContain('tali_memory_resources{status="ready"} 1');
     expect(output).toContain('tali_memory_bindings{state="active"} 1');
     expect(output).toContain('tali_memory_recall_total{outcome="timeout"} 1');
-    expect(output).toContain('tali_memory_recall_duration_seconds_bucket{outcome="success",le="0.25"} 1');
+    expect(output).toContain('tali_memory_recall_duration_seconds_bucket{le="0.25",outcome="success"} 1');
     expect(output).toContain('tali_memory_provider_health{status="degraded"} 1');
     expect(output).toContain('tali_memory_outbox_events{status="retry"} 1');
     expect(output).toContain("tali_memory_outbox_backlog 1");

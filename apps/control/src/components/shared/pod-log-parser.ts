@@ -1,3 +1,5 @@
+import stripAnsiLib from "strip-ansi";
+
 export interface PodLogLine {
   index: number;
   raw: string;
@@ -5,12 +7,11 @@ export interface PodLogLine {
   text: string;
 }
 
-const ANSI_PATTERN = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 const K8S_TIMESTAMP_PREFIX =
   /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})) /;
 
 export function stripAnsi(input: string): string {
-  return input.replace(ANSI_PATTERN, "");
+  return stripAnsiLib(input);
 }
 
 export function splitPodLogLine(rawLine: string, index: number): PodLogLine {

@@ -1,3 +1,5 @@
+import { parse as parseHtml } from "node-html-parser";
+
 /** The native document is given an opaque origin by the response CSP sandbox. */
 function nativeBootstrap(prefix: string, platform: string, publicBase: string, expiresAt: number) {
   // Native UIs must detect these origin-bound capabilities as unavailable.
@@ -113,13 +115,37 @@ function nativeBootstrap(prefix: string, platform: string, publicBase: string, e
 
 export function injectAgentDocument(html: string, prefix: string, platform: string, publicBase = prefix, expiresAt = Date.now() + 60 * 60_000): string {
   const bootstrap = `<base href="${prefix}"><script>(${nativeBootstrap.toString()})(${JSON.stringify(prefix)},${JSON.stringify(platform)},${JSON.stringify(publicBase)},${expiresAt});</script>`;
+  const root = parseHtml(html, { comment: true });
   // The upstream owns neither the base URL nor the security policy.
-  html = html.replace(/<base\b[^>]*>/gi, "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|refresh)[^>]*>/gi, "");
-  html = html.replace(/(window\.__HERMES_BASE_PATH__\s*=\s*)(["'])(.*?)\2/g, `$1${JSON.stringify(publicBase.replace(/\/$/, ""))}`);
-  html = html.replace(/(window\.__HERMES_SESSION_TOKEN__\s*=\s*)(["'])(.*?)\2/g, '$1"relay-managed"');
-  html = html.replace(/\b(src|href|action)=(['"])(\/[^'"\s]*)/gi, (original, attribute, quote, path: string) =>
-    path.startsWith(prefix) || path.startsWith("//") ? original : `${attribute}=${quote}${prefix}${path.slice(1)}`);
-  return /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + bootstrap) : bootstrap + html;
+  root.querySelectorAll("base").forEach((el) => el.remove());
+  root.querySelectorAll("meta[http-equiv]").forEach((el) => {
+    const httpEquiv = el.getAttribute("http-equiv")?.trim().toLowerCase();
+    if (httpEquiv === "content-security-policy" || httpEquiv === "refresh") {
+      el.remove();
+    }
+  });
+  for (const script of root.querySelectorAll("script")) {
+    const raw = script.rawText;
+    if (!raw) continue;
+    const rewritten = raw
+      .replace(/(window\.__HERMES_BASE_PATH__\s*=\s*)(["'])(.*?)\2/g, `$1${JSON.stringify(publicBase.replace(/\/$/, ""))}`)
+      .replace(/(window\.__HERMES_SESSION_TOKEN__\s*=\s*)(["'])(.*?)\2/g, '$1"relay-managed"');
+    if (rewritten !== raw) script.set_content(rewritten);
+  }
+  for (const el of root.querySelectorAll("[src],[href],[action]")) {
+    for (const attr of ["src", "href", "action"] as const) {
+      const value = el.getAttribute(attr);
+      if (value && value.startsWith("/") && !value.startsWith("//") && !value.startsWith(prefix)) {
+        el.setAttribute(attr, `${prefix}${value.slice(1)}`);
+      }
+    }
+  }
+  const head = root.querySelector("head");
+  if (head) {
+    head.insertAdjacentHTML("afterbegin", bootstrap);
+    return root.toString();
+  }
+  return bootstrap + root.toString();
 }
 
 export function agentDocumentPolicy(origin: string, prefix: string): string {

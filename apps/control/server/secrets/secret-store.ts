@@ -1,5 +1,5 @@
+import { CoreV1Api, KubeConfig, type V1Secret } from "@kubernetes/client-node";
 import { kubernetesResourceName } from "@tali/contracts/resource-identity";
-import { readFile } from "node:fs/promises";
 import { DatabaseSecretStore } from "./database-secret-store";
 
 export interface SecretStore {
@@ -9,6 +9,14 @@ export interface SecretStore {
   delete(reference: string): Promise<void>;
 }
 
+type SecretCoreApi = Pick<
+  CoreV1Api,
+  | "readNamespacedSecret"
+  | "createNamespacedSecret"
+  | "replaceNamespacedSecret"
+  | "deleteNamespacedSecret"
+>;
+
 const memorySecrets = new Map<string, string>();
 
 function kubernetesSlug(value: string, fallback: string): string {
@@ -17,6 +25,13 @@ function kubernetesSlug(value: string, fallback: string): string {
 
 function kubernetesSecretName(projectId: string, resourceId: string): string {
   return kubernetesResourceName("secret", JSON.stringify([projectId, resourceId]));
+}
+
+function kubernetesStatusCode(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as { code?: unknown; statusCode?: unknown };
+  const status = Number(candidate.code ?? candidate.statusCode);
+  return Number.isFinite(status) ? status : undefined;
 }
 
 export function kubernetesSecretLabels(
@@ -65,9 +80,22 @@ export class DevelopmentSecretStore implements SecretStore {
 }
 
 export class KubernetesSecretStore implements SecretStore {
-  private readonly namespace = process.env.POD_NAMESPACE ?? "tali";
-  private readonly api = `https://${process.env.KUBERNETES_SERVICE_HOST}:${process.env.KUBERNETES_SERVICE_PORT_HTTPS ?? "443"}`;
-  private token?: string;
+  private readonly namespace: string;
+  private core?: SecretCoreApi;
+
+  constructor(options: { namespace?: string; core?: SecretCoreApi } = {}) {
+    this.namespace = options.namespace ?? process.env.POD_NAMESPACE ?? "tali";
+    if (options.core) this.core = options.core;
+  }
+
+  private api(): SecretCoreApi {
+    if (!this.core) {
+      const config = new KubeConfig();
+      config.loadFromDefault();
+      this.core = config.makeApiClient(CoreV1Api);
+    }
+    return this.core;
+  }
 
   referenceFor(projectId: string, resourceId: string): string {
     return `k8s://${this.namespace}/${kubernetesSecretName(projectId, resourceId)}#CREDENTIAL`;
@@ -79,40 +107,40 @@ export class KubernetesSecretStore implements SecretStore {
     secret: string,
   ): Promise<string> {
     const name = kubernetesSecretName(projectId, resourceId);
-    const path = `/api/v1/namespaces/${encodeURIComponent(this.namespace)}/secrets/${encodeURIComponent(name)}`;
-    const body = {
+    const core = this.api();
+    let current: V1Secret | undefined;
+    try {
+      current = await core.readNamespacedSecret({ name, namespace: this.namespace });
+    } catch (error) {
+      if (kubernetesStatusCode(error) !== 404) {
+        throw this.storageError(error);
+      }
+    }
+
+    const body: V1Secret = {
       apiVersion: "v1",
       kind: "Secret",
       metadata: {
         name,
         namespace: this.namespace,
         labels: kubernetesSecretLabels(projectId, resourceId),
+        ...(current?.metadata?.resourceVersion
+          ? { resourceVersion: current.metadata.resourceVersion }
+          : {}),
       },
       type: "Opaque",
       data: { CREDENTIAL: Buffer.from(secret).toString("base64") },
     };
-    const current = await this.request(path, { method: "GET" }, true);
-    await this.request(
-      current
-        ? path
-        : `/api/v1/namespaces/${encodeURIComponent(this.namespace)}/secrets`,
-      {
-        method: current ? "PUT" : "POST",
-        body: JSON.stringify({
-          ...body,
-          ...(current && typeof current === "object" && "metadata" in current
-            ? {
-                metadata: {
-                  ...body.metadata,
-                  resourceVersion: (
-                    current as { metadata?: { resourceVersion?: string } }
-                  ).metadata?.resourceVersion,
-                },
-              }
-            : {}),
-        }),
-      },
-    );
+
+    try {
+      if (current) {
+        await core.replaceNamespacedSecret({ name, namespace: this.namespace, body });
+      } else {
+        await core.createNamespacedSecret({ namespace: this.namespace, body });
+      }
+    } catch (error) {
+      throw this.storageError(error);
+    }
     return this.referenceFor(projectId, resourceId);
   }
 
@@ -120,56 +148,44 @@ export class KubernetesSecretStore implements SecretStore {
     const match = reference.match(/^k8s:\/\/([^/]+)\/([^#]+)#(.+)$/);
     if (!match) throw new Error("Invalid Kubernetes Secret reference.");
     const [, namespace, name, key] = match;
-    const resource = await this.request(
-      `/api/v1/namespaces/${encodeURIComponent(namespace!)}/secrets/${encodeURIComponent(name!)}`,
-      { method: "GET" },
-    );
-    const encoded = (resource as { data?: Record<string, string> }).data?.[
-      key!
-    ];
-    if (!encoded)
+    let resource: V1Secret;
+    try {
+      resource = await this.api().readNamespacedSecret({
+        namespace: namespace!,
+        name: name!,
+      });
+    } catch (error) {
+      throw this.storageError(error);
+    }
+    const encoded = resource.data?.[key!];
+    if (!encoded) {
       throw new Error("Managed credential is missing from Kubernetes Secret.");
+    }
     return Buffer.from(encoded, "base64").toString("utf8");
   }
 
   async delete(reference: string): Promise<void> {
     const match = reference.match(/^k8s:\/\/([^/]+)\/([^#]+)#/);
     if (!match) return;
-    await this.request(
-      `/api/v1/namespaces/${encodeURIComponent(match[1]!)}/secrets/${encodeURIComponent(match[2]!)}`,
-      { method: "DELETE" },
-      true,
-    );
+    try {
+      await this.api().deleteNamespacedSecret({
+        namespace: match[1]!,
+        name: match[2]!,
+      });
+    } catch (error) {
+      if (kubernetesStatusCode(error) !== 404) {
+        throw this.storageError(error);
+      }
+    }
   }
 
-  private async request(
-    path: string,
-    init: RequestInit,
-    allowNotFound = false,
-  ): Promise<unknown> {
-    this.token ??= (
-      await readFile(
-        "/var/run/secrets/kubernetes.io/serviceaccount/token",
-        "utf8",
-      )
-    ).trim();
-    const response = await fetch(`${this.api}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${this.token}`,
-        "content-type": "application/json",
-        ...init.headers,
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (allowNotFound && response.status === 404) return undefined;
-    if (!response.ok) {
-      throw new Error(
-        `Secret storage failed: Kubernetes API returned ${response.status}.`,
-      );
-    }
-    const text = await response.text();
-    return text ? JSON.parse(text) : undefined;
+  private storageError(error: unknown): Error {
+    const status = kubernetesStatusCode(error);
+    return new Error(
+      status !== undefined
+        ? `Secret storage failed: Kubernetes API returned ${status}.`
+        : `Secret storage failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 

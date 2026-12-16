@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
+import matter from "gray-matter";
 import tar from "tar-stream";
 import YAML from "yaml";
 import {
@@ -71,23 +72,23 @@ export function parseSkillMarkdown(markdown: string): ParsedSkillFrontmatter {
   if (!normalized.startsWith("---\n")) {
     throw new SkillBundleValidationError("SKILL.md must begin with YAML frontmatter (---).");
   }
-  const endMarker = normalized.indexOf("\n---\n", 4);
-  const eofMarker = endMarker === -1 && normalized.endsWith("\n---")
-    ? normalized.length - 4
-    : endMarker;
-  if (eofMarker === -1) {
-    throw new SkillBundleValidationError("SKILL.md frontmatter is missing a closing --- delimiter.");
-  }
-  const rawYaml = normalized.slice(4, eofMarker);
-  const body = normalized.slice(eofMarker + 4).trim();
-  let parsed: unknown;
+  let parsedMatter: matter.GrayMatterFile<string>;
   try {
-    parsed = YAML.parse(rawYaml);
+    parsedMatter = matter(normalized, {
+      engines: {
+        yaml: (source) => YAML.parse(source) as Record<string, unknown>,
+      },
+    });
   } catch (error) {
     throw new SkillBundleValidationError(
       `SKILL.md frontmatter contains invalid YAML: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  if (!parsedMatter.matter) {
+    throw new SkillBundleValidationError("SKILL.md frontmatter is missing a closing --- delimiter.");
+  }
+  const parsed: unknown = parsedMatter.data;
+  const body = parsedMatter.content.trim();
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new SkillBundleValidationError("SKILL.md frontmatter must be a YAML mapping.");
   }
