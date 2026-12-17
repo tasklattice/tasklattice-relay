@@ -39,7 +39,7 @@ existing_spire="$(kubectl --context "$kube_context" get statefulsets,deployments
       "\(.metadata.namespace)/\(.metadata.name)"] | join(", ")
   ')"
 if [[ -n "$existing_spire" ]]; then
-  echo "Another SPIRE server already exists ($existing_spire). Reuse it with SPIFFE_MODE=external SPIRE_NAMESPACE=<namespace>." >&2
+  echo "Another SPIRE server already exists ($existing_spire). Reuse it with SPIFFE_MODE=external SPIRE_NAMESPACE=<namespace> (or leave SPIFFE_MODE=auto to reuse it automatically)." >&2
   exit 1
 fi
 

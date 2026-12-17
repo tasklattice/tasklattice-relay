@@ -113,14 +113,69 @@ else
     }
 fi
 
-# SPIFFE / SPIRE Workload Identity mode mirrors AGENT_SANDBOX_ENABLED:
-# - managed (default): install SPIRE locally via scripts/deploy-spiffe-local.sh and wire Relay.
+# SPIFFE / SPIRE Workload Identity mode:
+# - auto (default): reuse an existing cluster-wide SPIRE installation when found,
+#   otherwise install SPIRE locally via scripts/deploy-spiffe-local.sh.
+# - managed: always install/upgrade Relay's local SPIRE via scripts/deploy-spiffe-local.sh.
 # - external: reuse an existing cluster-wide SPIRE installation (validates CRDs & CSI driver).
 # - disabled: skip SPIFFE integration.
-spiffe_mode="${SPIFFE_MODE:-managed}"
+spiffe_mode="${SPIFFE_MODE:-auto}"
 spire_namespace="${SPIRE_NAMESPACE:-spire-system}"
-spiffe_trust_domain="${SPIFFE_TRUST_DOMAIN:-relay.local}"
+spiffe_trust_domain="${SPIFFE_TRUST_DOMAIN:-}"
 spire_release="${SPIRE_RELEASE:-spire}"
+
+if [[ "$spiffe_mode" == "auto" ]]; then
+  existing_spire="$(
+    kubectl --context "$kube_context" get statefulsets,deployments -A -o json | jq -r '
+      def server: test("(^|-)spi(re|ffe)-server($|-)");
+      [.items[] | select((.metadata.name | server) or
+        any(.spec.template.spec.containers[];
+          (.name | server) or (.image | split("/") | last | split("@")[0] | split(":")[0] | server))) |
+        {
+          ns: .metadata.namespace,
+          name: .metadata.name,
+          release: (.metadata.annotations["meta.helm.sh/release-name"] // "")
+        }] |
+        .[0] // empty | "\(.ns) \(.name) \(.release)"
+    '
+  )"
+  if [[ -n "$existing_spire" ]]; then
+    existing_spire_ns=""
+    existing_spire_name=""
+    existing_spire_release=""
+    read -r existing_spire_ns existing_spire_name existing_spire_release <<<"$existing_spire"
+    if [[ "$existing_spire_ns" == "$spire_namespace" && "$existing_spire_release" == "$spire_release" ]]; then
+      spiffe_mode="managed"
+    else
+      spiffe_mode="external"
+      spire_namespace="$existing_spire_ns"
+      if [[ -n "$existing_spire_release" ]]; then
+        spire_release="$existing_spire_release"
+      fi
+      echo "Reusing existing SPIRE server ($spire_namespace/$existing_spire_name)."
+    fi
+  else
+    spiffe_mode="managed"
+  fi
+fi
+
+if [[ "$spiffe_mode" == "external" && -z "$spiffe_trust_domain" ]]; then
+  spiffe_trust_domain="$(
+    helm --kube-context "$kube_context" --namespace "$spire_namespace" get values "$spire_release" -o json 2>/dev/null |
+      jq -r '.global.spire.trustDomain // empty' 2>/dev/null || true
+  )"
+fi
+if [[ "$spiffe_mode" == "external" && -z "$spiffe_trust_domain" ]]; then
+  spiffe_trust_domain="$(
+    kubectl --context "$kube_context" --namespace "$spire_namespace" get configmaps -o json | jq -r '
+      [.items[] | (.data // {}) | to_entries[] |
+        select(.key | test("(^|-)server\\.conf$")) |
+        (.value | fromjson? | .server.trust_domain // empty)] |
+        map(select(. != null and . != "")) | .[0] // empty
+    '
+  )"
+fi
+spiffe_trust_domain="${spiffe_trust_domain:-relay.local}"
 spiffe_class_name="${SPIFFE_CLASS_NAME:-${spire_namespace}-${spire_release}}"
 spiffe_manage_rules="${SPIFFE_MANAGE_RULES:-true}"
 spiffe_helm_args=()
@@ -150,7 +205,7 @@ case "$spiffe_mode" in
     spiffe_helm_args+=(--set "spiffe.enabled=false")
     ;;
   *)
-    echo "SPIFFE_MODE must be managed, external, or disabled." >&2
+    echo "SPIFFE_MODE must be auto, managed, external, or disabled." >&2
     exit 1
     ;;
 esac
