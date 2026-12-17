@@ -1,9 +1,17 @@
 import { K8S_DNS_LABEL_MAX_LENGTH, K8S_DNS_LABEL_PATTERN } from "@tali/contracts";
 import { describe, expect, it } from "vitest";
-import { buildAgentName, generateAgentNameSuffix } from "./agent-name-generator";
+import { blueprintInstanceName, buildAgentName, generateAgentNameSuffix } from "./agent-name-generator";
+import { createInstanceDraftStorageKey } from "./create-instance-draft";
 import { BLANK_PERSONA_ID } from "./specializations";
 
 describe("agent-name-generator", () => {
+  it("inherits the inspector card name and isolates it from blank Codex drafts", () => {
+    const card = "sre-k8s-readonly-codex";
+    expect(blueprintInstanceName(card)).toBe(card);
+    expect(blueprintInstanceName(card, "1234")).toBe(card + "-1234");
+    expect(createInstanceDraftStorageKey("project", "codex", BLANK_PERSONA_ID, card))
+      .not.toEqual(createInstanceDraftStorageKey("project", "codex", BLANK_PERSONA_ID));
+  });
   it("formats <persona>-<harness>-<adjective>-<animal>-<hash>", () => {
     const name = buildAgentName("hermes", "devops-engineer", {
       adjective: "swift",

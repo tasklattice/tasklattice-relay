@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { getControlConfig } from "../config/control-config";
 import { configuredService } from "../test/configured-agent-service";
 import { createTestStore } from "../test/store";
+import { AgentGardenService } from "./agent-garden-service";
+import { AgentGardenStore } from "./agent-garden-store";
 import { databaseAgentCatalog } from "./database-agent-catalog";
 import {
   ensureDefaultK8sReadonlyCodexInstance,
@@ -102,14 +104,36 @@ describe("seedAgentCatalogForExistingProjects", () => {
       const blueprint = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
       if (!blueprint?.policyId) throw new Error("Missing inspector policy");
       const { policyId } = blueprint;
+      const garden = new AgentGardenStore(store.projectId, db);
+      const snapshot = async () => (await new AgentGardenService(garden, store).snapshot())
+        .agents.find((card) => card.id === K8S_READONLY_CARD_ID);
+      expect(await snapshot()).toMatchObject({
+        status: "READY",
+        configuration: {
+          defaultInstanceName: blueprint.card.name,
+          defaultAccessPolicyIds: JSON.stringify([policyId]),
+          defaultMcpServerIds: JSON.stringify([blueprint.mcpServerId]),
+          servingMode: "hybrid",
+        },
+      });
+      expect((await garden.getAgent(K8S_READONLY_CARD_ID))?.configuration)
+        .not.toHaveProperty("defaultAccessPolicyIds");
       const deploy = () => ensureDefaultK8sReadonlyCodexInstance(db, store.projectId, {
         targetProjectId: store.projectId,
         createInstance: (input, actor, key) =>
           service.create(createInstanceSchema.parse(input), actor, key),
       });
       await service.accessPolicies.update(policyId, { status: "DRAFT" }, "local-admin");
+      const disabled = await snapshot();
+      expect(disabled?.status).toBe("UNAVAILABLE");
+      expect(disabled?.configuration).not.toHaveProperty("defaultAccessPolicyIds");
       await expect(deploy()).resolves.toBe(false);
       await service.accessPolicies.update(policyId, { status: "ACTIVE" }, "local-admin");
+      const mcp = await store.getMcpServerDefinition(blueprint.mcpServerId);
+      if (!mcp) throw new Error("Missing inspector MCP");
+      await store.saveMcpServerDefinition({ ...mcp, endpoint: "http://another-service/mcp" });
+      expect((await snapshot())?.status).toBe("UNAVAILABLE");
+      await store.saveMcpServerDefinition(mcp);
       await expect(deploy()).resolves.toBe(true);
       const instance = await store.getByCreationIdempotencyKey("local-admin", K8S_READONLY_CARD_ID);
       expect(instance?.accessPolicyIds).toEqual([policyId]);

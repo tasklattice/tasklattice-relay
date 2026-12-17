@@ -93,6 +93,12 @@ export function generateAgentNameSuffix(): AgentNameSuffix {
   };
 }
 
+export function blueprintInstanceName(name: string, hash?: string): string {
+  const suffix = hash ? `-${hash}` : "";
+  const base = normalizeK8sResourceName(name, K8S_DNS_LABEL_MAX_LENGTH - suffix.length);
+  return base.length >= 3 ? base + suffix : "";
+}
+
 /**
  * Generates a Kubernetes RFC 1123 DNS-label compliant Agent name:
  * `<persona>-<harness>-<adjective>-<animal>-<hash>` (max 63 chars).

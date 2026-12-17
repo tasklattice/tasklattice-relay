@@ -61,6 +61,7 @@ import {
   AgentYamlImportSheet,
 } from "@/components/agents/agent-review-panel";
 import {
+  blueprintInstanceName,
   buildAgentName,
   generateAgentNameSuffix,
 } from "@/components/agents/agent-name-generator";
@@ -137,6 +138,7 @@ export function CreateInstanceSheet({
     projectId,
     initialAgentPlatform,
     initialSpecializationId,
+    initialBlueprintId,
   );
   const [restoredDraft, setRestoredDraft] =
     useState<CreateInstanceDraft | null>(null);
@@ -191,6 +193,7 @@ export function CreateInstanceSheet({
     if (slug) onStepUrlChange?.(slug);
   }, [open, urlStepIndex, step, onStepUrlChange]);
   const [nameSuffix, setNameSuffix] = useState(() => generateAgentNameSuffix());
+  const [regeneratedName, setRegeneratedName] = useState(false);
   const [budget, setBudget] = useState<AgentBudgetConfiguration>(DEFAULT_AGENT_BUDGET);
   const [selectedGuardrailIds, setSelectedGuardrailIds] = useState<string[]>([
     "guardrail-pii-secret-shield",
@@ -227,14 +230,17 @@ export function CreateInstanceSheet({
     });
   const [pendingSpecializationId, setPendingSpecializationId] =
     useState<SpecializationId | null>(null);
-  const resourceCatalog = useQuery({
-    queryKey: scope.key("resource-catalog"),
-    queryFn: api.getResourceCatalog,
-  });
   const gardenBlueprintQuery = useQuery({
     queryKey: scope.key("agent-garden"),
     queryFn: api.getAgentGarden,
     enabled: Boolean(initialBlueprintId && open),
+  });
+  // The Garden provisions project-local MCP and policy records on first use.
+  const catalogReady = !initialBlueprintId || gardenBlueprintQuery.isSuccess;
+  const resourceCatalog = useQuery({
+    queryKey: scope.key("resource-catalog"),
+    queryFn: api.getResourceCatalog,
+    enabled: catalogReady,
   });
   const activeBlueprint = useMemo(
     () =>
@@ -260,6 +266,7 @@ export function CreateInstanceSheet({
   const accessPolicies = useQuery({
     queryKey: scope.key("access-policies"),
     queryFn: api.listAccessPolicies,
+    enabled: catalogReady,
   });
   const modelRoutings = useQuery({
     queryKey: scope.key("model-routings"),
@@ -293,10 +300,10 @@ export function CreateInstanceSheet({
     () => evaluateAllHarnessCompatibility(capabilityRequirements),
     [capabilityRequirements],
   );
-  const generatedAgentName = useMemo(
-    () => buildAgentName(draftFormValues.agentPlatform, specializationId, nameSuffix, specialization?.name),
-    [draftFormValues.agentPlatform, nameSuffix, specialization?.name, specializationId],
-  );
+  const blueprintName = activeBlueprint?.configuration.defaultInstanceName;
+  const generatedAgentName = (blueprintName && blueprintInstanceName(
+    blueprintName, regeneratedName ? nameSuffix.hash : undefined,
+  )) || buildAgentName(draftFormValues.agentPlatform, specializationId, nameSuffix, specialization?.name);
   const durableMemories = useQuery({
     queryKey: scope.key("durable-memories", "agent-create"),
     queryFn: () => api.listMemories({ limit: 100, statuses: ["ready", "unbound"] }),
@@ -309,8 +316,12 @@ export function CreateInstanceSheet({
   const defaultModelRoutings = (modelRoutings.data ?? []).filter(
     (routing) => routing.isDefault,
   );
-  const defaultModelRouting =
-    defaultModelRoutings.length === 1 ? defaultModelRoutings[0] : undefined;
+  const builtInBlueprint = activeBlueprint?.source === "BUILT_IN"
+    && activeBlueprint.configuration.onboardingSource === "MANAGED_BLUEPRINT";
+  const defaultModelRouting = builtInBlueprint
+    ? defaultModelRoutings.find((routing) => routing.status === "READY")
+      ?? modelRoutings.data?.find((routing) => routing.status === "READY")
+    : defaultModelRoutings.length === 1 ? defaultModelRoutings[0] : undefined;
   const defaultAccessPolicyId = activeDefaultAccessPolicyId(
     accessPolicies.data ?? [],
   );
@@ -651,11 +662,18 @@ export function CreateInstanceSheet({
       !draftHydrated ||
       !resourceCatalog.data ||
       !activeBlueprint ||
+      activeBlueprint.status === "UNAVAILABLE" ||
+      (builtInBlueprint && modelRoutings.isPending) ||
       blueprintAppliedRef.current === activeBlueprint.id
     ) {
       return;
     }
     const parsed = parseAgentBlueprintConfiguration(activeBlueprint.configuration);
+    if (builtInBlueprint && !modelRoutings.data?.some(
+      (routing) => routing.id === parsed.modelRoutingId && routing.status === "READY",
+    )) {
+      parsed.modelRoutingId = defaultModelRouting?.id;
+    }
     const blueprintSkills = availableCapabilityIds(
       parsed.skillIds,
       skills.map((item) => item.id),
@@ -718,9 +736,13 @@ export function CreateInstanceSheet({
     blueprintAppliedRef.current = activeBlueprint.id;
   }, [
     activeBlueprint,
+    builtInBlueprint,
+    defaultModelRouting?.id,
     draftHydrated,
     form,
     mcpServers,
+    modelRoutings.data,
+    modelRoutings.isPending,
     open,
     resourceCatalog.data,
     skills,
@@ -885,7 +907,7 @@ export function CreateInstanceSheet({
       </EntitySheet>
     );
 
-  if (resourceCatalog.isPending)
+  if ((catalogReady && resourceCatalog.isPending) || (initialBlueprintId && gardenBlueprintQuery.isPending))
     return (
       <EntitySheet
         {...shellProps}
@@ -900,7 +922,10 @@ export function CreateInstanceSheet({
         </div>
       </EntitySheet>
     );
-  if (resourceCatalog.error)
+  const blueprintError = initialBlueprintId && (!activeBlueprint || activeBlueprint.status === "UNAVAILABLE")
+    ? gardenBlueprintQuery.error?.message ?? activeBlueprint?.lastDiscoveryError ?? "The selected Agent Card is unavailable."
+    : undefined;
+  if (resourceCatalog.error || blueprintError)
     return (
       <EntitySheet
         {...shellProps}
@@ -909,7 +934,13 @@ export function CreateInstanceSheet({
             <Button variant="outline" onClick={discardAndClose}>
               Close
             </Button>
-            <Button onClick={() => void resourceCatalog.refetch()}>
+            <Button onClick={() => {
+              void resourceCatalog.refetch();
+              if (initialBlueprintId) {
+                void gardenBlueprintQuery.refetch();
+                void accessPolicies.refetch();
+              }
+            }}>
               Try again
             </Button>
           </div>
@@ -919,7 +950,7 @@ export function CreateInstanceSheet({
           role="alert"
           className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
         >
-          {resourceCatalog.error.message}
+          {blueprintError ?? resourceCatalog.error?.message}
         </p>
       </EntitySheet>
     );
@@ -1306,7 +1337,10 @@ export function CreateInstanceSheet({
                     embeddingModelsError={modelDeployments.error}
                     embeddingModelsPending={modelDeployments.isPending}
                     canManageProject={permissions.canManageProject}
-                    onRegenerateName={() => setNameSuffix(generateAgentNameSuffix())}
+                    onRegenerateName={() => {
+                      setRegeneratedName(true);
+                      setNameSuffix(generateAgentNameSuffix());
+                    }}
                     onAgentPlatformChange={(value) => {
                       const nextMode =
                         getAgentPlatformDefinition(value).capabilities.defaultMode;

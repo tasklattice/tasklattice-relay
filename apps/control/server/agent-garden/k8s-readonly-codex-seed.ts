@@ -28,6 +28,34 @@ export interface K8sReadonlyCodexBlueprintResult {
   card: AgentGardenEntry;
 }
 
+// Resolve project-local bindings for the creation wizard without persisting
+// access grants on a reusable card or trusting IDs from an older installation.
+export function k8sInspectorCreationDefaults(
+  card: AgentGardenEntry,
+  blueprint: K8sReadonlyCodexBlueprintResult | null,
+): AgentGardenEntry {
+  if (card.id !== K8S_READONLY_CARD_ID || card.source !== "BUILT_IN") return card;
+  const configuration = { ...card.configuration };
+  delete configuration.defaultAccessPolicyIds;
+  if (!blueprint?.policyId) {
+    return {
+      ...card,
+      configuration,
+      status: "UNAVAILABLE",
+      lastDiscoveryError: "The Kubernetes inspector requires the read-only MCP server and an active self-k8s-readonly policy with the seven diagnostic tools.",
+    };
+  }
+  return {
+    ...card,
+    configuration: {
+      ...configuration,
+      defaultInstanceName: card.name,
+      defaultMcpServerIds: JSON.stringify([blueprint.mcpServerId]),
+      defaultAccessPolicyIds: JSON.stringify([blueprint.policyId]),
+    },
+  };
+}
+
 export const K8S_READONLY_TOOL_SPECS = [
   {
     name: "k8s_cluster_overview",
@@ -253,7 +281,13 @@ export async function ensureK8sReadonlyCodexBlueprint(
 
   // Never auto-bind a disabled or repurposed policy just because its name matches.
   const [rule] = policy.serverRules;
-  const policyId = policy.status === "ACTIVE" && policy.serverRules.length === 1
+  const trustedServer = mcpServer.endpoint === cfg.endpoint
+    && mcpServer.authType === "bearer_token" && mcpServer.authReference === cfg.auth_reference
+    && mcpServer.alias === K8S_READONLY_MCP_ALIAS && mcpServer.status === "HEALTHY"
+    && K8S_READONLY_TOOL_NAMES.every((name) =>
+      mcpServer.allowedTools.includes(name) && mcpServer.readOnlyTools?.includes(name)
+      && mcpServer.tools.some((tool) => tool.name === name));
+  const policyId = trustedServer && policy.status === "ACTIVE" && policy.serverRules.length === 1
     && rule?.mcpServerId === mcpServerId && rule.defaultDecision === "DENY"
     && rule.tools.length === K8S_READONLY_TOOL_NAMES.length
     && K8S_READONLY_TOOL_NAMES.every((name) =>

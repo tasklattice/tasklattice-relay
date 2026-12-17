@@ -71,6 +71,7 @@ export function createInstanceDraftStorageKey(
   projectId: string,
   initialAgentPlatform: AgentPlatformId,
   initialSpecializationId: string,
+  blueprintId?: string,
 ): string {
   return [
     "tali:create-instance-draft",
@@ -78,6 +79,7 @@ export function createInstanceDraftStorageKey(
     projectId,
     initialAgentPlatform,
     initialSpecializationId,
+    ...(blueprintId ? ["blueprint", blueprintId] : []),
   ].join(":");
 }
 

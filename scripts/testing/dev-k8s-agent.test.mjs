@@ -94,6 +94,7 @@ test("local bootstrap saves a limited card, binds the ready route later and reus
   assert.equal(agents[0].configuration.defaultModelRoutingId, "ops");
   // Helm already installed a managed card and a release-prefixed MCP service.
   agents[0].source = "BUILT_IN";
+  agents[0].configuration.defaultAccessPolicyIds = JSON.stringify([policies[0].id]);
   agents[0].configuration.defaultSystemPrompt = "Built-in inspector";
   delete agents[0].configuration.defaultModelRoutingId;
   servers[0].endpoint = "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp";

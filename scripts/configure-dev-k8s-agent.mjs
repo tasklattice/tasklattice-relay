@@ -73,7 +73,9 @@ export async function configureInspector(client) {
     assert.deepEqual(JSON.parse(existing.configuration.defaultMcpServerIds), cardBindings.mcpServerIds);
     assert.deepEqual(JSON.parse(existing.configuration.defaultSkillIds), skills);
     if (builtIn) {
-      assert.equal(existing.configuration.defaultAccessPolicyIds, undefined);
+      if (existing.configuration.defaultAccessPolicyIds) {
+        assert.deepEqual(JSON.parse(existing.configuration.defaultAccessPolicyIds), [policy.id]);
+      }
     } else {
       assert.equal(existing.configuration.defaultSystemPrompt, systemPrompt, "Preserving modified Agent Card");
     }
