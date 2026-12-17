@@ -1,6 +1,7 @@
 """Compose Relay's bound resources through Hermes's public config backend seam."""
 from __future__ import annotations
 import copy
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import stat
 from hermes_cli.config_backend import FileBackend
 
 OVERLAY = Path('/sandbox/.tali/hermes-overlay.json')
+MERGED_SECTIONS = ('memory', 'web')
 ALLOWED_OVERLAY_KEYS = frozenset({
     'a2a_registry',
     'vector_database_registry',
@@ -29,6 +31,26 @@ def _is_locked_key(dotted):
     return any(dotted == key or dotted.startswith(key + '.') for key in LOCKED)
 
 
+def _user_document(document, stored, additions):
+    # Hermes saves the effective document. Keep runtime URLs and credentials out
+    # of the user layer: the flow-style YAML writer can emit unquoted '?' URLs.
+    result = dict(document)
+    for key, value in additions.items():
+        if key in MERGED_SECTIONS and isinstance(result.get(key), dict):
+            section = {k: v for k, v in result[key].items() if k not in value}
+            previous = stored.get(key)
+            if isinstance(previous, dict):
+                section.update({k: previous[k] for k in value if k in previous})
+            if section or isinstance(previous, dict):
+                result[key] = section
+                continue
+        if key in stored:
+            result[key] = stored[key]
+        else:
+            result.pop(key, None)
+    return result
+
+
 class RelayBackend(FileBackend):
     name = 'tali'
 
@@ -45,7 +67,7 @@ class RelayBackend(FileBackend):
         additions = self._load_overlay()
         result = copy.deepcopy(document or {})
         for key, value in additions.items():
-            if key in ('memory', 'web'):
+            if key in MERGED_SECTIONS:
                 existing = result.get(key)
                 base = existing if isinstance(existing, dict) else {}
                 result[key] = {**base, **copy.deepcopy(value)}
@@ -77,6 +99,11 @@ class RelayBackend(FileBackend):
                 if isinstance(incoming_web, dict) and 'keyless_fallback' in incoming_web:
                     if incoming_web['keyless_fallback'] != additions['web']['keyless_fallback']:
                         raise PermissionError("Setting 'web.keyless_fallback' is managed by TaskLattice Relay")
+            try:
+                stored = super().read_user_doc(home) or {}
+            except FileNotFoundError:
+                stored = {}
+            changes = replace(changes, document=_user_document(changes.document, stored, additions))
         super().write_changes(home, changes)
 
     def locked(self, home, dotted):

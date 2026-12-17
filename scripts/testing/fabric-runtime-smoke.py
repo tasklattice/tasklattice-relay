@@ -242,12 +242,26 @@ try:
     if platform == 'hermes':
         if durable:
             code = '''from pathlib import Path
-from hermes_cli.config import load_config
-from hermes_cli.config_backend import get_config_backend
+from tempfile import TemporaryDirectory
+from hermes_cli.config import atomic_config_write, load_config
+from hermes_cli.config_backend import FileBackend, get_config_backend
+from tools.terminal_scope import build_profile_terminal_scope
 cfg = load_config()
 assert cfg['memory']['provider'] == 'hindsight', cfg['memory']
 assert '/v1/hermes/a2a-agents?coordinatorInstanceId=instance-a' in cfg['a2a_registry']['url']
-assert get_config_backend().locked(Path('/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main'), 'memory.provider') == 'TaskLattice Relay'
+backend = get_config_backend()
+assert backend.locked(Path('/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main'), 'memory.provider') == 'TaskLattice Relay'
+# Fabric starts with a JSON (flow-style YAML) profile. Reproduce Hermes's onboarding save.
+with TemporaryDirectory() as directory:
+    home = Path(directory)
+    path = home / 'config.yaml'
+    path.write_text('{"terminal": {"backend": "local"}}')
+    doc = backend.read_user_doc(home)
+    doc['onboarding'] = {'seen': {'profile_build_offered': True}}
+    atomic_config_write(path, doc)
+    assert backend.read_user_doc_readonly(home) == doc
+    assert FileBackend().read_user_doc(home) == {'terminal': {'backend': 'local'}, 'onboarding': doc['onboarding']}
+    build_profile_terminal_scope(home)
 '''
             verified = subprocess.run(['/opt/fabric/bin/python', '-c', code], env={**environment, 'HERMES_CONFIG_BACKEND': 'tali',
                 'HERMES_HOME': '/sandbox/artifacts/.fabric/state/nvidia.fabric.hermes/main'}, capture_output=True, text=True)

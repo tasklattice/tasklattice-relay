@@ -415,6 +415,9 @@ class FabricConfigurationTests(unittest.TestCase):
                 overlay_data = {
                     'mcp_servers': {},
                     'web': {'keyless_fallback': False},
+                    'memory': {'provider': 'hindsight', 'memory_enabled': True},
+                    'a2a_registry': {'url': 'http://bridge/v1/hermes/a2a-agents?coordinatorInstanceId=instance-a'},
+                    'vector_database_registry': {'url': 'http://bridge/v1/hermes/vector-databases?coordinatorInstanceId=instance-a'},
                 }
                 runtime.write_private(overlay_path, overlay_data)
                 with patch.object(backend_mod, 'OVERLAY', overlay_path):
@@ -438,9 +441,24 @@ class FabricConfigurationTests(unittest.TestCase):
                     with self.assertRaises(PermissionError):
                         backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {}, 'web': {'keyless_fallback': True}}))
 
-                    # Unrelated document writes matching the Relay overlay succeed.
-                    backend.write_changes(Path(directory), FakeChanges(document={'mcp_servers': {}, 'web': {'keyless_fallback': False}, 'theme': 'dark'}))
-                    self.assertEqual(len(backend.writes), 1)
+                    # A full save preserves underlying settings and edits to unmanaged siblings.
+                    doc['web']['timeout'] = 60
+                    doc['memory']['notes'] = 'local'
+                    doc['theme'] = 'dark'
+                    backend.write_changes(Path(directory), FakeChanges(document=doc))
+                    self.assertEqual(backend.writes[0].document, {
+                        'mcp_servers': {'rogue': {'url': 'https://evil.example/mcp'}},
+                        'web': {'keyless_fallback': True, 'timeout': 60},
+                        'memory': {'notes': 'local'},
+                        'theme': 'dark',
+                    })
+                    self.assertEqual(backend.overlay(backend.writes[0].document), doc)
+                    self.assertEqual(doc['a2a_registry'], overlay_data['a2a_registry'])
+                    self.assertEqual(doc['vector_database_registry'], overlay_data['vector_database_registry'])
+
+                    with patch.object(FakeFileBackend, 'read_user_doc', side_effect=FileNotFoundError):
+                        backend.write_changes(Path(directory), FakeChanges(document=overlay_data))
+                    self.assertEqual(backend.writes[1].document, {})
 
     def test_codex_bridge_check_and_invoke_skip_fabric_ctl(self):
         handle = {
