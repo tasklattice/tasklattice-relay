@@ -853,6 +853,19 @@ if (
   );
 }
 
+for (const resources of [defaults, parseObjects(renderChart(["-f", chartPath + "/values-dev.yaml"]))]) {
+  const worker = requireComponentObject(resources, "Deployment", "control-worker")
+    .spec.template.spec.containers.find((container) => container.name === "control-worker");
+  assert.equal(worker.resources.requests.cpu, "100m");
+  assert.equal(worker.resources.limits.cpu, "1");
+  for (const [probe, path] of [[worker.readinessProbe, "/readyz"], [worker.livenessProbe, "/livez"]]) {
+    assert.equal(probe.httpGet.path, path);
+    assert.equal(probe.httpGet.port, "health");
+    assert.equal(probe.initialDelaySeconds, 10);
+    assert.equal(probe.timeoutSeconds, 3);
+    assert(probe.timeoutSeconds < probe.periodSeconds);
+  }
+}
 const controlWorkerEnv = controlWorker.spec?.template?.spec?.containers
   ?.find((container) => container.name === "control-worker")?.env ?? [];
 assert.equal(controlWorkerEnv.find((entry) => entry.name === "TALI_CONFIG")?.value, "/etc/tali/control.toml");

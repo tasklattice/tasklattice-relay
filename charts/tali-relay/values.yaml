@@ -102,12 +102,14 @@ control:
     healthPort: 9090
     # PostgreSQL-backed queue claims make multiple replicas safe.
     replicaCount: 1
+    # The Node health server and Helm reconciliation share this CPU budget.
+    # Allow short bursts up to one core without reserving a full core at idle.
     resources:
       requests:
-        cpu: 25m
+        cpu: 100m
         memory: 128Mi
       limits:
-        cpu: 250m
+        cpu: "1"
         memory: 512Mi
   # Allowed browser origins. Redirects stay on the origin used by each request.
   publicUrls:

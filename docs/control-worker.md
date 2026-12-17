@@ -55,6 +55,11 @@ kubectl -n <control-namespace> logs deployment/<release>-control-worker
 
 The Worker exposes `/livez` and `/readyz` on port `9090`. Readiness verifies
 that queue initialization completed and PostgreSQL remains available.
+Both probes start after 10 seconds and allow 3 seconds per response. The
+Worker and its Helm subprocesses share a CPU quota. The chart requests
+100m and allows bursts up to one core. If both endpoints slow down together,
+compare probe latency with changes in `nr_throttled` and `nr_periods` in
+`/sys/fs/cgroup/cpu.stat` during maintenance and reconciliation.
 
 ## Scaling and permissions
 
