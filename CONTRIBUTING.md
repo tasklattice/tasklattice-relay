@@ -188,23 +188,23 @@ clients. Use them only on a trusted local cluster.
 
 ### OrbStack Kubernetes inspector
 
-The standard OrbStack development install (`tali/tali-relay`, default Projects)
-also deploys `k8s-readonly-mcp` and registers the hybrid Codex card
-`sre-k8s-readonly-codex` in `dep1/proj1`. Set `K8S_OPS_ENABLED=false` to skip
-this step. The inspector can read cluster-wide workload, event, storage and
-bounded Pod log data. It cannot read Secrets, exec into Pods or change resources.
-The MCP endpoint is internal and requires a bearer token stored in Kubernetes.
-The inspector card carries no Access Policy IDs. When creating an instance
-manually, select the Project's active `self-k8s-readonly` policy to enable the
-seven diagnostic tools. Automatic setup resolves the policy in that Project
-and checks the read-only allowlist before binding it to the instance.
+Helm installs the read-only Kubernetes MCP Deployment, ClusterIP Service,
+token Secret, ServiceAccount, ClusterRole and ClusterRoleBinding once per
+release. Set `K8S_OPS_ENABLED=false` for local deployment or disable
+`k8sReadonlyMcp.enabled` in Helm to opt out. The MCP can read cluster-wide
+workload, event, storage and bounded Pod log data. Its role excludes Secrets,
+Pod exec and resource changes.
 
-The card is available before a provider is configured. A ready Project routing
-named `orbstack-ops-deepseek` enables the instance. After configuring the routing,
-run `node scripts/configure-dev-k8s-agent.mjs` to bind it and start or verify
-the instance. The script does not load provider keys or submit diagnostic
-turns. A user or a delegating Agent starts each diagnosis. Tool results,
-including any requested logs, can be sent to the configured model.
+Relay provisions the `self_k8s` MCP connection and `self-k8s-readonly` policy
+in each Project. Creating an instance from `sre-k8s-readonly-codex` defaults
+to the card name, hybrid Codex, the two diagnostic skills and the Project's
+validated seven-tool policy. Policy IDs are resolved when loading the Garden.
+The default Project also provisions the inspector once a Model Routing is ready.
+Deleting that instance leaves the card available for manual creation.
+
+Once the instance is ready, Hermes can use `a2a_list` and `a2a_call` to
+delegate a diagnosis. Tool results, including any requested logs, can be
+sent to the configured model.
 
 ## End-to-end runtime validation
 

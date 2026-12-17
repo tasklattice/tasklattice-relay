@@ -269,6 +269,11 @@ if [[ "$enable_keycloak" == "true" ]]; then
 fi
 
 control_helm_args=(--set-string "control.publicUrls[0]=$control_public_url")
+# Helm owns the inspector, its credentials, and its read-only Kubernetes RBAC.
+case "${K8S_OPS_ENABLED:-true}" in
+  true|false) control_helm_args+=(--set "k8sReadonlyMcp.enabled=${K8S_OPS_ENABLED:-true}") ;;
+  *) echo "K8S_OPS_ENABLED must be true or false." >&2; exit 2 ;;
+esac
 
 example_mcp_helm_args=()
 if [[ "$enable_example_mcp" == "true" ]]; then
@@ -346,14 +351,6 @@ case "${CONTROL_DEVELOPMENT_PROJECTS_ENABLED:-true}" in
     CONTROL_PUBLIC_URL="$control_public_url" \
       KUBE_CONTEXT="$kube_context" HELM_NAMESPACE="$namespace" HELM_RELEASE_NAME="$release_name" \
       bash "$repository_root/scripts/configure-dev-projects.sh"
-    # The inspector has cluster-wide read access. Only install it for the
-    # standard local OrbStack profile, never on unrelated Kubernetes targets.
-    if [[ "$kube_context" == orbstack && "$namespace" == tali && "$release_name" == tali-relay \
-       && -z "${CONTROL_DEVELOPMENT_PROJECTS_FILE:-}" && "${K8S_OPS_ENABLED:-true}" == true ]]; then
-      KUBECTL_CONTEXT="$kube_context" TALI_NAMESPACE="$namespace" \
-        bash "$repository_root/scripts/deploy-k8s-readonly-mcp-local.sh"
-      CONTROL_PUBLIC_URL="$control_public_url" node "$repository_root/scripts/configure-dev-k8s-agent.mjs"
-    fi
     ;;
   false)
     echo "Skipping development isolation Project configuration."

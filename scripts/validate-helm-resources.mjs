@@ -69,6 +69,32 @@ assert(controlEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.v
 const workerEnv = defaults.find((o) => o.kind === "Deployment" && o.metadata.labels["app.kubernetes.io/component"] === "control-worker").spec.template.spec.containers[0].env;
 assert(workerEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.value === "/etc/tali-runner/runner.json"));
 const defaultConfig = controlConfig(defaults);
+const inspectorName = `${releaseName}-k8s-readonly-mcp`;
+const inspectorResource = (kind, name = inspectorName) =>
+  defaults.find((o) => o.kind === kind && o.metadata.name === name);
+const inspectorPod = inspectorResource("Deployment").spec.template.spec;
+const inspectorRole = scopedClusterRoleName(inspectorName);
+const binding = inspectorResource("ClusterRoleBinding", inspectorRole);
+assert.equal(inspectorPod.serviceAccountName, inspectorResource("ServiceAccount").metadata.name);
+assert.equal(binding.subjects[0].name, inspectorPod.serviceAccountName);
+assert.equal(binding.subjects[0].namespace, releaseNamespace);
+assert.equal(binding.roleRef.name, inspectorRole);
+for (const rule of inspectorResource("ClusterRole", inspectorRole).rules) {
+  assert(rule.verbs.every((v) => v === "get" || v === "list"));
+  assert(!rule.resources.some((r) => ["*", "secrets", "pods/exec"].includes(r)));
+}
+const inspectorService = inspectorResource("Service").spec;
+assert.equal(inspectorService.type, "ClusterIP");
+const inspectorSecret = inspectorPod.containers[0].env.find((e) => e.name === "MCP_TOKEN").valueFrom.secretKeyRef;
+assert(inspectorResource("Secret", inspectorSecret.name).stringData[inspectorSecret.key]);
+assert.equal(defaultConfig.k8s_readonly_mcp.enabled, true);
+assert.equal(defaultConfig.k8s_readonly_mcp.endpoint,
+  `http://${inspectorName}.${releaseNamespace}.svc.cluster.local:${inspectorService.ports[0].port}/mcp`);
+assert.equal(defaultConfig.k8s_readonly_mcp.auth_reference,
+  `k8s://${releaseNamespace}/${inspectorSecret.name}#${inspectorSecret.key}`);
+const withoutInspector = parseObjects(renderChart(["--set", "k8sReadonlyMcp.enabled=false"]));
+assert.equal(controlConfig(withoutInspector).k8s_readonly_mcp.enabled, false);
+assert(!withoutInspector.some((o) => o.metadata.name.startsWith(inspectorName)));
 assert.equal(new URL(defaultConfig.database.url).hostname, `${releaseName}-postgresql.${releaseNamespace}.svc.cluster.local`);
 assert.equal(workerConfig(defaults).project_openshell.enabled, true);
 assert.equal(workerConfig(defaults).project_openshell.targetRouting, true);
