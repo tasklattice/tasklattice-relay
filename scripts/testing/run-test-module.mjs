@@ -23,8 +23,8 @@ function filesBelow(path) {
 
 const candidateTests = [
   ...filesBelow(join(root, "apps/control")),
-  ...filesBelow(join(root, "apps/runner")),
-  ...filesBelow(join(root, "apps/example-mcp-server")),
+  ...filesBelow(join(root, "packages/openshell-runner")),
+  ...filesBelow(join(root, "apps/builtin-agents")),
   ...filesBelow(join(root, "apps/expert-agent-runtime")),
 ]
   .map((path) => relative(root, path).replaceAll("\\", "/"))
@@ -48,7 +48,7 @@ function run(command, args, cwd = root) {
 const controlTests = selected(module.controlTestPatterns)
   .map((path) => relative("apps/control", path));
 const runnerTests = selected(module.runnerTestPatterns)
-  .map((path) => relative("apps/runner", path));
+  .map((path) => relative("packages/openshell-runner", path));
 const workspaceTests = (module.workspaceTests ?? []).map((entry) => ({
   ...entry,
   tests: selected(entry.patterns).map((path) => relative(entry.root, path)),

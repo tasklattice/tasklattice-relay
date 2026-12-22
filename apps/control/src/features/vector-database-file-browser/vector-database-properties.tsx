@@ -13,7 +13,7 @@ import {
   Rows3,
   Trash2,
 } from "lucide-react";
-import { getVectorStoreProvider } from "@/components/knowledge/vector-store-provider";
+import { getVectorStoreProvider } from "@/features/knowledge/vector-store-provider";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,

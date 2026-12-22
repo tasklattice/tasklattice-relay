@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { isServiceServingMode } from "@tali/contracts";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { runnerRequest } from "#server/agent-ui/access";
-import { problemResponse } from "#server/http/responses";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { runnerRequest } from "#server/domains/agent-ui/access";
+import { problemResponse } from "#server/infra/http/responses";
 import { getInstanceService } from "#server/services";
 
 const ALLOWED_SERVICE_ROUTES: Readonly<Record<string, readonly string[]>> = {

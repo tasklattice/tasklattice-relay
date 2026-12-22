@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { memoryExportRequestInputSchema } from "@tali/contracts";
-import { jsonResponse } from "#server/http/responses";
-import { signMemoryExportToken } from "#server/memories/memory-export-token";
-import { memoryIdFromParams } from "#server/memories/memory-http";
+import { jsonResponse } from "#server/infra/http/responses";
+import { signMemoryExportToken } from "#server/domains/memories/memory-export-token";
+import { memoryIdFromParams } from "#server/domains/memories/memory-http";
 import { getMemoryService } from "#server/services";
 
 export default defineControlRoute(async ({ event, actorId }) => {

@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getInstanceService } from "#server/services";
-import { runtimeStatusFromHealth } from "#server/runtime/runtime-status";
+import { runtimeStatusFromHealth } from "#server/domains/runtime/runtime-status";
 
 export default defineControlRoute(async ({ event }) => {
   const service = await getInstanceService(event.req);

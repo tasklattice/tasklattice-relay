@@ -8,7 +8,7 @@ import { materializeBootstrapSecrets } from "./testing/helm-bootstrap-fixture.mj
 import { credentialKeys, humanLoginPasswordKeys, generateCredentials } from "./credential-bootstrap/bootstrap-secrets.mjs";
 
 const developmentProjects = JSON.parse(
-  readFileSync("config/development-projects.json", "utf8"),
+  readFileSync("deploy/config/development-projects.json", "utf8"),
 );
 const expectedProjects = [
   { departmentId: "dep1", name: "proj1", keycloakGroup: "proj1" },

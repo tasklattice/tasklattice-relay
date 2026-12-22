@@ -17,10 +17,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { AgentDetailSheet } from "@/components/agent-garden/agent-detail-sheet";
-import type { AgentGardenEvalBadge } from "@/components/agent-garden/agent-garden-card";
-import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
-import { usageModeLabel } from "@/components/agent-garden/agent-garden-presentation";
+import { AgentDetailSheet } from "@/features/agent-garden/agent-detail-sheet";
+import type { AgentGardenEvalBadge } from "@/features/agent-garden/agent-garden-card";
+import { AgentGardenIcon } from "@/features/agent-garden/agent-garden-icon";
+import { usageModeLabel } from "@/features/agent-garden/agent-garden-presentation";
 import { PageHeader } from "@/components/layout/page-header";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -645,7 +645,6 @@ function AgentStudio() {
         onRefresh={() => undefined}
         onRemove={() => selectedCard && setRemovingCardId(selectedCard.id)}
         onCreateInstance={() => selectedCard && openCreateFromCard(selectedCard)}
-        onTry={() => undefined}
       />
 
       {removingCard ? (

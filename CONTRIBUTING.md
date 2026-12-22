@@ -289,7 +289,7 @@ Pi follows NemoClaw v0.0.138 and stays at Pi 0.84.1. Its native TUI uses
 Relay's terminal and Model Routing. Sessions and files persist on the Instance
 PVC; reopening the terminal resumes the latest session. Pi currently has no
 HTTP UI, Durable Memory, MCP, Knowledge, or delegation integration. Reviewed
-dependency fixes are locked in `infra/npm/pi-runtime/`.
+dependency fixes are locked in `deploy/npm/pi-runtime/`.
 
 ## Kind smoke test
 

@@ -21,7 +21,7 @@ import {
 import {
   AgentGardenCard,
   type AgentGardenEvalBadge,
-} from "@/components/agent-garden/agent-garden-card";
+} from "@/features/agent-garden/agent-garden-card";
 import {
   AGENT_DOMAIN_FACETS,
   AGENT_EXPOSURE_FACETS,
@@ -30,11 +30,10 @@ import {
   type AgentDomainFacet,
   type AgentExposureFacet,
   type AgentModeFacet,
-} from "@/components/agent-garden/agent-garden-facets";
-import { isLiveAgent } from "@/components/agent-garden/agent-garden-presentation";
-import { InstantiateAgentSheet } from "@/components/agent-garden/instantiate-agent-sheet";
-import { RegisterAgentSheet } from "@/components/agent-garden/register-agent-sheet";
-import { TryDemoAgentSheet } from "@/components/agent-garden/try-demo-agent-sheet";
+} from "@/features/agent-garden/agent-garden-facets";
+import { isLiveAgent } from "@/features/agent-garden/agent-garden-presentation";
+import { InstantiateAgentSheet } from "@/features/agent-garden/instantiate-agent-sheet";
+import { RegisterAgentSheet } from "@/features/agent-garden/register-agent-sheet";
 import { PageHeader } from "@/components/layout/page-header";
 import {
   CATALOG_CARD_GRID,
@@ -164,11 +163,9 @@ function AgentGarden() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [instantiateId, setInstantiateId] = useState("");
-  const [tryId, setTryId] = useState("");
   const [notice, setNotice] = useState("");
   const allAgents = garden.data?.agents ?? [];
   const instantiateAgent = allAgents.find((agent) => agent.id === instantiateId);
-  const tryAgent = allAgents.find((agent) => agent.id === tryId);
 
   const classified = useMemo(
     () => allAgents.map((agent) => ({ agent, meta: classifyAgentEntry(agent) })),
@@ -435,7 +432,6 @@ function AgentGarden() {
                     instanceCount={managedCount || gardenInstances.length}
                     onDetails={() => openDetails(agent)}
                     onCreateInstance={() => createInstance(agent)}
-                    onTry={() => setTryId(agent.id)}
                   />
                 );
               })}
@@ -475,14 +471,6 @@ function AgentGarden() {
         existingInstances={(garden.data?.instances ?? []).filter(
           (instance) => instance.agentId === instantiateAgent?.id,
         )}
-      />
-
-      <TryDemoAgentSheet
-        open={Boolean(tryId)}
-        onOpenChange={(open) => {
-          if (!open) setTryId("");
-        }}
-        agent={tryAgent}
       />
     </div>
   );

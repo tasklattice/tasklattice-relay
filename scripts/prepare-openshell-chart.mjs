@@ -2,7 +2,7 @@ import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { prepareNemoClawSource } from './prepare-nemoclaw-source.mjs';
 const destination = resolve(process.argv[2]);
-const release = JSON.parse(await readFile(new URL('../infra/nemoclaw-release.json', import.meta.url), 'utf8'));
+const release = JSON.parse(await readFile(new URL('../deploy/nemoclaw-release.json', import.meta.url), 'utf8'));
 if (process.env.OPENSHELL_VERSION && process.env.OPENSHELL_VERSION !== release.openshellVersion)
   throw new Error('OpenShell must match the selected NemoClaw release cohort.');
 const source = join(destination, 'source');

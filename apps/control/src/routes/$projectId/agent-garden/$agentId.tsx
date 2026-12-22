@@ -34,8 +34,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
-import { agentMarketplaceBrief } from "@/components/agent-garden/agent-marketplace-profile";
+import { AgentGardenIcon } from "@/features/agent-garden/agent-garden-icon";
+import { agentMarketplaceBrief } from "@/features/agent-garden/agent-marketplace-profile";
 import {
   agentStatusLabel,
   canTryAgent,
@@ -43,9 +43,8 @@ import {
   isPreviewAgent,
   previewAgentLabel,
   usageModeLabel,
-} from "@/components/agent-garden/agent-garden-presentation";
-import { InstantiateAgentSheet } from "@/components/agent-garden/instantiate-agent-sheet";
-import { TryDemoAgentSheet } from "@/components/agent-garden/try-demo-agent-sheet";
+} from "@/features/agent-garden/agent-garden-presentation";
+import { InstantiateAgentSheet } from "@/features/agent-garden/instantiate-agent-sheet";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusDot } from "@/components/shared/status-dot";
@@ -93,7 +92,6 @@ function AgentMarketplaceDetail() {
     queryKey: scope.key("agents"),
     queryFn: api.listInstances,
   });
-  const [tryOpen, setTryOpen] = useState(false);
   const [instantiateOpen, setInstantiateOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -299,7 +297,6 @@ function AgentMarketplaceDetail() {
           onCreateInstance={createInstance}
           onRefresh={() => refresh.mutate(agent.id)}
           onRemove={() => setRemoveOpen(true)}
-          onTry={() => setTryOpen(true)}
         />
       </header>
 
@@ -450,20 +447,16 @@ function AgentMarketplaceDetail() {
           <MarketplaceSection
             icon={Play}
             title="Example tasks"
-            description="Start with one of these tasks in the safe interaction preview."
+            description="Sample prompts supported by this Agent."
           >
             <div className="mt-5 divide-y border">
               {exampleTasks.map((task) => (
-                <button
+                <div
                   key={task}
-                  type="button"
-                  className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
-                  onClick={() => setTryOpen(true)}
+                  className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm"
                 >
-                  <Play className="size-4 shrink-0 text-link" />
                   <span className="min-w-0 flex-1">{task}</span>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-                </button>
+                </div>
               ))}
             </div>
           </MarketplaceSection>
@@ -507,12 +500,6 @@ function AgentMarketplaceDetail() {
         existingInstances={agentInstances}
       />
 
-      <TryDemoAgentSheet
-        open={tryOpen}
-        onOpenChange={setTryOpen}
-        agent={agent}
-      />
-
       {agent.source === "PROJECT_REGISTERED" ? (
         <DeleteEntitySheet
           open={removeOpen}
@@ -542,7 +529,6 @@ function MarketplaceActions({
   onCreateInstance,
   onRefresh,
   onRemove,
-  onTry,
   refreshing,
 }: {
   agent: AgentGardenEntry;
@@ -552,7 +538,6 @@ function MarketplaceActions({
   onCreateInstance: () => void;
   onRefresh: () => void;
   onRemove: () => void;
-  onTry: () => void;
   refreshing: boolean;
 }) {
   const projectId = useCurrentProjectId();
@@ -631,17 +616,6 @@ function MarketplaceActions({
             <a href={agent.endpoint} target="_blank" rel="noreferrer">
               Open Agent <ExternalLink />
             </a>
-          </Button>
-        ) : null}
-        {canTryAgent(agent) ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-9 w-full"
-            onClick={onTry}
-          >
-            <Play />
-            {isLiveAgent(agent) ? "Try" : "Try preview"}
           </Button>
         ) : null}
         {agent.source === "PROJECT_REGISTERED" && !managedBlueprint ? (

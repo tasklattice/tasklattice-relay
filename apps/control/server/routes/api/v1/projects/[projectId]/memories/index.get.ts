@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
-import { memoryResourceQuery } from "#server/memories/memory-http";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
+import { memoryResourceQuery } from "#server/domains/memories/memory-http";
 import { getMemoryService } from "#server/services";
-import { admissionEvidenceForRequest, decisiveAdmissionEvidence } from "#server/authorization/authorization-context";
+import { admissionEvidenceForRequest, decisiveAdmissionEvidence } from "#server/infra/authorization/authorization-context";
 
 export default defineControlRoute(async ({ event }) => {
   const admission = decisiveAdmissionEvidence(admissionEvidenceForRequest(event.req));

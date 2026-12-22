@@ -1,9 +1,9 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { createInstanceLogSessionSchema } from "@tali/contracts";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getAgentInstanceDetailService } from "#server/services";
-import { createAgentLogSession } from "#server/terminal/agent-log-sessions";
+import { createAgentLogSession } from "#server/domains/terminal/agent-log-sessions";
 
 export default defineControlRoute(async ({ event }) => {
   const { instanceId } = instanceParamsSchema.parse(event.context.params);

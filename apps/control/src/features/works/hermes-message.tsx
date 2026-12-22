@@ -14,13 +14,13 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import {
   ThinkingBlock,
   ToolCallList,
   type AiMentionItem,
   type AiToolCall,
-} from "@/components/ai-chat";
+} from "@/features/ai-chat";
 import { CopyButton } from "@/components/shared/copy-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

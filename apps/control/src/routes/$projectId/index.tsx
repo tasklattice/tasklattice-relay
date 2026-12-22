@@ -1,6 +1,6 @@
 import { usePlatformFormatting } from "@/hooks/use-platform-formatting";
 import { hermesChatRoute } from "@/features/works/hermes-chat-route";
-import { ProjectRuntimeStatus } from "@/components/project/project-runtime-status";
+import { ProjectRuntimeStatus } from "@/features/project/project-runtime-status";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
@@ -26,7 +26,7 @@ import { useActiveProjectRole } from "@/hooks/use-active-project-role";
 import { useProjectQueryScope } from "@/hooks/use-project-query-scope";
 import { api } from "@/lib/api";
 import { DeveloperHome } from "@/features/expert-agents/developer-home";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 
 export const Route = createFileRoute("/$projectId/")({ component: ProjectHome });
 

@@ -11,7 +11,7 @@ export default defineConfig({
     rollupOptions: {
       output: { entryFileNames: "project-runtime-bridge.mjs" },
     },
-    ssr: "server/runtime-bridge/project-runtime-bridge-server.ts",
+    ssr: "server/domains/runtime-bridge/project-runtime-bridge-server.ts",
     target: "node22",
   },
   ssr: { noExternal: ["@tali/contracts"] },

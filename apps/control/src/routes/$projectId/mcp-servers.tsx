@@ -27,9 +27,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { McpTemplateCatalog } from "@/components/mcp/mcp-template-catalog";
-import { McpBrandIcon, resolveMcpServerBrand } from "@/components/mcp/mcp-brand-icon";
-import { McpToolList } from "@/components/mcp/mcp-tool-list";
+import { McpTemplateCatalog } from "@/features/mcp/mcp-template-catalog";
+import { McpBrandIcon, resolveMcpServerBrand } from "@/features/mcp/mcp-brand-icon";
+import { McpToolList } from "@/features/mcp/mcp-tool-list";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { formatEnumStatusLabel } from "@/components/shared/catalog-primitives";

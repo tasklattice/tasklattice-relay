@@ -7,7 +7,7 @@ kube_context="${KUBE_CONTEXT:?KUBE_CONTEXT is required}"
 namespace="${HELM_NAMESPACE:-tali}"
 release_name="${HELM_RELEASE_NAME:-tali-relay}"
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-projects_file="${CONTROL_DEVELOPMENT_PROJECTS_FILE:-$repository_root/config/development-projects.json}"
+projects_file="${CONTROL_DEVELOPMENT_PROJECTS_FILE:-$repository_root/deploy/config/development-projects.json}"
 
 for command_name in curl jq kubectl node; do
   if ! command -v "$command_name" >/dev/null 2>&1; then

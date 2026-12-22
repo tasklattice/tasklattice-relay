@@ -2,16 +2,16 @@ import { parseTerminalClientMessage } from "@tali/contracts";
 import { getLocalOpenShellRunner } from "@tali/runner";
 import { defineWebSocketHandler } from "nitro";
 import type { IPty } from "node-pty";
-import type { InstanceService } from "#server/instances/instance-service";
+import type { InstanceService } from "#server/domains/instances/instance-service";
 import {
   createStructuredLogger,
   serializeError,
-} from "#server/observability/structured-logger";
+} from "#server/infra/observability/structured-logger";
 import { getInstanceServiceForProject } from "#server/services";
 import {
   consumeTerminalSession,
   type TerminalSessionRecord,
-} from "#server/terminal/terminal-sessions";
+} from "#server/domains/terminal/terminal-sessions";
 
 interface TerminalPeerContext {
   service: InstanceService;

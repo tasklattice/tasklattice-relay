@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { ResourceOperationService } from "#server/projects/resource-operation-service";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { ResourceOperationService } from "#server/domains/projects/resource-operation-service";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getAgentGardenService, getInstanceService } from "#server/services";
 
 export default defineControlRoute(async ({ event, actorId }) => {

@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { isControlPlaneMcpAuthorized } from "#server/catalog/control-plane-mcp-auth";
-import { handleControlPlaneMcpRequest } from "#server/catalog/control-plane-mcp-server";
-import { prisma } from "#server/db/prisma";
-import { problemResponse } from "#server/http/responses";
+import { isControlPlaneMcpAuthorized } from "#server/domains/catalog/control-plane-mcp-auth";
+import { handleControlPlaneMcpRequest } from "#server/domains/catalog/control-plane-mcp-server";
+import { prisma } from "#server/infra/db/prisma";
+import { problemResponse } from "#server/infra/http/responses";
 
 export default defineHandler(async (event) => {
   const projectId = decodeURIComponent(event.context.params?.projectId ?? "").trim();

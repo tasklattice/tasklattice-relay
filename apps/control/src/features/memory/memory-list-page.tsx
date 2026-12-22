@@ -18,7 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-model-setup-notice";
+import { EmbeddingModelSetupNotice } from "@/features/providers/embedding-model-setup-notice";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntitySheet } from "@/components/shared/entity-sheet";

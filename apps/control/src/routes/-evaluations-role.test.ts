@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import type { AccessContextOption } from "@/services/access-context";
 import { Route } from "./$projectId/evaluations";
 
@@ -17,7 +17,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("@/components/auth/access-context-provider", () => ({
+vi.mock("@/features/auth/access-context-provider", () => ({
   useAccessContext: vi.fn(),
 }));
 

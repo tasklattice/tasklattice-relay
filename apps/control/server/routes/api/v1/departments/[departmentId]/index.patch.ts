@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { updateDepartmentInputSchema } from "#server/api-contracts/schemas";
-import { DepartmentService } from "#server/departments/department-service";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { updateDepartmentInputSchema } from "#server/infra/api-contracts/schemas";
+import { DepartmentService } from "#server/domains/departments/department-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, auth }) => {
   const input = updateDepartmentInputSchema.parse(await event.req.json());

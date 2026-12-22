@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
-import { parseBreakdownQuery } from "#server/providers/cost-request";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
+import { parseBreakdownQuery } from "#server/domains/providers/cost-request";
 import { getCostService } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

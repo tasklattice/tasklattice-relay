@@ -1,5 +1,5 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getRuntimePolicyService } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

@@ -7,14 +7,14 @@ import {
   createRootRouteWithContext,
   useRouterState,
 } from "@tanstack/react-router";
-import { AuthGuard } from "@/components/auth/auth-guard";
-import { AuthProvider } from "@/components/auth/auth-provider";
-import { AccessContextGuard } from "@/components/auth/access-context-guard";
-import { AccessContextProvider } from "@/components/auth/access-context-provider";
+import { AuthGuard } from "@/features/auth/auth-guard";
+import { AuthProvider } from "@/features/auth/auth-provider";
+import { AccessContextGuard } from "@/features/auth/access-context-guard";
+import { AccessContextProvider } from "@/features/auth/access-context-provider";
 import { AppShell } from "@/components/layout/app-shell";
-import { ProjectProvider } from "@/components/project/project-provider";
-import { AccountPreferencesSync } from "@/components/providers/account-preferences-sync";
-import { PlatformI18nProvider } from "@/components/providers/platform-i18n-provider";
+import { ProjectProvider } from "@/features/project/project-provider";
+import { AccountPreferencesSync } from "@/features/providers/account-preferences-sync";
+import { PlatformI18nProvider } from "@/features/providers/platform-i18n-provider";
 import { getInitialLanguage } from "@/i18n/initial-language";
 import appCss from "../styles.css?url";
 

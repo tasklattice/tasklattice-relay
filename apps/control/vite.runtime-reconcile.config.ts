@@ -13,7 +13,7 @@ export default defineConfig({
         entryFileNames: "project-runtime-reconcile.mjs",
       },
     },
-    ssr: "server/tools/project-runtime-reconcile.ts",
+    ssr: "server/domains/tools/project-runtime-reconcile.ts",
     target: "node22",
   },
   ssr: {

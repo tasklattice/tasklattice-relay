@@ -61,8 +61,8 @@ test("selects only the direct UI module for an isolated visual helper", () => {
 test("adds the cross-component golden path to core Agent dependencies", () => {
   assert.deepEqual(
     selectTestModuleIds([
-      "apps/control/server/memories/memory-service.ts",
-      "apps/control/server/agent-garden/agent-discovery.ts",
+      "apps/control/server/domains/memories/memory-service.ts",
+      "apps/control/server/domains/agent-garden/agent-discovery.ts",
     ]),
     ["memory", "a2a", GOLDEN_PATH_MODULE_ID],
   );
@@ -82,7 +82,7 @@ test("runs every module for shared contracts and test infrastructure", () => {
 
 test("Work changes select lifecycle coverage and the cross-component golden path", () => {
   for (const path of [
-    "apps/control/server/works/work-worker.ts",
+    "apps/control/server/domains/works/work-worker.ts",
     "apps/control/server/routes/api/v1/projects/[projectId]/works/index.ts",
     "apps/control/src/features/works/work-page.tsx",
     "apps/control/src/routes/$projectId/works.tsx",
@@ -94,10 +94,10 @@ test("Work changes select lifecycle coverage and the cross-component golden path
   }
   const lifecycle = testModules.find(({ id }) => id === "agent-lifecycle");
   for (const name of ["work-domain", "work-routing", "work.postgres"]) {
-    assert.ok(matchesAny(`apps/control/server/works/${name}.test.ts`, lifecycle.controlTestPatterns));
+    assert.ok(matchesAny(`apps/control/server/domains/works/${name}.test.ts`, lifecycle.controlTestPatterns));
   }
   const access = testModules.find(({ id }) => id === "access");
-  assert.ok(matchesAny("apps/control/server/works/work-routing.test.ts", access.controlTestPatterns));
+  assert.ok(matchesAny("apps/control/server/domains/works/work-routing.test.ts", access.controlTestPatterns));
 });
 
 test("fails safe for an unmapped Control path", () => {
@@ -213,10 +213,10 @@ test("organizes modules under Control and Data, with one cross-block suite", () 
 test("gives every production source an explicit module owner", () => {
   const productionSources = [
     ...filesBelow(join(root, "apps/control")),
-    ...filesBelow(join(root, "apps/runner")),
-    ...filesBelow(join(root, "apps/example-mcp-server")),
+    ...filesBelow(join(root, "packages/openshell-runner")),
+    ...filesBelow(join(root, "apps/builtin-agents")),
     ...filesBelow(join(root, "apps/expert-agent-runtime")),
-    ...filesBelow(join(root, "runtime-integrations")),
+    ...filesBelow(join(root, "runtime/integrations")),
   ]
     .map((path) => relative(root, path).replaceAll("\\", "/"))
     .filter((path) => /\.(?:mjs|py|ts|tsx)$/.test(path))
@@ -233,8 +233,8 @@ test("gives every production source an explicit module owner", () => {
 test("requires every module row to resolve deterministic test evidence", () => {
   const sourceTests = [
     ...filesBelow(join(root, "apps/control")),
-    ...filesBelow(join(root, "apps/runner")),
-    ...filesBelow(join(root, "apps/example-mcp-server")),
+    ...filesBelow(join(root, "packages/openshell-runner")),
+    ...filesBelow(join(root, "apps/builtin-agents")),
     ...filesBelow(join(root, "apps/expert-agent-runtime")),
   ]
     .map((path) => relative(root, path).replaceAll("\\", "/"))
@@ -258,8 +258,8 @@ test("requires every module row to resolve deterministic test evidence", () => {
 test("assigns every deterministic Control, Runner and runtime integration test", () => {
   const sourceTests = [
     ...filesBelow(join(root, "apps/control")),
-    ...filesBelow(join(root, "apps/runner")),
-    ...filesBelow(join(root, "apps/example-mcp-server")),
+    ...filesBelow(join(root, "packages/openshell-runner")),
+    ...filesBelow(join(root, "apps/builtin-agents")),
     ...filesBelow(join(root, "apps/expert-agent-runtime")),
   ]
     .map((path) => relative(root, path).replaceAll("\\", "/"))
@@ -275,7 +275,7 @@ test("assigns every deterministic Control, Runner and runtime integration test",
     [],
   );
 
-  const pythonTests = filesBelow(join(root, "runtime-integrations"))
+  const pythonTests = filesBelow(join(root, "runtime/integrations"))
     .map((path) => relative(root, path).replaceAll("\\", "/"))
     .filter((path) => /(?:^|\/)test_.*\.py$/.test(path));
   const assignedPythonTests = new Set(

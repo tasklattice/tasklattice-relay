@@ -27,8 +27,8 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { AccountAvatar } from "@/components/account/account-avatar";
-import { useAuth } from "@/components/auth/auth-provider";
+import { AccountAvatar } from "@/features/account/account-avatar";
+import { useAuth } from "@/features/auth/auth-provider";
 import { ContextSidebarLayout } from "@/components/layout/context-sidebar-layout";
 import {
   ContextSettingsMobileNavigation,
@@ -36,8 +36,8 @@ import {
   type ContextSettingsSectionGroup,
 } from "@/components/layout/context-settings-navigation";
 import { SettingsSection } from "@/components/layout/settings-section";
-import { CreateProjectSheet } from "@/components/project/create-project-sheet";
-import { DepartmentModelRoutingsSettings } from "@/components/project/project-model-routing-settings";
+import { CreateProjectSheet } from "@/features/project/create-project-sheet";
+import { DepartmentModelRoutingsSettings } from "@/features/project/project-model-routing-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

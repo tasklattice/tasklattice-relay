@@ -81,7 +81,7 @@ try {
   const version = container.image.match(/:(\d+\.\d+\.\d+)-guard\.\d+$/)?.[1];
   assert.ok(version, "Chart must pin a released Provider image");
   process.stdout.write(run(process.execPath, ["../../node_modules/vitest/vitest.mjs", "run", "--config", "vitest.config.ts",
-    "server/providers/litellm.integration.test.ts"], { cwd: "apps/control", env: { ...process.env,
+    "server/domains/providers/litellm.integration.test.ts"], { cwd: "apps/control", env: { ...process.env,
       RELAY_LITELLM_TEST_URL: baseUrl, RELAY_LITELLM_TEST_KEY: env.LITELLM_MASTER_KEY,
       RELAY_LITELLM_TEST_VERSION: version, RELAY_LITELLM_TEST_CONTAINER: name } }) + "\n");
 } catch (error) {

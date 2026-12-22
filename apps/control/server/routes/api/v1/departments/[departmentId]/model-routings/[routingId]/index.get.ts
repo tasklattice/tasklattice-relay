@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { getDepartmentInferenceServices } from "#server/departments/department-inference-service";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { getDepartmentInferenceServices } from "#server/domains/departments/department-inference-service";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, auth }) => {
   const services = await getDepartmentInferenceServices(auth, event.context.params?.departmentId ?? "");

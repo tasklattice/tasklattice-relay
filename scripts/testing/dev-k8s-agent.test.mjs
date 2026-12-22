@@ -72,7 +72,7 @@ test("local bootstrap saves a limited card, binds the ready route later and reus
   assert.equal(instances.length, 0);
   assert.equal(agents[0].integrationType, "codex");
   const mcpSource = readFileSync(
-    new URL("../../apps/example-mcp-server/src/k8s-readonly-mcp.ts", import.meta.url),
+    new URL("../../apps/builtin-agents/src/k8s-readonly-mcp.ts", import.meta.url),
     "utf8",
   );
   const toolNames = [...mcpSource.matchAll(/registerTool\(\s*"(k8s_\w+)"/g)].map(m => m[1]);

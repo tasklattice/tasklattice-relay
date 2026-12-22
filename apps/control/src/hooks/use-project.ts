@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { ProjectContext } from "@/components/project/project-context";
+import { ProjectContext } from "@/features/project/project-context";
 
 export function useProject() {
   const context = useContext(ProjectContext);

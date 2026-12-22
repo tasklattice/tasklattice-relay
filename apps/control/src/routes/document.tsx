@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

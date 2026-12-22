@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
-import { errorResponse, problemResponse } from "#server/http/responses";
-import { verifyMemoryExportToken } from "#server/memories/memory-export-token";
-import { memoryIdFromParams } from "#server/memories/memory-http";
+import { requireAuth, unauthorizedResponse } from "#server/infra/auth/auth";
+import { errorResponse, problemResponse } from "#server/infra/http/responses";
+import { verifyMemoryExportToken } from "#server/domains/memories/memory-export-token";
+import { memoryIdFromParams } from "#server/domains/memories/memory-http";
 import { getMemoryService } from "#server/services";
 
 function safeFilename(value: string): string {

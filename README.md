@@ -75,7 +75,7 @@ Each Agent Instance runs across three decoupled layers:
    egress policy & audit stream, secretless credential resolution
    (`openshell:resolve:env:...`), and tunneled TUI/Web UI access.
 3. **Fabric (`tali-agent-*` images)** — The unified in-sandbox Agent driver:
-   `scripts/fabric-runtime.py` starts `fabric-agent-ctl serve` and adapts Relay
+   `runtime/fabric-runtime.py` starts `fabric-agent-ctl serve` and adapts Relay
    settings (Model Routing, `AGENTS.md`, Durable Memory, Skills, MCP) to each
    Agent's native CLI or Web UI runtime.
 

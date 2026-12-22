@@ -1,5 +1,5 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 
 export const Route = createFileRoute("/$projectId/chat/{-$conversationId}")({
   component: PersonalChatRoute,

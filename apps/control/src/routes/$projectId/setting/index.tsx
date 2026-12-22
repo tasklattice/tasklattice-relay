@@ -18,12 +18,12 @@ import {
   type ContextSettingsSectionGroup,
 } from "@/components/layout/context-settings-navigation";
 import { PageHeader } from "@/components/layout/page-header";
-import { ProjectModelRoutingsSettings } from "@/components/project/project-model-routing-settings";
+import { ProjectModelRoutingsSettings } from "@/features/project/project-model-routing-settings";
 import { Button } from "@/components/ui/button";
-import { ProjectMembers } from "@/components/project/project-members";
-import { ProjectQuotaSettings } from "@/components/project/project-quota-settings";
-import { DeleteProjectSheet } from "@/components/project/delete-project-sheet";
-import { ProjectInitializationSettings } from "@/components/project/project-initialization-settings";
+import { ProjectMembers } from "@/features/project/project-members";
+import { ProjectQuotaSettings } from "@/features/project/project-quota-settings";
+import { DeleteProjectSheet } from "@/features/project/delete-project-sheet";
+import { ProjectInitializationSettings } from "@/features/project/project-initialization-settings";
 import { PersonalHermesSettings } from "@/features/works/personal-hermes-settings";
 import { useProject } from "@/hooks/use-project";
 import { useProjectPermissions } from "@/hooks/use-project-permissions";

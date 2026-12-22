@@ -5,11 +5,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { CoreV1Api, KubeConfig, KubernetesObjectApi } from "@kubernetes/client-node";
-import { HelmProjectOpenShellGatewayClient, type CommandInput } from "../../apps/control/server/kubernetes/project-openshell-gateway-client.ts";
-import { projectNamespaceResource } from "../../apps/control/server/kubernetes/project-namespace-client.ts";
-import { namespaceOwner, reconcileSandboxResources, reconcileGatewayResources, withNamespaceOwner } from "../../apps/control/server/kubernetes/project-resource-ownership.ts";
-import { PostgresProjectOpenShellDatabase } from "../../apps/control/server/kubernetes/project-openshell-database.ts";
-import { developmentWorkerConfig, setWorkerConfigForTests } from "../../apps/control/server/config/worker-config.ts";
+import { HelmProjectOpenShellGatewayClient, type CommandInput } from "../../apps/control/server/infra/kubernetes/project-openshell-gateway-client.ts";
+import { projectNamespaceResource } from "../../apps/control/server/infra/kubernetes/project-namespace-client.ts";
+import { namespaceOwner, reconcileSandboxResources, reconcileGatewayResources, withNamespaceOwner } from "../../apps/control/server/infra/kubernetes/project-resource-ownership.ts";
+import { PostgresProjectOpenShellDatabase } from "../../apps/control/server/infra/kubernetes/project-openshell-database.ts";
+import { developmentWorkerConfig, setWorkerConfigForTests } from "../../apps/control/server/infra/config/worker-config.ts";
 
 const exec = promisify(execFile);
 const context = process.env.KUBE_CONTEXT ?? "orbstack";

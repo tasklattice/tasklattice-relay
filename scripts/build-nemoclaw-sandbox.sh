@@ -36,7 +36,7 @@ case "$AGENT_PLATFORM" in
   *) echo "Unsupported NEMOCLAW_AGENT_PLATFORM: $AGENT_PLATFORM" >&2; exit 2 ;;
 esac
 readonly DEFAULT_UPSTREAM_IMAGE="tali-agent-${AGENT_PLATFORM}-upstream:${NEMOCLAW_VERSION#v}"
-readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/infra/docker/agents/Dockerfile.agent"
+readonly WRAPPER_DOCKERFILE="$REPOSITORY_ROOT/deploy/docker/agents/Dockerfile.agent"
 
 case "$BUILD_OUTPUT" in
   local)

@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { getProjectMcpRegistryServerVersion } from "#server/catalog/mcp-registry";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { getProjectMcpRegistryServerVersion } from "#server/domains/catalog/mcp-registry";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getResourceCatalogService } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

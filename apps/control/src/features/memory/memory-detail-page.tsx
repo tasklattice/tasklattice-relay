@@ -13,7 +13,7 @@ import {
   type MemoryItemStatus,
   type MemoryResourceDetailView,
 } from "@tali/contracts";
-import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-model-setup-notice";
+import { EmbeddingModelSetupNotice } from "@/features/providers/embedding-model-setup-notice";
 import {
   Activity,
   ArrowLeft,

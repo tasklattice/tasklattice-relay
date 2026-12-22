@@ -24,8 +24,8 @@ import {
   type WorkTask,
   type PersonalOnboardingStatus,
 } from "@tali/contracts";
-import { useAuth } from "@/components/auth/auth-provider";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAuth } from "@/features/auth/auth-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import { useProject } from "@/hooks/use-project";
 import { PageHeader } from "@/components/layout/page-header";
 import { SurfacePanel, SurfacePanelContent, SurfacePanelHeader, SurfacePanelTitle } from "@/components/layout/surface-panel";

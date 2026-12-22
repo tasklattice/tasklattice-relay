@@ -1,7 +1,7 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse } from "#server/http/responses";
-import { ProjectService } from "#server/projects/project-service";
-import { ProjectNamespaceCheckService } from "#server/projects/project-namespace-check";
+import { errorResponse, jsonResponse } from "#server/infra/http/responses";
+import { ProjectService } from "#server/domains/projects/project-service";
+import { ProjectNamespaceCheckService } from "#server/domains/projects/project-namespace-check";
 
 export default defineHandler(async (event) => {
   try {

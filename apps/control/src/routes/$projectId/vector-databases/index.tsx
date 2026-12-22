@@ -9,12 +9,12 @@ import {
 } from "@tali/contracts";
 import { ArrowRight, Database, Plus } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-model-setup-notice";
+import { EmbeddingModelSetupNotice } from "@/features/providers/embedding-model-setup-notice";
 import {
   getVectorStoreProvider,
   VectorStoreProviderIcon,
   VectorStoreProviderSelect,
-} from "@/components/knowledge/vector-store-provider";
+} from "@/features/knowledge/vector-store-provider";
 import { EntitySheet } from "@/components/shared/entity-sheet";
 import { formatEnumStatusLabel } from "@/components/shared/catalog-primitives";
 import { StatusDot } from "@/components/shared/status-dot";

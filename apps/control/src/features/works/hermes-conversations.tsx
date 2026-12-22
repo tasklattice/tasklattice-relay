@@ -23,13 +23,13 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import {
   AiPromptComposer,
   type AiMentionItem,
   type AiSlashCommand,
   type AiToolCall,
-} from "@/components/ai-chat";
+} from "@/features/ai-chat";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

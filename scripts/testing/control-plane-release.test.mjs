@@ -146,8 +146,8 @@ test("Control-only fix rebuilds Control and reuses six exact digests", () => {
 });
 test("transitive dependencies and unknown files invalidate conservatively", () => {
   assert.deepEqual([...affectedImages(["apps/expert-agent-runtime/src/server.ts"])].sort(), ["control", "exampleMcp", "expertAgentRuntime"].sort());
-  assert.deepEqual([...affectedImages(["apps/runner/src/index.ts"])], ["control"]);
-  for (const file of ["package-lock.json", "packages/contracts/src/index.ts", "infra/docker/Dockerfile", "scripts/build-nemoclaw-sandbox.sh", ".github/workflows/release-control-plane.yml", "unknown-file"]) {
+  assert.deepEqual([...affectedImages(["packages/openshell-runner/src/index.ts"])], ["control"]);
+  for (const file of ["package-lock.json", "packages/contracts/src/index.ts", "deploy/docker/Dockerfile", "scripts/build-nemoclaw-sandbox.sh", ".github/workflows/release-control-plane.yml", "unknown-file"]) {
     assert.equal(affectedImages([file]).size, 7, file);
   }
 });
@@ -332,7 +332,7 @@ test("RC stages separate validation, grouped builds, manifests, chart and GitHub
   const composite = parse(readFileSync(".github/actions/publish-rc-image/action.yml", "utf8"));
   assert(composite.runs.steps.some(s => s.run?.includes('publish-image "$GITHUB_REF_NAME"')));
   assert(composite.runs.steps.some(s => s.with?.name === "rc-image-receipt-${{ inputs.image-key }}"));
-  const dockerfile = readFileSync("infra/docker/Dockerfile", "utf8");
+  const dockerfile = readFileSync("deploy/docker/Dockerfile", "utf8");
   const expert = dockerfile.split("FROM node:22-bookworm-slim AS expert-agent-runtime\n")[1];
   assert(expert.includes("--from=expert-runtime-build"));
   assert(!expert.includes("--from=build "));

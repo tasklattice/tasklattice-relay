@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AccessPolicies } from "@/components/access/access-policies";
+import { AccessPolicies } from "@/features/access/access-policies";
 
 export const Route = createFileRoute("/$projectId/access-policies/")({
   component: AccessPoliciesRoute,

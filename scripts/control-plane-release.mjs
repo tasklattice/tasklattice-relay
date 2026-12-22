@@ -35,9 +35,9 @@ export function affectedImages(paths) {
   const affected = new Set(["control"]); // embedded versioned chart always changes
   for (const path of paths) {
     let keys;
-    if (path.startsWith("apps/control/") || path.startsWith("apps/runner/") || path.startsWith("charts/") || path.startsWith("docs/") || path.startsWith("artifacts/")) keys = ["control"];
+    if (path.startsWith("apps/control/") || path.startsWith("packages/openshell-runner/") || path.startsWith("charts/") || path.startsWith("docs/") || path.startsWith("artifacts/")) keys = ["control"];
     else if (path.startsWith("apps/expert-agent-runtime/")) keys = ["control", "expertAgentRuntime", "exampleMcp"];
-    else if (path.startsWith("apps/example-mcp-server/")) keys = ["exampleMcp"];
+    else if (path.startsWith("apps/builtin-agents/")) keys = ["exampleMcp"];
     else keys = all; // lockfiles, contracts, Dockerfiles, scripts, workflow, upstream pins
     keys.forEach(key => affected.add(key));
   }
@@ -56,7 +56,7 @@ export function makePlan(tag, registry, sourceSha, paths, previous) {
     const prior = previous?.images?.find(i => i.key === key);
     const reusable = prior && prior.reference === `${registry}/${spec.image}:${previous.version}`
       && /^sha256:[a-f0-9]{64}$/.test(prior.digest);
-    return { key, ...spec, dockerfile: spec.dockerfile ?? "infra/docker/Dockerfile", target: spec.target ?? "",
+    return { key, ...spec, dockerfile: spec.dockerfile ?? "deploy/docker/Dockerfile", target: spec.target ?? "",
       reference: `${registry}/${spec.image}:${release.version}`,
       action: !changed.has(key) && reusable ? "reuse" : "build",
       ...(!changed.has(key) && reusable ? { source: `${registry}/${spec.image}@${prior.digest}`, sourceTag: previous.tag } : {}),

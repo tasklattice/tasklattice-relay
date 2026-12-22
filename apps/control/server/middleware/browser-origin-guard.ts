@@ -1,13 +1,13 @@
 import { defineMiddleware } from "nitro";
-import { getControlConfig } from "../config/control-config";
-import { originRule } from "../http/route-origin-policy";
+import { getControlConfig } from "../infra/config/control-config";
+import { originRule } from "../infra/http/route-origin-policy";
 import {
   resolveBrowserOrigin,
   type OriginResolution,
-} from "../http/request-origin";
-import { problemResponse } from "../http/responses";
-import { controlRequestId } from "../observability/request-diagnostics";
-import { createStructuredLogger } from "../observability/structured-logger";
+} from "../infra/http/request-origin";
+import { problemResponse } from "../infra/http/responses";
+import { controlRequestId } from "../infra/observability/request-diagnostics";
+import { createStructuredLogger } from "../infra/observability/structured-logger";
 
 const logger = createStructuredLogger("control");
 

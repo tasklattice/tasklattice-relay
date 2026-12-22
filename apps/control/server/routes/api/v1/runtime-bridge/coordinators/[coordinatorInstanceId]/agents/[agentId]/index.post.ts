@@ -1,10 +1,10 @@
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
-import { ProjectAgentRuntimeService } from "#server/runtime-bridge/project-agent-runtime-service";
+import { errorResponse, jsonResponse, problemResponse } from "#server/infra/http/responses";
+import { ProjectAgentRuntimeService } from "#server/domains/runtime-bridge/project-agent-runtime-service";
 import {
   requireProjectRuntimeBridge,
   requireProjectRuntimeCoordinator,
-} from "#server/runtime-bridge/project-runtime-bridge-auth";
+} from "#server/domains/runtime-bridge/project-runtime-bridge-auth";
 
 export default defineHandler(async (event) => {
   let projectId: string;

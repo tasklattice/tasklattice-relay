@@ -15,8 +15,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { RuntimePolicyEditorDrawer } from "@/components/runtime-policies/runtime-policy-editor-drawer";
-import { RuntimePolicyViewer } from "@/components/runtime-policies/runtime-policy-viewer";
+import { RuntimePolicyEditorDrawer } from "@/features/runtime-policies/runtime-policy-editor-drawer";
+import { RuntimePolicyViewer } from "@/features/runtime-policies/runtime-policy-viewer";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";

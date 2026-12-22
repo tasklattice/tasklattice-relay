@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
-import { ProblemError } from "#server/http/problem-error";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
+import { ProblemError } from "#server/infra/http/problem-error";
 import { getAgentGardenService } from "#server/services";
-import { handleDifyA2aJsonRpc } from "#server/agent-garden/dify-bridge";
+import { handleDifyA2aJsonRpc } from "#server/domains/agent-garden/dify-bridge";
 
 export default defineControlRoute(async ({ event, auth: principal }) => {
   const agentId = event.context.params?.agentId ?? "";

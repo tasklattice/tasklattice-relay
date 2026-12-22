@@ -11,7 +11,7 @@ export default defineConfig({
     rollupOptions: {
       output: { entryFileNames: "hindsight-router.mjs" },
     },
-    ssr: "server/hindsight-router/hindsight-router-server.ts",
+    ssr: "server/domains/hindsight-router/hindsight-router-server.ts",
     target: "node22",
   },
 });

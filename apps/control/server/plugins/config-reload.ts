@@ -1,11 +1,11 @@
 import { definePlugin } from "nitro";
-import { invalidateAuthInstances } from "../auth/better-auth";
+import { invalidateAuthInstances } from "../infra/auth/better-auth";
 import {
   controlConfigPath,
   reloadControlConfig,
   type ControlConfigReloadResult,
-} from "../config/control-config";
-import { createStructuredLogger } from "../observability/structured-logger";
+} from "../infra/config/control-config";
+import { createStructuredLogger } from "../infra/observability/structured-logger";
 
 const logger = createStructuredLogger("control");
 

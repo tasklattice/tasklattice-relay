@@ -4,7 +4,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { hasValidatedEmbeddingModel, type VectorDocument } from "@tali/contracts";
 import { Activity, CheckCircle2, Database, MoreHorizontal, Settings, Trash2 } from "lucide-react";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";
-import { EmbeddingModelSetupNotice } from "@/components/providers/embedding-model-setup-notice";
+import { EmbeddingModelSetupNotice } from "@/features/providers/embedding-model-setup-notice";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";

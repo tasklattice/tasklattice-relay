@@ -22,9 +22,9 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { AccountAvatar } from "@/components/account/account-avatar";
-import { StructuredSystemPromptEditor } from "@/components/agents/structured-system-prompt-editor";
-import { McpBrandIcon, resolveMcpServerBrand } from "@/components/mcp/mcp-brand-icon";
+import { AccountAvatar } from "@/features/account/account-avatar";
+import { StructuredSystemPromptEditor } from "@/features/agents/structured-system-prompt-editor";
+import { McpBrandIcon, resolveMcpServerBrand } from "@/features/mcp/mcp-brand-icon";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkillCardIcon } from "@/routes/$projectId/skills";
 import { DeleteEntitySheet } from "@/components/shared/delete-entity-sheet";

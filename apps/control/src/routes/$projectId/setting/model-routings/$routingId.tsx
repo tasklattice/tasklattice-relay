@@ -16,9 +16,9 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { DeleteModelRoutingSheet } from "@/components/providers/delete-model-routing-sheet";
-import { GatewaySyncStatus } from "@/components/providers/gateway-sync-status";
-import { ProviderIcon } from "@/components/providers/provider-icon";
+import { DeleteModelRoutingSheet } from "@/features/providers/delete-model-routing-sheet";
+import { GatewaySyncStatus } from "@/features/providers/gateway-sync-status";
+import { ProviderIcon } from "@/features/providers/provider-icon";
 import { DataBoundaryLabel } from "@/components/shared/data-boundary-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

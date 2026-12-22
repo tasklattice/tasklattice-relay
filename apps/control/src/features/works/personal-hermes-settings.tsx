@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Database, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AccountAvatar } from "@/components/account/account-avatar";
+import { AccountAvatar } from "@/features/account/account-avatar";
 import { SurfacePanel, SurfacePanelContent, SurfacePanelHeader, SurfacePanelTitle } from "@/components/layout/surface-panel";
 import { ResourceTimestamp } from "@/components/shared/resource-table";
 import { RuntimeStatusBadge } from "@/components/shared/status";

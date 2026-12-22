@@ -22,8 +22,8 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-react";
-import { AccountAvatar } from "@/components/account/account-avatar";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { AccountAvatar } from "@/features/account/account-avatar";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/shared/status";
 import { Badge } from "@/components/ui/badge";

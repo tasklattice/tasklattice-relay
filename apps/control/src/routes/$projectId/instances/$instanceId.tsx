@@ -8,34 +8,34 @@ import { AlertCircle, ArrowRight, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { AgentCreationExperience } from "@/components/agents/agent-creation-experience";
+import { AgentCreationExperience } from "@/features/agents/agent-creation-experience";
 import {
   AgentTerminalDockBar,
   AgentTerminalWorkspace,
   useAgentTerminalWorkspace,
-} from "@/components/agents/agent-terminal-panel";
-import { A2aInstanceDetail } from "@/components/instances/a2a-instance-detail";
-import { AgentLiveLogs } from "@/components/instances/agent-live-logs";
-import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
-import { PublishInstanceCardSheet } from "@/components/instances/publish-instance-card-sheet";
-import { InstanceCapabilitiesTab } from "@/components/instances/instance-capabilities-tab";
-import { InstanceConfigurationTab } from "@/components/instances/instance-configuration-tab";
-import { InstanceHeader } from "@/components/instances/instance-detail-header";
+} from "@/features/agents/agent-terminal-panel";
+import { A2aInstanceDetail } from "@/features/instances/a2a-instance-detail";
+import { AgentLiveLogs } from "@/features/instances/agent-live-logs";
+import { DeleteInstanceSheet } from "@/features/instances/delete-instance-sheet";
+import { PublishInstanceCardSheet } from "@/features/instances/publish-instance-card-sheet";
+import { InstanceCapabilitiesTab } from "@/features/instances/instance-capabilities-tab";
+import { InstanceConfigurationTab } from "@/features/instances/instance-configuration-tab";
+import { InstanceHeader } from "@/features/instances/instance-detail-header";
 import {
   instanceDetailTabs,
   getInstanceAccessState,
   normalizeInstanceDetailTab,
   resolveAvailableInstanceDetailTab,
   type InstanceDetailTab,
-} from "@/components/instances/instance-detail-model";
+} from "@/features/instances/instance-detail-model";
 import {
   InstanceAccessDeniedState,
   InstanceDetailErrorState,
   InstanceDetailSkeleton,
   InstanceNotFoundState,
-} from "@/components/instances/instance-detail-states";
-import { InstanceTabs } from "@/components/instances/instance-detail-tabs";
-import { InstanceOverviewTab } from "@/components/instances/instance-overview-tab";
+} from "@/features/instances/instance-detail-states";
+import { InstanceTabs } from "@/features/instances/instance-detail-tabs";
+import { InstanceOverviewTab } from "@/features/instances/instance-overview-tab";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";

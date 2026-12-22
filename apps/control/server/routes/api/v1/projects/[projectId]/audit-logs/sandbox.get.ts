@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { admissionEvidenceForRequest } from "#server/authorization/authorization-context";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { admissionEvidenceForRequest } from "#server/infra/authorization/authorization-context";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getInstanceService } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

@@ -8,7 +8,7 @@ const SUPPORTED_PLATFORMS = ["claude", "codex", "hermes", "openclaw"];
 
 test("nemoclaw-release.json pins valid NemoClaw, Fabric, and OpenShell revisions", async () => {
   const release = JSON.parse(
-    await readFile(resolve(root, "infra/nemoclaw-release.json"), "utf8"),
+    await readFile(resolve(root, "deploy/nemoclaw-release.json"), "utf8"),
   );
   assert.match(release.version, /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
   assert.match(release.revision, /^[a-f0-9]{40}$/);
@@ -23,7 +23,7 @@ test("nemoclaw-release.json pins valid NemoClaw, Fabric, and OpenShell revisions
 
 test("unified Dockerfile.agent exposes a target and platform label for every supported harness", async () => {
   const dockerfile = await readFile(
-    resolve(root, "infra/docker/agents/Dockerfile.agent"),
+    resolve(root, "deploy/docker/agents/Dockerfile.agent"),
     "utf8",
   );
   for (const platform of SUPPORTED_PLATFORMS) {
@@ -38,14 +38,14 @@ test("unified Dockerfile.agent exposes a target and platform label for every sup
     );
   }
   assert.ok(
-    dockerfile.includes("COPY --chmod=0555 scripts/fabric-runtime.py /usr/local/bin/tali-fabric"),
+    dockerfile.includes("COPY --chmod=0555 runtime/fabric-runtime.py /usr/local/bin/tali-fabric"),
     "Shared stage must install tali-fabric once for all platforms",
   );
 });
 
 test("purify-openclaw.sh verifies required extensions instead of hardcoding total plugin count", async () => {
   const script = await readFile(
-    resolve(root, "infra/docker/agents/scripts/purify-openclaw.sh"),
+    resolve(root, "deploy/docker/agents/scripts/purify-openclaw.sh"),
     "utf8",
   );
   assert.doesNotMatch(script, /manifest_count.*!=\s*"5"/);
@@ -55,7 +55,7 @@ test("purify-openclaw.sh verifies required extensions instead of hardcoding tota
 });
 
 test("fabric-runtime.py preserves public fabric-agent-ctl schema and fast check path", async () => {
-  const runtime = await readFile(resolve(root, "scripts/fabric-runtime.py"), "utf8");
+  const runtime = await readFile(resolve(root, "runtime/fabric-runtime.py"), "utf8");
   assert.ok(runtime.includes("fabric.agent/v1alpha1"));
   assert.ok(runtime.includes("TALI_CODEX_BIN"));
   assert.ok(runtime.includes("TALI_CLAUDE_BIN"));

@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { DepartmentSettingsService } from "#server/departments/department-settings-service";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { DepartmentSettingsService } from "#server/domains/departments/department-settings-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, auth }) => {
   return jsonResponse(

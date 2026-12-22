@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { animate, createScope, stagger, svg } from "animejs";
 import { useTranslation } from "react-i18next";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 
 const hermesPlatform = getAgentPlatformPresentation("hermes");

@@ -68,15 +68,6 @@ export const skillTrustLevels = [
 export const hindsightCodingSkillId = "hindsight-coding-agent";
 
 export const skillCompatibilityTargets = [
-  "pi",
-  "codex",
-  "hermes",
-  "openclaw",
-  "claude-code",
-  "openai",
-] as const;
-
-export const activeSkillCompatibilityTargets = [
   "hermes",
   "openclaw",
   "codex",

@@ -6,7 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 const source = resolve(process.argv[2]);
-const release = JSON.parse(await readFile(new URL("../infra/nemoclaw-release.json", import.meta.url), "utf8"));
+const release = JSON.parse(await readFile(new URL("../deploy/nemoclaw-release.json", import.meta.url), "utf8"));
 const revision = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 if (revision !== release.revision) throw new Error("NemoClaw source does not match the reviewed release revision.");
 const pins = JSON.parse(await readFile(join(source, "versions.json"), "utf8"));

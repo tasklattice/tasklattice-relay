@@ -1,24 +1,24 @@
-import { InstanceService } from "./instances/instance-service";
-import { AgentInstanceDetailService } from "./instances/agent-instance-detail-service";
-import { AgentGardenService } from "./agent-garden/agent-garden-service";
-import { AgentGardenStore } from "./agent-garden/agent-garden-store";
-import { AccessPolicyService } from "./access-policies/access-policy-service";
-import { AccessPolicyStore } from "./access-policies/access-policy-store";
-import { ResourceCatalogService } from "./catalog/resource-catalog-service";
-import { ModelRoutingService } from "./model-routings/model-routing-service";
+import { InstanceService } from "./domains/instances/instance-service";
+import { AgentInstanceDetailService } from "./domains/instances/agent-instance-detail-service";
+import { AgentGardenService } from "./domains/agent-garden/agent-garden-service";
+import { AgentGardenStore } from "./domains/agent-garden/agent-garden-store";
+import { AccessPolicyService } from "./domains/access-policies/access-policy-service";
+import { AccessPolicyStore } from "./domains/access-policies/access-policy-store";
+import { ResourceCatalogService } from "./domains/catalog/resource-catalog-service";
+import { ModelRoutingService } from "./domains/model-routings/model-routing-service";
 import {
   BuiltInRuntimePolicyCatalogSource,
   RuntimePolicyService,
-} from "./runtime-policies/runtime-policy-service";
-import { ProjectStore } from "./projects/project-store";
-import { CostService } from "./providers/cost-service";
-import { LiteLLMClient } from "./providers/litellm-client";
-import { ProviderService } from "./providers/provider-service";
-import { ProjectService, type ProjectRole } from "./projects/project-service";
-import { projectRoleFromBuiltinRole } from "./projects/project-access";
-import { ProjectQuotaService } from "./quotas/project-quota-service";
-import { AuditLogService } from "./audit-logs/audit-log-service";
-import { ProjectOverviewService } from "./overview/project-overview-service";
+} from "./domains/runtime-policies/runtime-policy-service";
+import { ProjectStore } from "./domains/projects/project-store";
+import { CostService } from "./domains/providers/cost-service";
+import { LiteLLMClient } from "./domains/providers/litellm-client";
+import { ProviderService } from "./domains/providers/provider-service";
+import { ProjectService, type ProjectRole } from "./domains/projects/project-service";
+import { projectRoleFromBuiltinRole } from "./domains/projects/project-access";
+import { ProjectQuotaService } from "./domains/quotas/project-quota-service";
+import { AuditLogService } from "./domains/audit-logs/audit-log-service";
+import { ProjectOverviewService } from "./domains/overview/project-overview-service";
 import type {
   ProjectCapability,
   ResourceRelation,
@@ -26,15 +26,15 @@ import type {
 import {
   ProjectAdmissionService,
   type AdmissionResult,
-} from "./authorization/admission-control";
+} from "./infra/authorization/admission-control";
 import {
   appendAdmissionEvidence,
   isProjectAdmissionComplete,
-} from "./authorization/authorization-context";
-import { requireDepartmentAdministrator } from "./departments/department-access";
-import { MemoryRepository } from "./memories/memory-repository";
-import { MemoryService } from "./memories/memory-service";
-import { RuntimeInventoryService } from "./runtime-inventory/runtime-inventory-service";
+} from "./infra/authorization/authorization-context";
+import { requireDepartmentAdministrator } from "./domains/departments/department-access";
+import { MemoryRepository } from "./domains/memories/memory-repository";
+import { MemoryService } from "./domains/memories/memory-service";
+import { RuntimeInventoryService } from "./domains/runtime-inventory/runtime-inventory-service";
 
 interface ProjectServices {
   store: ProjectStore;

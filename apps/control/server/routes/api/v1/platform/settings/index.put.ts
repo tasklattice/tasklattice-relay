@@ -1,9 +1,9 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { updatePlatformSettingsSchema } from "@tali/contracts";
-import { requirePlatformAdministrator } from "#server/auth/auth";
-import { jsonResponse } from "#server/http/responses";
-import { PlatformSettingsService } from "#server/platform/platform-settings-service";
-import { NemoClawRunnerClient } from "#server/runtime/nemoclaw-runner-client";
+import { requirePlatformAdministrator } from "#server/infra/auth/auth";
+import { jsonResponse } from "#server/infra/http/responses";
+import { PlatformSettingsService } from "#server/domains/platform/platform-settings-service";
+import { NemoClawRunnerClient } from "#server/domains/runtime/nemoclaw-runner-client";
 
 export default defineControlRoute(async ({ event }) => {
   const principal = await requirePlatformAdministrator(

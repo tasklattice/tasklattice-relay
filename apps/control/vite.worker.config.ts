@@ -14,7 +14,7 @@ export default defineConfig({
         entryFileNames: "control-worker.mjs",
       },
     },
-    ssr: "server/workers/control-worker.ts",
+    ssr: "server/domains/workers/control-worker.ts",
     target: "node22",
   },
   ssr: {

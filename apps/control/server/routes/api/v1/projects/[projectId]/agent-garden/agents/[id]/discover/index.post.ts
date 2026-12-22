@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { ResourceOperationService } from "#server/projects/resource-operation-service";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { ResourceOperationService } from "#server/domains/projects/resource-operation-service";
+import { jsonResponse } from "#server/infra/http/responses";
 import {
   getAgentGardenService,
   requireProjectRole,

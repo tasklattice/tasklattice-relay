@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { useAuth } from "@/features/auth/auth-provider";
 import {
   AppSidebarBrandLink,
   AppSidebarUtilityFooter,

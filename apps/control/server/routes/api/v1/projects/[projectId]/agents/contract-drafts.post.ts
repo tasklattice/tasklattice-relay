@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { z } from "zod";
-import { ExpertAgentContractDraftService } from "#server/expert-agents/expert-agent-contract-draft-service";
-import { jsonResponse } from "#server/http/responses";
+import { ExpertAgentContractDraftService } from "#server/domains/expert-agents/expert-agent-contract-draft-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 const schema = z.object({ intention: z.string().trim().min(20).max(12_000) }).strict();
 

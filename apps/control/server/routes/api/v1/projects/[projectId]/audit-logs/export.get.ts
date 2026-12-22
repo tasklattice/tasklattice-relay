@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import {
   createAuditLogCsv,
   parseAuditLogQuery,
-} from "#server/audit-logs/audit-log-http";
+} from "#server/domains/audit-logs/audit-log-http";
 import {
   getAuditLogService,
   requireProjectRole,

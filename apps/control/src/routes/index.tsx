@@ -1,6 +1,6 @@
 import { Navigate, createFileRoute } from "@tanstack/react-router";
 import { LoaderCircle } from "lucide-react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { useAuth } from "@/features/auth/auth-provider";
 import { BrandLogo } from "@/components/brand/brand-logo";
 
 export const Route = createFileRoute("/")({ component: ControlEntry });

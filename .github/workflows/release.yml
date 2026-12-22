@@ -87,32 +87,32 @@ jobs:
       matrix:
         include:
           - image: tali-control
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: control
             architecture: amd64
             runner: ubuntu-24.04
           - image: tali-control
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: control
             architecture: arm64
             runner: ubuntu-24.04-arm
           - image: tali-project-agent-runtime
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: expert-agent-runtime
             architecture: amd64
             runner: ubuntu-24.04
           - image: tali-project-agent-runtime
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: expert-agent-runtime
             architecture: arm64
             runner: ubuntu-24.04-arm
           - image: tali-builtin-agent
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: tali-builtin-agent
             architecture: amd64
             runner: ubuntu-24.04
           - image: tali-builtin-agent
-            dockerfile: infra/docker/Dockerfile
+            dockerfile: deploy/docker/Dockerfile
             target: tali-builtin-agent
             architecture: arm64
             runner: ubuntu-24.04-arm

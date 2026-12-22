@@ -19,7 +19,7 @@ Agent records, sessions or workspaces.
 | OpenClaw | `2026.9.34` (upstream Fabric lock) |
 | Hermes Hindsight plugin | `1.2.3`, `d952b6e655fccab4581ee0722b51c5f103873d12` |
 
-`infra/nemoclaw-release.json` records the immutable cohort. The source preparer
+`deploy/nemoclaw-release.json` records the immutable cohort. The source preparer
 checks the upstream release manifest and all downloaded asset hashes before
 building. The official Fabric catalog is exported and embedded during the
 build. The old Debian certificate pin patch is no longer used.

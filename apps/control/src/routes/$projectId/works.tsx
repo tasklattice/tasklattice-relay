@@ -1,6 +1,6 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { z } from "zod";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import { hermesChatRoute } from "@/features/works/hermes-chat-route";
 import { WorkPage } from "@/features/works/work-page";
 export const Route = createFileRoute("/$projectId/works")({

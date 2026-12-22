@@ -5,7 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import {
-  activeSkillCompatibilityTargets,
+  skillCompatibilityTargets,
   skillCategories,
   skillTrustLevels,
   type CreateSkillDefinitionInput,
@@ -122,8 +122,6 @@ const compatibilityLabels = {
   hermes: "Hermes",
   openclaw: "OpenClaw",
   "claude-code": "Claude Code",
-  openai: "OpenAI",
-  pi: "Pi",
   codex: "Codex",
 } satisfies Record<SkillCompatibilityTarget, string>;
 
@@ -212,7 +210,7 @@ function SkillCatalog() {
   const [uploadVersion, setUploadVersion] = useState("");
   const [uploadCategory, setUploadCategory] = useState<SkillDefinition["category"]>("Developer Tools");
   const [uploadTrustLevel, setUploadTrustLevel] = useState<"TRUSTED_SOURCE" | "UNSAFE">("TRUSTED_SOURCE");
-  const [uploadCompatibleAgents, setUploadCompatibleAgents] = useState<SkillCompatibilityTarget[]>([...activeSkillCompatibilityTargets]);
+  const [uploadCompatibleAgents, setUploadCompatibleAgents] = useState<SkillCompatibilityTarget[]>([...skillCompatibilityTargets]);
   const [uploadError, setUploadError] = useState("");
 
   const [registryUrl, setRegistryUrl] = useState("");
@@ -264,7 +262,7 @@ function SkillCatalog() {
   );
   const compatibilityOptions = useMemo(
     () =>
-      activeSkillCompatibilityTargets.map((target) => ({
+      skillCompatibilityTargets.map((target) => ({
         target,
         count: items.filter((skill) => skill.compatibleAgents.includes(target)).length,
       })),
@@ -325,7 +323,7 @@ function SkillCatalog() {
         registryUrl: registryUrl.trim(),
         ...(skillNames.length ? { skillNames } : {}),
         trustLevel: registryTrustLevel,
-        compatibleAgents: [...activeSkillCompatibilityTargets],
+        compatibleAgents: [...skillCompatibilityTargets],
       });
     },
     onSuccess: async (result) => {
@@ -424,7 +422,7 @@ function SkillCatalog() {
     setUploadVersion("");
     setUploadCategory("Developer Tools");
     setUploadTrustLevel("TRUSTED_SOURCE");
-    setUploadCompatibleAgents([...activeSkillCompatibilityTargets]);
+    setUploadCompatibleAgents([...skillCompatibilityTargets]);
     setUploadError("");
     setUploadOpen(true);
     setNotice("");
@@ -720,7 +718,7 @@ function SkillCatalog() {
             <fieldset className="space-y-2">
               <legend className="flex items-center gap-1 text-sm font-medium">Agent compatibility <RequiredMark /></legend>
               <div className="flex flex-wrap gap-2">
-                {activeSkillCompatibilityTargets.map((target) => {
+                {skillCompatibilityTargets.map((target) => {
                   const active = draft.compatibleAgents.includes(target);
                   return (
                     <button
@@ -834,7 +832,7 @@ function SkillCatalog() {
           <fieldset className="space-y-2">
             <legend className="flex items-center gap-1 text-sm font-medium">Compatible Harnesses <RequiredMark /></legend>
             <div className="flex flex-wrap gap-2">
-              {activeSkillCompatibilityTargets.map((target) => {
+              {skillCompatibilityTargets.map((target) => {
                 const active = uploadCompatibleAgents.includes(target);
                 return (
                   <button
@@ -1067,7 +1065,7 @@ function SkillCard({
   onDetails: () => void;
   skill: SkillDefinition;
 }) {
-  const activeTargets = activeSkillCompatibilityTargets.filter((target) =>
+  const activeTargets = skillCompatibilityTargets.filter((target) =>
     skill.compatibleAgents.includes(target),
   );
   const authorLabel = compactSkillAuthor(skill.author);
@@ -1178,7 +1176,7 @@ function SkillDetailBody({
   const provenance = resolveSkillProvenance(skill);
   const assurance = getSkillAssurance(skill.trustLevel);
   const verifiedBundle = hasVerifiedArtifact(skill);
-  const activeTargets = activeSkillCompatibilityTargets.filter((target) =>
+  const activeTargets = skillCompatibilityTargets.filter((target) =>
     skill.compatibleAgents.includes(target),
   );
   const [copiedDigest, setCopiedDigest] = useState(false);

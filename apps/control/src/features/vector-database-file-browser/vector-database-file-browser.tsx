@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { getVectorStoreProvider, VectorStoreProviderIcon } from "@/components/knowledge/vector-store-provider";
+import { getVectorStoreProvider, VectorStoreProviderIcon } from "@/features/knowledge/vector-store-provider";
 import {
   DropdownMenu,
   DropdownMenuContent,

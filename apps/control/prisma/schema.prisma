@@ -1,6 +1,6 @@
 generator client {
   provider   = "prisma-client"
-  output     = "../server/generated/prisma"
+  output     = "../server/infra/generated/prisma"
   engineType = "client"
   runtime    = "nodejs"
 }

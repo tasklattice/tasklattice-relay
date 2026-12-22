@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { createModelRoutingSchema } from "@tali/contracts";
-import { getDepartmentInferenceServices } from "#server/departments/department-inference-service";
-import { jsonResponse } from "#server/http/responses";
+import { getDepartmentInferenceServices } from "#server/domains/departments/department-inference-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, auth }) => {
   const departmentId = event.context.params?.departmentId ?? "";

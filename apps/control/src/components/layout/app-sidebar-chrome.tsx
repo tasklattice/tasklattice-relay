@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { AccountMenu } from "@/components/account/account-menu";
-import { useAccessContext } from "@/components/auth/access-context-provider";
-import type { AuthUser } from "@/components/auth/auth-provider";
+import { AccountMenu } from "@/features/account/account-menu";
+import { useAccessContext } from "@/features/auth/access-context-provider";
+import type { AuthUser } from "@/features/auth/auth-provider";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { SidebarFooter, useSidebar } from "@/components/ui/sidebar";
 

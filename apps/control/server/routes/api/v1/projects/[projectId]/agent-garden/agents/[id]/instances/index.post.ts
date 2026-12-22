@@ -1,11 +1,11 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import {
   K8S_DNS_LABEL_MAX_LENGTH,
   createK8sResourceNameSchema,
 } from "@tali/contracts";
-import { ResourceOperationService } from "#server/projects/resource-operation-service";
+import { ResourceOperationService } from "#server/domains/projects/resource-operation-service";
 import { z } from "zod";
-import { jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/infra/http/responses";
 import {
   getAgentGardenService,
   requireProjectRole,

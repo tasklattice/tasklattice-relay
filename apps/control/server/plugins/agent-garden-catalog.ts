@@ -1,9 +1,9 @@
 import { definePlugin } from "nitro";
-import { createStructuredLogger, serializeError } from "../observability/structured-logger";
-import { seedAgentCatalogForExistingProjects } from "../agent-garden/seed-agent-catalog";
-import { DEFAULT_K8S_READONLY_PROJECT_ID } from "../agent-garden/k8s-readonly-codex-seed";
-import { triggerProjectBuiltinReconcile } from "../projects/project-reconciler";
-import { prisma } from "../db/prisma";
+import { createStructuredLogger, serializeError } from "../infra/observability/structured-logger";
+import { seedAgentCatalogForExistingProjects } from "../domains/agent-garden/seed-agent-catalog";
+import { DEFAULT_K8S_READONLY_PROJECT_ID } from "../domains/agent-garden/k8s-readonly-codex-seed";
+import { triggerProjectBuiltinReconcile } from "../domains/projects/project-reconciler";
+import { prisma } from "../infra/db/prisma";
 
 const logger = createStructuredLogger("control");
 

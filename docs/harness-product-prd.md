@@ -1575,7 +1575,7 @@ Relay 的方案进一步负责工作目标、专家上下文、任务依赖和�
 | [Agent Developer 架构](agent-developer-architecture.md) | Agent 定义、评估、不可变 Version、运行 Instance 有明确边界 | 保留内部快照和可追溯性，个人用户不必手工完成 Publish 与 Release |
 | [Project Runtime Bridge](project-agent-runtime-bridge.md) | Hermes 是默认 Supervisor，已有计划与 Kanban；Bridge 负责 Project 发现与委派，不维护计划 | 先复用 Supervisor 与真实委派，桌面图读取同一权威状态；新的持久化与程序控制需要独立扩展验证 |
 | [LangGraph Runtime](../apps/expert-agent-runtime/src/langgraph-playbook-runtime.ts) | 已有具体 Playbook 的 StateGraph 编译、节点超时、取消和有限重试代码 | 复用具体 Agent 执行库需验证打包和恢复；不据此预设新平台规划器 |
-| [运行能力目录](../apps/control/server/runtime-bridge/project-agent-runtime-service.ts)与[Hermes A2A 插件](../runtime-integrations/hermes-a2a-plugin/__init__.py) | 代码根据 Project 与 Coordinator 投影可调用专家及描述；插件有发现、调用与 Kanban task_id 关联 | 规划先依据真实就绪专家，逐 Skill 强制执行和远程长任务追踪继续按当前支持范围验证 |
+| [运行能力目录](../apps/control/server/runtime-bridge/project-agent-runtime-service.ts)与[Hermes A2A 插件](../runtime/integrations/hermes-a2a-plugin/__init__.py) | 代码根据 Project 与 Coordinator 投影可调用专家及描述；插件有发现、调用与 Kanban task_id 关联 | 规划先依据真实就绪专家，逐 Skill 强制执行和远程长任务追踪继续按当前支持范围验证 |
 | [Model Routings](model-routing.md) | LiteLLM 负责候选选择、路由、重试等；Relay 负责绑定、实例密钥和归因；合规域失败关闭 | 新内核需要明确承接这些职责，企业迁移不得损失隔离和域约束 |
 | [Provider registration](provider-registration.md) | 有模型验证、幂等回执和失败补偿语义 | 新连接流程保留验证与回执；删除 LiteLLM 远程资源管理后仍需处理未知提交结果 |
 | [Durable Memory 安全模型](durable-memory-security.md) | 当前企业 Memory 跨 Control、Worker、Hindsight 与 PostgreSQL，已有 Project 范围身份、脱敏、审计和验证删除 | 个人与企业都提供完整 Memory 产品；桌面采用本机适配器，企业保留受控服务，不能把部署实现差异当作功能缺失 |

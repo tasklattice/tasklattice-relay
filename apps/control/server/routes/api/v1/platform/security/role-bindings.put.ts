@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { replaceExternalRoleBindingsSchema } from "@tali/contracts";
-import { requirePlatformAdministrator } from "#server/auth/auth";
-import { ExternalRoleBindingService } from "#server/auth/external-role-bindings";
-import { jsonResponse } from "#server/http/responses";
+import { requirePlatformAdministrator } from "#server/infra/auth/auth";
+import { ExternalRoleBindingService } from "#server/infra/auth/external-role-bindings";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event }) => {
   const principal = await requirePlatformAdministrator(

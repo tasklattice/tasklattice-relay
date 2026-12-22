@@ -1,8 +1,8 @@
 import { defineHandler } from "nitro";
-import { databaseHealth } from "#server/db/prisma";
-import { jsonResponse } from "#server/http/responses";
-import { controlConfigStatus } from "#server/config/control-config";
-import { originContract, resolveBrowserOrigin } from "#server/http/request-origin";
+import { databaseHealth } from "#server/infra/db/prisma";
+import { jsonResponse } from "#server/infra/http/responses";
+import { controlConfigStatus } from "#server/infra/config/control-config";
+import { originContract, resolveBrowserOrigin } from "#server/infra/http/request-origin";
 
 export default defineHandler(async (event) => {
   const contract = originContract();

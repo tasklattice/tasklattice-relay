@@ -1,9 +1,9 @@
 import { definePlugin } from "nitro";
-import { accessLogRecord } from "../http/access-log";
-import { getControlConfig } from "../config/control-config";
-import { originContract } from "../http/request-origin";
-import { controlRequestId } from "../observability/request-diagnostics";
-import { createStructuredLogger, serializeError } from "../observability/structured-logger";
+import { accessLogRecord } from "../infra/http/access-log";
+import { getControlConfig } from "../infra/config/control-config";
+import { originContract } from "../infra/http/request-origin";
+import { controlRequestId } from "../infra/observability/request-diagnostics";
+import { createStructuredLogger, serializeError } from "../infra/observability/structured-logger";
 
 const logger = createStructuredLogger("control");
 

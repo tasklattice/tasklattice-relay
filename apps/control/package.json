@@ -5,7 +5,6 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev:ui-review": "vite --config vite.ui-review.config.ts --open /ui-review.html",
     "db:generate": "prisma generate --config prisma.config.ts",
     "db:migrate": "prisma migrate deploy --config prisma.config.ts",
     "db:seed-skills": "node prisma/seed-built-in-skills.mjs",
@@ -20,11 +19,11 @@
     "reconcile:project-runtime": "node .output/tools/project-runtime-reconcile.mjs",
     "pretest": "npm run db:generate && npm run validate:migrations",
     "test": "vitest run --config vitest.config.ts",
-    "test:hindsight:live": "vitest run --config vitest.config.ts server/memories/hindsight-memory-provider.live.test.ts",
-    "test:docling-vector:live": "vitest run --config vitest.config.ts server/catalog/docling-vector-database.live.test.ts",
+    "test:hindsight:live": "vitest run --config vitest.config.ts server/domains/memories/hindsight-memory-provider.live.test.ts",
+    "test:docling-vector:live": "vitest run --config vitest.config.ts server/domains/catalog/docling-vector-database.live.test.ts",
     "pretypecheck": "npm run db:generate && npm run validate:migrations",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev:work-worker": "node --import tsx server/works/work-worker-main.ts"
+    "dev:work-worker": "node --import tsx server/domains/works/work-worker-main.ts"
   },
   "dependencies": {
     "@blobatar/react": "^2.2.0",

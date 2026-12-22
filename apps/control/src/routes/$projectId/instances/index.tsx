@@ -28,16 +28,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AccountAvatar } from "@/components/account/account-avatar";
-import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AccountAvatar } from "@/features/account/account-avatar";
+import { AgentGardenIcon } from "@/features/agent-garden/agent-garden-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import {
   CREATE_INSTANCE_STEP_SLUGS,
   CreateInstanceSheet,
   parseCreateInstanceStep,
-} from "@/components/agents/create-instance-sheet";
-import { resolveProvisioningState } from "@/components/agents/provisioning-state";
-import { DeleteInstanceSheet } from "@/components/instances/delete-instance-sheet";
+} from "@/features/agents/create-instance-sheet";
+import { resolveProvisioningState } from "@/features/agents/provisioning-state";
+import { DeleteInstanceSheet } from "@/features/instances/delete-instance-sheet";
 import {
   INSTANCE_COLUMNS_STORAGE_KEY,
   defaultHiddenInstanceColumns,
@@ -45,7 +45,7 @@ import {
   parseHiddenInstanceColumns,
   toggleHiddenInstanceColumn,
   type InstanceListColumnId,
-} from "@/components/instances/instance-list-columns";
+} from "@/features/instances/instance-list-columns";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";

@@ -22,9 +22,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { AuthUser } from "@/components/auth/auth-provider";
-import { useAuth } from "@/components/auth/auth-provider";
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import type { AuthUser } from "@/features/auth/auth-provider";
+import { useAuth } from "@/features/auth/auth-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 import {
   AppSidebarBrandLink,
   AppSidebarUtilityFooter,
@@ -61,8 +61,8 @@ import { WorkspaceHeader } from "@/components/layout/workspace-header";
 import { WorksSidebarSlot } from "@/components/layout/works-sidebar-slot";
 import { hermesChatRoute, hermesConversationId } from "@/features/works/hermes-chat-route";
 import { PersonalHermesChat } from "@/features/works/personal-hermes-chat";
-import { CreateProjectSheet } from "@/components/project/create-project-sheet";
-import { ProjectSwitcher } from "@/components/project/project-switcher";
+import { CreateProjectSheet } from "@/features/project/create-project-sheet";
+import { ProjectSwitcher } from "@/features/project/project-switcher";
 import type { BuiltinRoleId } from "@tali/contracts";
 import {
   Toast,

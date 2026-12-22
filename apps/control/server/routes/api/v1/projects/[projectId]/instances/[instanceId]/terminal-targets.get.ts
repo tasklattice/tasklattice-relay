@@ -1,9 +1,9 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { jsonResponse, problemResponse } from "#server/http/responses";
-import { runtimeStatusFromHealth } from "#server/runtime/runtime-status";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
+import { runtimeStatusFromHealth } from "#server/domains/runtime/runtime-status";
 import { getInstanceService } from "#server/services";
-import { terminalTargetsForAgent } from "#server/terminal/terminal-targets";
+import { terminalTargetsForAgent } from "#server/domains/terminal/terminal-targets";
 
 export default defineControlRoute(async ({ event }) => {
   const { instanceId: id } = instanceParamsSchema.parse(event.context.params);

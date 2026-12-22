@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
-import { createAgentUiSession } from "#server/agent-ui/access";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { createAgentUiSession } from "#server/domains/agent-ui/access";
+import { errorResponse, jsonResponse } from "#server/infra/http/responses";
 export default defineHandler(async (event) => {
   try {
     const { projectId = "", instanceId = "" } = event.context.params ?? {};

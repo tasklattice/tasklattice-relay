@@ -3,7 +3,7 @@ set -euo pipefail
 
 control_public_url="${CONTROL_PUBLIC_URL:?CONTROL_PUBLIC_URL is required}"
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-projects_file="${CONTROL_DEVELOPMENT_PROJECTS_FILE:-$repository_root/config/development-projects.json}"
+projects_file="${CONTROL_DEVELOPMENT_PROJECTS_FILE:-$repository_root/deploy/config/development-projects.json}"
 
 for command_name in curl jq; do
   if ! command -v "$command_name" >/dev/null 2>&1; then

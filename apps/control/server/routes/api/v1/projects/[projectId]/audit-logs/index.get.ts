@@ -1,10 +1,10 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
 import {
   getAuditLogService,
   requireProjectRole,
 } from "#server/services";
-import { parseAuditLogQuery } from "#server/audit-logs/audit-log-http";
+import { parseAuditLogQuery } from "#server/domains/audit-logs/audit-log-http";
 
 export default defineControlRoute(async ({ event }) => {
   await requireProjectRole(event.req, ["admin", "auditor"]);

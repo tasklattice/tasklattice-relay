@@ -1,12 +1,12 @@
 import { runTelemetryEventSchema } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { errorResponse, jsonResponse, problemResponse } from "#server/http/responses";
-import { ProjectStore } from "#server/projects/project-store";
-import { RunService } from "#server/runs/run-service";
+import { errorResponse, jsonResponse, problemResponse } from "#server/infra/http/responses";
+import { ProjectStore } from "#server/domains/projects/project-store";
+import { RunService } from "#server/domains/runs/run-service";
 import {
   runTelemetryBearerToken,
   verifyRunTelemetryToken,
-} from "#server/runs/run-telemetry-token";
+} from "#server/domains/runs/run-telemetry-token";
 
 export default defineHandler(async (event) => {
   let claims;

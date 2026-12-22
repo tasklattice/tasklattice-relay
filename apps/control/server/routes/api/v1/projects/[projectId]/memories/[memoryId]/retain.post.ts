@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
-import { memoryIdFromParams } from "#server/memories/memory-http";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
+import { memoryIdFromParams } from "#server/domains/memories/memory-http";
 import { getMemoryService } from "#server/services";
-import { retainSchema } from "#server/memories/memory-interaction-schemas";
+import { retainSchema } from "#server/domains/memories/memory-interaction-schemas";
 
 export default defineControlRoute(async ({ event, auth: session }) => {
   const memoryId = memoryIdFromParams(event.context.params);

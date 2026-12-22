@@ -1,9 +1,9 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
-import { ProblemError } from "#server/http/problem-error";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
+import { ProblemError } from "#server/infra/http/problem-error";
 import { getAgentGardenService } from "#server/services";
-import { buildDifyAgentCard, difyBridgePaths } from "#server/agent-garden/dify-bridge";
-import { getControlConfig } from "#server/config/control-config";
+import { buildDifyAgentCard, difyBridgePaths } from "#server/domains/agent-garden/dify-bridge";
+import { getControlConfig } from "#server/infra/config/control-config";
 
 export default defineControlRoute(async ({ event }) => {
   const projectId = event.context.params?.projectId ?? "";

@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { memoryBindingCreateInputSchema } from "@tali/contracts";
-import { jsonResponse } from "#server/http/responses";
-import { assertDurableMemoryAvailableForProject } from "#server/memories/durable-memory-feature";
-import { memoryIdFromParams, requiredIdempotencyKey } from "#server/memories/memory-http";
+import { jsonResponse } from "#server/infra/http/responses";
+import { assertDurableMemoryAvailableForProject } from "#server/domains/memories/durable-memory-feature";
+import { memoryIdFromParams, requiredIdempotencyKey } from "#server/domains/memories/memory-http";
 import { getMemoryService, getProjectStore } from "#server/services";
 
 export default defineControlRoute(async ({ event, actorId }) => {

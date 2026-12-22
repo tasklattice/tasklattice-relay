@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Building2, Eye, EyeOff, LoaderCircle, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { useAuth } from "@/components/auth/auth-provider";
+import { useAuth } from "@/features/auth/auth-provider";
 import { BrandMark } from "@/components/brand/brand-logo";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { Button } from "@/components/ui/button";

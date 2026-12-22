@@ -4,14 +4,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 
-const agentId = "a2a-pull-request-risk-scanner";
+const agentId = "echo-agent";
 const marker = `A2A-INTEGRATION-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 const port = await reservePort();
 const baseUrl = `http://127.0.0.1:${port}`;
 const output = [];
 const server = spawn(
   process.execPath,
-  ["apps/example-mcp-server/dist/index.js", "a2a", agentId],
+  ["apps/builtin-agents/dist/index.js", "a2a", agentId],
   {
     cwd: process.cwd(),
     env: {
@@ -39,7 +39,7 @@ import os
 import sys
 from pathlib import Path
 
-path = Path("runtime-integrations/hermes-a2a-plugin/client.py").resolve()
+path = Path("runtime/integrations/hermes-a2a-plugin/client.py").resolve()
 spec = importlib.util.spec_from_file_location("tali_hermes_a2a_client", path)
 client = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = client
@@ -47,23 +47,16 @@ spec.loader.exec_module(client)
 
 base_url = os.environ["TALI_A2A_INTEGRATION_URL"]
 marker = os.environ["TALI_A2A_MARKER"]
-peer = client.parse_peer("risk-scanner", {
+peer = client.parse_peer("echo-agent", {
     "url": base_url,
     "card_url": base_url + "/.well-known/agent-card.json",
     "timeout": 10,
-    "capabilities": ["scan-pull-request-risk"],
+    "capabilities": ["echo"],
 })
 card = client.discover_agent(peer)
-result = client.send_message(peer, "\\n".join([
-    "diff --git a/docs/" + marker + ".md b/docs/" + marker + ".md",
-    "--- /dev/null",
-    "+++ b/docs/" + marker + ".md",
-    "@@ -0,0 +1 @@",
-    "+A deterministic release note.",
-]))
-assert card["name"] == "Pull Request Risk Scanner"
+result = client.send_message(peer, "verify " + marker)
+assert card["name"] == "TaskLattice Built-in A2A (echo-agent)"
 assert card["supportedInterfaces"][0]["protocolBinding"] == "JSONRPC"
-assert "Risk: LOW" in result["text"], result["text"]
 assert marker in result["text"]
 print(json.dumps({
     "agent": card["name"],

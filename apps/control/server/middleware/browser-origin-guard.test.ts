@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { developmentControlConfig, setControlConfigForTests } from "../config/control-config";
+import { developmentControlConfig, setControlConfigForTests } from "../infra/config/control-config";
 import originGuard from "./browser-origin-guard";
 
 const guard = originGuard as unknown as

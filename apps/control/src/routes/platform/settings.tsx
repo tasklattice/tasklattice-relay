@@ -6,7 +6,7 @@ import {
   Box, Building2, CheckCircle2, Container, Mail, Network,
   RefreshCw, ServerCog, Shield, ShieldAlert, ShieldCheck, Users,
 } from "lucide-react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { useAuth } from "@/features/auth/auth-provider";
 import {
   ContextSettingsMobileNavigation,
   ContextSettingsSidebar,
@@ -18,13 +18,13 @@ import {
   ModelProviderSettings,
   RuntimeImagesSettings,
   SandboxSettings,
-} from "@/components/platform-settings/infrastructure-and-runtime-tabs";
+} from "@/features/platform/infrastructure-and-runtime-tabs";
 import {
   DepartmentsSettings,
   PeopleSettings,
   RolePresetsSettings,
-} from "@/components/platform-settings/organization-and-roles-tabs";
-import { EmailSettings, SecuritySettings } from "@/components/platform-settings/security-and-email-tabs";
+} from "@/features/platform/organization-and-roles-tabs";
+import { EmailSettings, SecuritySettings } from "@/features/platform/security-and-email-tabs";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/hooks/use-project";
 import { getPlatformSettings, platformSettingsQueryKey, updatePlatformSettings } from "@/services/platform-settings";

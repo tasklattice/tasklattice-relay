@@ -22,7 +22,7 @@ try {
   // Suites share the database's built-in role catalog bootstrap. Keep files
   // serial; concurrency within each regression test remains intentional.
   process.stdout.write(run("npx", ["vitest", "run", "--config", "vitest.config.ts", "--no-file-parallelism",
-    "server/projects/project-initialization.postgres.test.ts", "server/projects/project-reinitialize.postgres.test.ts"],
+    "server/domains/projects/project-initialization.postgres.test.ts", "server/domains/projects/project-reinitialize.postgres.test.ts"],
     { cwd: "apps/control", env: { ...process.env, ASYNC_PROJECT_DATABASE_URL: url } }));
 } finally {
   try { run("docker", ["rm", "-f", name], { stdio: "ignore" }); } catch { /* absent */ }

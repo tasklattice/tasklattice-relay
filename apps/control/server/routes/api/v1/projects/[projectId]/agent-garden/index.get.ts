@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getAgentGardenService } from "#server/services";
-import { ownerFilterForCapability } from "#server/authorization/authorization-context";
+import { ownerFilterForCapability } from "#server/infra/authorization/authorization-context";
 
 export default defineControlRoute(async ({ event }) => {
   return jsonResponse(

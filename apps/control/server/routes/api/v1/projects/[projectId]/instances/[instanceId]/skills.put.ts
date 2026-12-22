@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { z } from "zod";
-import { jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/infra/http/responses";
 import {
   getInstanceService,
   requireProjectRole,

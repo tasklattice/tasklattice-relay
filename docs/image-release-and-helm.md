@@ -6,13 +6,13 @@ TaskLattice Relay publishes **seven first-party images**:
 
 | Image | Build entry point | Purpose | Published architectures |
 | --- | --- | --- | --- |
-| `tali-control` | `infra/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime | amd64, arm64 |
-| `tali-builtin-agent` | `infra/docker/Dockerfile`, target `tali-builtin-agent` | Multi-mode MCP and managed built-in A2A Agent runtime | amd64, arm64 |
-| `tali-agent-hermes` | The same script (`hermes`) + `infra/docker/agents/Dockerfile.agent` (`--target hermes`) | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
-| `tali-agent-codex` | The same script (`codex`) + `infra/docker/agents/Dockerfile.agent` (`--target codex`) | Codex Fabric console | amd64, arm64 |
-| `tali-agent-claude` | The same script (`claude`) + `infra/docker/agents/Dockerfile.agent` (`--target claude`) | Claude Code Fabric console | amd64, arm64 |
-| `tali-agent-openclaw` | The same script (`openclaw`) + `infra/docker/agents/Dockerfile.agent` (`--target openclaw`) | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
-| `tali-project-agent-runtime` | `infra/docker/Dockerfile`, target `expert-agent-runtime` | Runs published Project Agent versions as A2A services | amd64, arm64 |
+| `tali-control` | `deploy/docker/Dockerfile`, target `control` | Web UI, REST/WebSocket API, Control Worker, and embedded OpenShell runtime | amd64, arm64 |
+| `tali-builtin-agent` | `deploy/docker/Dockerfile`, target `tali-builtin-agent` | Multi-mode MCP and managed built-in A2A Agent runtime | amd64, arm64 |
+| `tali-agent-hermes` | The same script (`hermes`) + `deploy/docker/agents/Dockerfile.agent` (`--target hermes`) | Dynamic Sandbox for the Hermes Agent | amd64, arm64 |
+| `tali-agent-codex` | The same script (`codex`) + `deploy/docker/agents/Dockerfile.agent` (`--target codex`) | Codex Fabric console | amd64, arm64 |
+| `tali-agent-claude` | The same script (`claude`) + `deploy/docker/agents/Dockerfile.agent` (`--target claude`) | Claude Code Fabric console | amd64, arm64 |
+| `tali-agent-openclaw` | The same script (`openclaw`) + `deploy/docker/agents/Dockerfile.agent` (`--target openclaw`) | OpenClaw Fabric Web UI & TUI | amd64, arm64 |
+| `tali-project-agent-runtime` | `deploy/docker/Dockerfile`, target `expert-agent-runtime` | Runs published Project Agent versions as A2A services | amd64, arm64 |
 
 Runtime dependencies include PostgreSQL, LiteLLM, Docling, Hindsight, the Agent
 Sandbox controller, and the OpenShell gateway, supervisor and trusted Sandbox
@@ -36,7 +36,7 @@ pinned image from Docker when available, pulls it when missing, and sets the
 `:dev` tag before deploying the Helm dev profile.
 
 Both Agent images use the immutable NemoClaw v0.1.0-rc.7/Fabric/OpenShell
-cohort in `infra/nemoclaw-release.json`. Image assets are downloaded and checked
+cohort in `deploy/nemoclaw-release.json`. Image assets are downloaded and checked
 against upstream SHA-256 digests. The official Fabric Dockerfile exports its
 catalog first, then embeds the matching catalog in the labeled image. Thin Relay
 wrappers add `tali-fabric`, resource plugins and build-time Memory dependencies.
@@ -60,7 +60,7 @@ Every Agent build pipeline follows the same layering convention:
 ```text
 selected upstream source tag + selected base image tag
   -> tali-agent-<agent>-upstream:<release> (build-time only)
-  -> infra/docker/agents/Dockerfile.<agent>
+  -> deploy/docker/agents/Dockerfile.<agent>
   -> ghcr.io/<owner>/tali-agent-<agent>:<release>
 ```
 

@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { expertAgentDefinitionInputSchema, expertAgentExecutionModes } from "@tali/contracts";
 import { z } from "zod";
-import { ExpertAgentLifecycleService } from "#server/expert-agents/expert-agent-lifecycle-service";
-import { jsonResponse } from "#server/http/responses";
+import { ExpertAgentLifecycleService } from "#server/domains/expert-agents/expert-agent-lifecycle-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 const inputSchema = z.object({
   slug: z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(120),

@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { z } from "zod";
-import { ExpertAgentLifecycleService } from "#server/expert-agents/expert-agent-lifecycle-service";
-import { jsonResponse } from "#server/http/responses";
+import { ExpertAgentLifecycleService } from "#server/domains/expert-agents/expert-agent-lifecycle-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 const schema = z.object({
   expectedRevision: z.number().int().nonnegative(),

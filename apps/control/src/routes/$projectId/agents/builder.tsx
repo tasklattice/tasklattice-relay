@@ -37,19 +37,19 @@ import {
   Sparkles,
   Waypoints,
 } from "lucide-react";
-import { AgentGardenIcon } from "@/components/agent-garden/agent-garden-icon";
+import { AgentGardenIcon } from "@/features/agent-garden/agent-garden-icon";
 import {
   AgentBudgetFields,
   DEFAULT_AGENT_BUDGET,
   formatBudgetSummary,
   validateAgentBudgetDraft,
-} from "@/components/agents/agent-budget-step";
-import { CapabilityRow } from "@/components/agents/agent-creation-steps";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
-import { GuardrailsPolicyPicker } from "@/components/agents/guardrails-policy-picker";
-import { OpenShellRuntimePolicySelect } from "@/components/agents/openshell-runtime-policy-select";
-import { parseAgentBlueprintConfiguration } from "@/components/agents/agent-blueprint-config";
-import { SystemPromptViewer } from "@/components/agents/system-prompt-viewer";
+} from "@/features/agents/agent-budget-step";
+import { CapabilityRow } from "@/features/agents/agent-creation-steps";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
+import { GuardrailsPolicyPicker } from "@/features/agents/guardrails-policy-picker";
+import { OpenShellRuntimePolicySelect } from "@/features/agents/openshell-runtime-policy-select";
+import { parseAgentBlueprintConfiguration } from "@/features/agents/agent-blueprint-config";
+import { SystemPromptViewer } from "@/features/agents/system-prompt-viewer";
 import { PageHeader } from "@/components/layout/page-header";
 import { CreationFlow, type CreationStep } from "@/components/shared/creation-flow";
 import { Badge } from "@/components/ui/badge";

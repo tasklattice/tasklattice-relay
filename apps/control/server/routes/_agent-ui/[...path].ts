@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { proxyAgentRequest } from "#server/agent-ui/proxy";
+import { proxyAgentRequest } from "#server/domains/agent-ui/proxy";
 
 export default defineHandler(async (event) => {
   try { return await proxyAgentRequest(event.req); }

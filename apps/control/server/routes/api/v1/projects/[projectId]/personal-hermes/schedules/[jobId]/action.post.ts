@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { handlePersonalHermesSchedules } from "#server/works/personal-hermes-portal";
+import { handlePersonalHermesSchedules } from "#server/domains/works/personal-hermes-portal";
 
 export default defineHandler((event) =>
   handlePersonalHermesSchedules(event.req, "action", event.context.params?.jobId));

@@ -1,11 +1,11 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { createTerminalSessionInputSchema } from "@tali/contracts";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getInstanceService } from "#server/services";
-import { createTerminalSession } from "#server/terminal/terminal-sessions";
-import { primaryTerminalTargetId } from "#server/terminal/terminal-targets";
-import { runtimeStatusFromHealth } from "#server/runtime/runtime-status";
+import { createTerminalSession } from "#server/domains/terminal/terminal-sessions";
+import { primaryTerminalTargetId } from "#server/domains/terminal/terminal-targets";
+import { runtimeStatusFromHealth } from "#server/domains/runtime/runtime-status";
 
 export default defineControlRoute(async ({ event }) => {
   const { instanceId: id } = instanceParamsSchema.parse(event.context.params);

@@ -1,4 +1,4 @@
-import { useAccessContext } from "@/components/auth/access-context-provider";
+import { useAccessContext } from "@/features/auth/access-context-provider";
 
 export function useActiveProjectRole(projectId: string) {
   const { active } = useAccessContext();

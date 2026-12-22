@@ -181,8 +181,8 @@ NemoClaw manifest 不提供开箱即用的 MCP 集成；不能因为其他 Agent
 | --- | --- | --- |
 | 平台契约 | `packages/contracts/src/agent-platforms.ts` | 注册 pi、镜像、终端入口和真实能力 |
 | 前端与 Catalog | `apps/control/src/lib/agent-platforms.ts`、`create-instance-sheet.tsx`、平台测试 | 展示 Pi，按能力隐藏不支持的选项；Catalog 使用已有注册表生成 |
-| Runner | `apps/runner/src/agent-platform.ts`、`runner-config.ts`、`nemoclaw.ts` | bootstrap、终端、健康检查、配置 schema；避免落入 OpenClaw Memory 默认分支 |
-| Provider 与策略 | `apps/runner/src/openshell.ts` 及相关测试 | 复用 Instance Provider，验证 Node/Pi 执行路径及 endpoint 绑定 |
+| Runner | `packages/openshell-runner/src/agent-platform.ts`、`runner-config.ts`、`nemoclaw.ts` | bootstrap、终端、健康检查、配置 schema；避免落入 OpenClaw Memory 默认分支 |
+| Provider 与策略 | `packages/openshell-runner/src/openshell.ts` 及相关测试 | 复用 Instance Provider，验证 Node/Pi 执行路径及 endpoint 绑定 |
 | 镜像 | `scripts/build-nemoclaw-sandbox.sh`、新 Pi wrapper 和 bootstrap、`package.json` | 构建分支、同版本基础镜像回退、dev 命令、镜像内探针 |
 | Helm | values、`_helpers.tpl`、`project-openshell-validation.yaml` | Pi 镜像配置、Runner 镜像映射和允许镜像集合 |
 | 发布与离线 | 两个 release workflow、`control-plane-release.mjs`、`ocp-runtime-image-plan.mjs`、airgap 验证 | 多架构构建、镜像清单、增量发布及离线一致性 |

@@ -95,7 +95,7 @@ try {
         volumeMounts: [{ name: "config", mountPath: "/etc/tali-runner", readOnly: true }],
         readinessProbe: { httpGet: { path: "/health", port: 9090 }, initialDelaySeconds: 2 } }] } });
   k("wait", "pod/native-model", "pod/native-runner", "--for=condition=Ready", "--timeout=120s");
-  const policy = parse(readFileSync("apps/control/server/runtime-policies/runtime-policy-catalog.yaml", "utf8")).basePolicy;
+  const policy = parse(readFileSync("apps/control/server/domains/runtime-policies/runtime-policy-catalog.yaml", "utf8")).basePolicy;
   const endpoint = `http://native-model.${namespace}.svc.cluster.local:8080`;
   for (const platform of (process.env.TALI_NATIVE_PLATFORMS ?? "hermes codex").split(/\s+/)) {
     assert(["hermes", "codex"].includes(platform));

@@ -14,7 +14,7 @@ of truth.
 | Project and Agent lifecycle | `apps/control/server/instances`, `ProjectStore`, Prisma `AgentRecord` | Add Memory records and primary binding orchestration; Agent deletion detaches only |
 | Durable work | pg-boss Control Worker in `apps/control/server/jobs` and `workers` | Provision/delete provider banks and drain retain outbox |
 | Runtime identity | Project Runtime Bridge signed Project and Coordinator tokens | Extend claims and routes with fixed Memory and provider-bank scope |
-| Runtime bootstrap | `apps/runner` adapters for Hermes and OpenClaw | Configure builtin or native Hindsight for Hermes; scoped hooks for OpenClaw |
+| Runtime bootstrap | `packages/openshell-runner` adapters for Hermes and OpenClaw | Configure builtin or native Hindsight for Hermes; scoped hooks for OpenClaw |
 | API and authorization | Nitro project routes, contracts, capability admission, built-in `CAP_AGENT_MEMORY_*` capabilities | Add `/memories` resources and map every action to an existing or explicit capability |
 | Audit | request audit plugin and route descriptors | Record Memory operation metadata; suppress retained/recalled content and secrets |
 | UI | Project Memory route, Agent create/delete sheets, shadcn-based console | Replace Instance-local configuration with Memory list/detail/curation and binding choices |

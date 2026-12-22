@@ -1,26 +1,26 @@
 import { defineMiddleware } from "nitro";
 import { z } from "zod";
 import type { ResourceRelation } from "@tali/contracts";
-import { requireAuth, unauthorizedResponse } from "../auth/auth";
-import { prisma } from "../db/prisma";
-import { errorResponse, problemResponse } from "../http/responses";
+import { requireAuth, unauthorizedResponse } from "../infra/auth/auth";
+import { prisma } from "../infra/db/prisma";
+import { errorResponse, problemResponse } from "../infra/http/responses";
 import { requireProjectCapability } from "../services";
-import { admissionEvidenceForRequest, decisiveAdmissionEvidence, markProjectAdmissionComplete } from "../authorization/authorization-context";
+import { admissionEvidenceForRequest, decisiveAdmissionEvidence, markProjectAdmissionComplete } from "../infra/authorization/authorization-context";
 import {
   conditionalRequestRequirements,
   concreteRelation,
   projectRouteAdmissionPolicy,
   type RelationResolver,
-} from "../authorization/route-capabilities";
+} from "../infra/authorization/route-capabilities";
 import {
   activeRoleForMembership,
   membershipHasAccess,
   membershipAccessInclude,
   projectRoleFromBuiltinRole,
   type ProjectRole,
-} from "../projects/project-access";
-import { durableMemoryEnabledForProject } from "../memories/durable-memory-feature";
-import { personalHermesMemoryKeyPrefix, personalHermesMemoryUserKey } from "../works/personal-hermes-identity";
+} from "../domains/projects/project-access";
+import { durableMemoryEnabledForProject } from "../domains/memories/durable-memory-feature";
+import { personalHermesMemoryKeyPrefix, personalHermesMemoryUserKey } from "../domains/works/personal-hermes-identity";
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   try {

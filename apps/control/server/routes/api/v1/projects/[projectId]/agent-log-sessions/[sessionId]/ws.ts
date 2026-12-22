@@ -1,11 +1,11 @@
 import { defineWebSocketHandler } from "nitro";
-import type { ManagedAgentLogHandle } from "#server/kubernetes/managed-agent-log-stream";
-import { KubernetesManagedAgentLogStream } from "#server/kubernetes/managed-agent-log-stream";
+import type { ManagedAgentLogHandle } from "#server/infra/kubernetes/managed-agent-log-stream";
+import { KubernetesManagedAgentLogStream } from "#server/infra/kubernetes/managed-agent-log-stream";
 import { getAgentInstanceDetailServiceForProject } from "#server/services";
 import {
   consumeAgentLogSession,
   type AgentLogSessionRecord,
-} from "#server/terminal/agent-log-sessions";
+} from "#server/domains/terminal/agent-log-sessions";
 
 interface AgentLogPeerContext {
   session: AgentLogSessionRecord;

@@ -1,1 +1,1 @@
-export { default } from "#server/agent-ui/native-route";
+export { default } from "#server/domains/agent-ui/native-route";

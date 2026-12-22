@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { resourceKindSchema } from "@tali/contracts";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getResourceCatalogService, requireProjectRole } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

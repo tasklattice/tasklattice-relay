@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { updateDepartmentSettingsSchema } from "@tali/contracts";
-import { DepartmentSettingsService } from "#server/departments/department-settings-service";
-import { jsonResponse } from "#server/http/responses";
+import { DepartmentSettingsService } from "#server/domains/departments/department-settings-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, auth }) => {
   const input = updateDepartmentSettingsSchema.parse(await event.req.json());

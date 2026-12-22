@@ -8,7 +8,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('runtime', Path(__file__).parents[1] / 'fabric-runtime.py')
+spec = importlib.util.spec_from_file_location('runtime', Path(__file__).parents[2] / 'runtime' / 'fabric-runtime.py')
 runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
 
@@ -403,7 +403,7 @@ class FabricConfigurationTests(unittest.TestCase):
         fake_pkg = types.ModuleType('hermes_cli')
         fake_mod = types.ModuleType('hermes_cli.config_backend')
         fake_mod.FileBackend = FakeFileBackend
-        backend_path = Path(__file__).parents[2] / 'runtime-integrations' / 'hermes-config-backend' / '__init__.py'
+        backend_path = Path(__file__).parents[2] / 'runtime/integrations' / 'hermes-config-backend' / '__init__.py'
 
         with patch.dict(sys.modules, {'hermes_cli': fake_pkg, 'hermes_cli.config_backend': fake_mod}):
             backend_spec = importlib.util.spec_from_file_location('tali_hermes_config_backend_test', backend_path)
@@ -522,7 +522,7 @@ class FabricConfigurationTests(unittest.TestCase):
     def test_codex_bridge_read_loop_does_not_deadlock_or_poison_restarted_proc(self):
         bridge_spec = importlib.util.spec_from_file_location(
             'codex_bridge',
-            Path(__file__).parents[1] / 'codex-app-server-bridge.py',
+            Path(__file__).parents[2] / 'runtime' / 'codex-app-server-bridge.py',
         )
         bridge = importlib.util.module_from_spec(bridge_spec)
         bridge_spec.loader.exec_module(bridge)

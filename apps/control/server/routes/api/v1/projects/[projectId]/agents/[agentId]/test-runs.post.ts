@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { ExpertAgentTestService } from "#server/expert-agents/expert-agent-validation-service";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { ExpertAgentTestService } from "#server/domains/expert-agents/expert-agent-validation-service";
+import { jsonResponse } from "#server/infra/http/responses";
 
 export default defineControlRoute(async ({ event, actorId }) => {
   const projectId = decodeURIComponent(event.context.params?.projectId ?? "");

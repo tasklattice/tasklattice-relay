@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { MessageSquare, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import { Button } from "@/components/ui/button";
 import { getAgentPlatformPresentation } from "@/lib/agent-platforms";
 import { hermesChatRoute } from "./hermes-chat-route";

@@ -45,8 +45,8 @@ function countNode(path) {
 
 const vitest = [
   ...listVitest("apps/control", "vitest.config.ts"),
-  ...listVitest("apps/runner"),
-  ...listVitest("apps/example-mcp-server"),
+  ...listVitest("packages/openshell-runner"),
+  ...listVitest("apps/builtin-agents"),
   ...listVitest("apps/expert-agent-runtime"),
 ];
 

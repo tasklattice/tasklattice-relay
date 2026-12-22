@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
-import { publicAuthConfig } from "#server/auth/auth";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { publicAuthConfig } from "#server/infra/auth/auth";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 
 export default defineHandler(async () => {
   try {

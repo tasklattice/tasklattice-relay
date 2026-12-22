@@ -1,9 +1,9 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { createInstanceSchema } from "@tali/contracts";
-import { jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getInstanceService } from "#server/services";
-import { ProblemError } from "#server/http/problem-error";
-import { personalHermesKeyPrefix } from "#server/works/personal-hermes-identity";
+import { ProblemError } from "#server/infra/http/problem-error";
+import { personalHermesKeyPrefix } from "#server/domains/works/personal-hermes-identity";
 
 export default defineControlRoute(async ({ event, actorId }) => {
   const input = createInstanceSchema.parse(await event.req.json());

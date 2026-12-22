@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { projectOverviewQuerySchema } from "#server/api-contracts/schemas";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { projectOverviewQuerySchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getProjectOverviewService } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

@@ -1,7 +1,7 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { jsonResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getAgentGardenService } from "#server/services";
-import { publishInstanceCardSchema } from "#server/agent-garden/managed-agent-card-schemas";
+import { publishInstanceCardSchema } from "#server/domains/agent-garden/managed-agent-card-schemas";
 
 export default defineControlRoute(async ({ event, auth: session }) => {
   const body = publishInstanceCardSchema.parse(await event.req.json().catch(() => null));

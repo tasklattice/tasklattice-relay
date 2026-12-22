@@ -1,6 +1,6 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { createSandboxPolicySchema } from "@tali/contracts";
-import { jsonResponse } from "#server/http/responses";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getRuntimePolicyService, requireProjectRole } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {

@@ -59,7 +59,7 @@ jobs:
               - 'packages/contracts/**'
               - 'apps/control/**'
               - 'apps/expert-agent-runtime/**'
-              - 'apps/runner/**'
+              - 'packages/openshell-runner/**'
               - 'artifacts/skills/**'
               - 'scripts/package-vendor-skills.py'
             runner:
@@ -69,7 +69,7 @@ jobs:
               - 'package-lock.json'
               - 'tsconfig.base.json'
               - 'packages/contracts/**'
-              - 'apps/runner/**'
+              - 'packages/openshell-runner/**'
             expert_runtime:
               - '.github/actions/setup-node-workspace/**'
               - '.github/workflows/pr-ci.yml'
@@ -84,7 +84,7 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - 'tsconfig.base.json'
-              - 'apps/example-mcp-server/**'
+              - 'apps/builtin-agents/**'
               - 'packages/contracts/**'
               - 'apps/expert-agent-runtime/**'
             helm:
@@ -112,9 +112,9 @@ jobs:
               - 'package.json'
               - '.dockerignore'
               - '.github/workflows/pr-ci.yml'
-              - 'infra/docker/Dockerfile'
+              - 'deploy/docker/Dockerfile'
               - 'apps/expert-agent-runtime/**'
-              - 'apps/runner/**'
+              - 'packages/openshell-runner/**'
 
       - name: Validate test module configuration
         run: npm run test:modules:config
@@ -233,7 +233,7 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/tali-runtime-tests"
           "${RUNNER_TEMP}/tali-runtime-tests/bin/python3" -m pip install \
             --disable-pip-version-check \
-            -r runtime-integrations/requirements-test.txt
+            -r runtime/integrations/requirements-test.txt
           echo "${RUNNER_TEMP}/tali-runtime-tests/bin" >> "${GITHUB_PATH}"
       - name: Run affected module
         run: npm run test:module -- ${{ matrix.module }}
@@ -264,11 +264,11 @@ jobs:
       - name: Build shared dependencies
         run: npm run build:shared
       - name: Test example MCP server
-        run: npm run test --workspace @tali/example-mcp-server
+        run: npm run test --workspace @tali/builtin-agents
       - name: Typecheck example MCP server
-        run: npm run typecheck --workspace @tali/example-mcp-server
+        run: npm run typecheck --workspace @tali/builtin-agents
       - name: Build example MCP server
-        run: npm run build --workspace @tali/example-mcp-server
+        run: npm run build --workspace @tali/builtin-agents
 
   helm:
     name: Helm
@@ -334,7 +334,7 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
-          file: infra/docker/Dockerfile
+          file: deploy/docker/Dockerfile
           target: ${{ matrix.target }}
           push: false
           cache-from: type=gha,scope=pr-core-${{ matrix.target }}

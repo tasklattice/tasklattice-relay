@@ -18,7 +18,7 @@ try {
   }
   if (!ready) throw new Error("Disposable PostgreSQL did not become ready");
   const port = run("docker", ["port", name, "5432/tcp"]).trim().split(":").at(-1);
-  run("npx", ["vitest", "run", "--config", "vitest.config.ts", "server/kubernetes/project-openshell-database.postgres.test.ts"],
+  run("npx", ["vitest", "run", "--config", "vitest.config.ts", "server/infra/kubernetes/project-openshell-database.postgres.test.ts"],
     { cwd: "apps/control", stdio: "inherit", env: { ...process.env,
       TALI_OPENSHELL_TEST_DATABASE_URL: `postgresql://postgres:integration-only@127.0.0.1:${port}/openshell_provisioning_test` } });
 } finally {

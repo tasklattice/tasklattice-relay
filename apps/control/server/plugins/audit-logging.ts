@@ -1,16 +1,16 @@
 import { definePlugin } from "nitro";
-import { createStructuredLogger, serializeError } from "../observability/structured-logger";
-import { controlRequestId } from "../observability/request-diagnostics";
+import { createStructuredLogger, serializeError } from "../infra/observability/structured-logger";
+import { controlRequestId } from "../infra/observability/request-diagnostics";
 import {
   captureAuditRequest,
   captureDeniedAdmissionRequest,
   writeAuditResponse,
   type CapturedAuditRequest,
-} from "../audit-logs/audit-request";
+} from "../domains/audit-logs/audit-request";
 import {
   admissionEvidenceForRequest,
   decisiveAdmissionEvidence,
-} from "../authorization/authorization-context";
+} from "../infra/authorization/authorization-context";
 
 interface AuditRequestContext extends Record<string, unknown> {
   platformAuditCapture?: CapturedAuditRequest;

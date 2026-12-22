@@ -17,7 +17,7 @@ import {
   CopyableValue,
   DefinitionList,
   DetailCardHeader,
-} from "@/components/instances/instance-detail-shared";
+} from "@/features/instances/instance-detail-shared";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntityDetailList, EntitySheet } from "@/components/shared/entity-sheet";
 import { SpiffeIcon } from "@/components/shared/spiffe-icon";

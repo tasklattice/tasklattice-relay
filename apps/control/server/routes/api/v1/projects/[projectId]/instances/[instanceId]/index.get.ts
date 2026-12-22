@@ -1,8 +1,8 @@
-import { defineControlRoute } from "#server/http/control-route";
-import { instanceParamsSchema } from "#server/api-contracts/schemas";
-import { jsonResponse, problemResponse } from "#server/http/responses";
+import { defineControlRoute } from "#server/infra/http/control-route";
+import { instanceParamsSchema } from "#server/infra/api-contracts/schemas";
+import { jsonResponse, problemResponse } from "#server/infra/http/responses";
 import { getAgentInstanceDetailService } from "#server/services";
-import { a2aInstanceConfigurationView, agentServiceInstanceConfigurationView, instanceConfigurationView } from "#server/instances/instance-http-view";
+import { a2aInstanceConfigurationView, agentServiceInstanceConfigurationView, instanceConfigurationView } from "#server/domains/instances/instance-http-view";
 
 export default defineControlRoute(async ({ event }) => {
   const { instanceId } = instanceParamsSchema.parse(event.context.params);

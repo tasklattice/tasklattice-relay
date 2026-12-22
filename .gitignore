@@ -6,13 +6,12 @@ dist/
 .DS_Store
 coverage/
 /artifacts/kb/
-apps/control/server/generated/
+apps/control/server/infra/generated/
 /charts/*/charts/*.tgz
 /.helm-dependencies/
 *.log
 .env
-/output/local-backups/
+/output/
 control.toml
-apps/control/server/generated/
 __pycache__/
 *.py[cod]

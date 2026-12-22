@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AgentPlatformIcon } from "@/components/agents/agent-platform-icon";
+import { AgentPlatformIcon } from "@/features/agents/agent-platform-icon";
 import { WorksSidebarSlot } from "@/components/layout/works-sidebar-slot";
 import { Button } from "@/components/ui/button";
 import {

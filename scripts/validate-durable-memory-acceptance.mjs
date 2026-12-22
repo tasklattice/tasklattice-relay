@@ -22,9 +22,9 @@ function filesBelow(path) {
 
 function validateProductionHasNoMemoryMocks() {
   const roots = [
-    join(root, "apps/control/server/memories"),
+    join(root, "apps/control/server/domains/memories"),
     join(root, "apps/control/src/features/memory"),
-    join(root, "apps/runner/src"),
+    join(root, "packages/openshell-runner/src"),
   ];
   const violations = roots.flatMap(filesBelow)
     .filter((path) => /\.(?:ts|tsx)$/.test(path))
@@ -39,7 +39,7 @@ function validateProductionHasNoMemoryMocks() {
     throw new Error(`Production Durable Memory mock/fallback references found:\n${violations.join("\n")}`);
   }
   const factory = readFileSync(
-    join(root, "apps/control/server/memories/memory-provider-factory.ts"),
+    join(root, "apps/control/server/domains/memories/memory-provider-factory.ts"),
     "utf8",
   );
   if (!factory.includes("HindsightMemoryProvider") || /FakeMemoryProvider/.test(factory)) {
@@ -48,29 +48,29 @@ function validateProductionHasNoMemoryMocks() {
 }
 
 const controlTests = [
-  "server/instances/instance-service.test.ts",
-  "server/memories/durable-memory-feature.test.ts",
-  "server/memories/hindsight-memory-provider.integration.test.ts",
-  "server/memories/memory-domain.test.ts",
-  "server/memories/memory-export-token.test.ts",
-  "server/memories/memory-governance-service.test.ts",
-  "server/memories/memory-metrics.test.ts",
-  "server/memories/memory-outbox-cipher.test.ts",
-  "server/memories/memory-provider-factory.test.ts",
-  "server/memories/memory-provider.contract.test.ts",
-  "server/memories/memory-repository.test.ts",
-  "server/memories/memory-service.test.ts",
-  "server/projects/project-deletion-service.test.ts",
-  "server/runtime-bridge/project-memory-runtime-service.test.ts",
-  "server/runtime-bridge/project-hindsight-runtime.test.ts",
-  "server/runtime-bridge/project-runtime-bridge-token.test.ts",
-  "server/audit-logs/audit-request.test.ts",
-  "server/audit-logs/audit-log-service.test.ts",
-  "server/authorization/admission-control.test.ts",
-  "server/authorization/builtin-roles.test.ts",
-  "server/authorization/project-capability-admission-middleware.test.ts",
-  "server/authorization/route-capabilities.test.ts",
-  "server/observability/structured-logger.test.ts",
+  "server/domains/instances/instance-service.test.ts",
+  "server/domains/memories/durable-memory-feature.test.ts",
+  "server/domains/memories/hindsight-memory-provider.integration.test.ts",
+  "server/domains/memories/memory-domain.test.ts",
+  "server/domains/memories/memory-export-token.test.ts",
+  "server/domains/memories/memory-governance-service.test.ts",
+  "server/domains/memories/memory-metrics.test.ts",
+  "server/domains/memories/memory-outbox-cipher.test.ts",
+  "server/domains/memories/memory-provider-factory.test.ts",
+  "server/domains/memories/memory-provider.contract.test.ts",
+  "server/domains/memories/memory-repository.test.ts",
+  "server/domains/memories/memory-service.test.ts",
+  "server/domains/projects/project-deletion-service.test.ts",
+  "server/domains/runtime-bridge/project-memory-runtime-service.test.ts",
+  "server/domains/runtime-bridge/project-hindsight-runtime.test.ts",
+  "server/domains/runtime-bridge/project-runtime-bridge-token.test.ts",
+  "server/domains/audit-logs/audit-request.test.ts",
+  "server/domains/audit-logs/audit-log-service.test.ts",
+  "server/infra/authorization/admission-control.test.ts",
+  "server/infra/authorization/builtin-roles.test.ts",
+  "server/infra/authorization/project-capability-admission-middleware.test.ts",
+  "server/infra/authorization/route-capabilities.test.ts",
+  "server/infra/observability/structured-logger.test.ts",
   "src/components/agents/durable-memory-selection.test.ts",
   "src/components/layout/app-shell-navigation.test.ts",
   "src/features/memory/memory-ui.test.ts",
@@ -91,7 +91,7 @@ run(
     "run",
     "src/nemoclaw.test.ts",
   ],
-  join(root, "apps/runner"),
+  join(root, "packages/openshell-runner"),
 );
 run("Pinned Hindsight live integration", "npm", ["run", "test:hindsight:integration"]);
 run("Kubernetes and monitoring manifests", "node", ["scripts/validate-helm-resources.mjs"]);

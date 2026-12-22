@@ -1,7 +1,7 @@
 import { projectCapabilityCatalog } from "@tali/contracts";
 import { defineHandler } from "nitro";
-import { requireAuth, unauthorizedResponse } from "#server/auth/auth";
-import { errorResponse, jsonResponse } from "#server/http/responses";
+import { requireAuth, unauthorizedResponse } from "#server/infra/auth/auth";
+import { errorResponse, jsonResponse } from "#server/infra/http/responses";
 
 export default defineHandler(async (event) => {
   try {

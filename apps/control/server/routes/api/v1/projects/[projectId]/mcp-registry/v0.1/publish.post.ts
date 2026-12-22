@@ -1,10 +1,10 @@
-import { defineControlRoute } from "#server/http/control-route";
+import { defineControlRoute } from "#server/infra/http/control-route";
 import { mcpRegistryServerSchema } from "@tali/contracts";
 import {
   registryServerToCreateInput,
   toMcpRegistryServerResponse,
-} from "#server/catalog/mcp-registry";
-import { jsonResponse } from "#server/http/responses";
+} from "#server/domains/catalog/mcp-registry";
+import { jsonResponse } from "#server/infra/http/responses";
 import { getResourceCatalogService, requireProjectRole } from "#server/services";
 
 export default defineControlRoute(async ({ event }) => {
