@@ -1,9 +1,9 @@
+import { mcpServerDefinitionSchema, type McpToolDefinition } from "@tali/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { getControlConfig } from "../../infra/config/control-config";
 import { createTestStore } from "../../infra/test/store";
 import {
+  K8S_READONLY_ALLOWED_TOOLS,
   K8S_READONLY_CARD_ID,
-  K8S_READONLY_MCP_ID,
   ensureK8sReadonlyCodexBlueprint,
 } from "../agent-garden/k8s-readonly-codex-seed";
 import {
@@ -62,23 +62,56 @@ describe("ProjectReconciler", () => {
   it("records applied and dismissed tombstone markers so deleted default Agents never respawn", async () => {
     const project = createTestStore();
     const db = project.database();
-    const config = getControlConfig();
-    const previous = [...config.builtin_mcp_servers];
-    config.builtin_mcp_servers = [
-      {
-        id: "k8s-readonly-mcp",
-        name: "k8s-readonly-mcp",
-        alias: "self_k8s",
-        description: "Read-only K8s MCP",
-        category: "Operations",
-        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-        auth_type: "bearer_token",
-        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-        internal_network_only: true,
+    const now = new Date().toISOString();
+    const k8sMcpId = "self-hosted-k8s-reconciler";
+    const tools: McpToolDefinition[] = K8S_READONLY_ALLOWED_TOOLS.map((name) => ({
+      name,
+      description: `Kubernetes MCP tool ${name}`,
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true, destructiveHint: false },
+      discoveredAt: now,
+    }));
+    await project.saveMcpServerDefinition(mcpServerDefinitionSchema.parse({
+      id: k8sMcpId,
+      litellmServerId: `${k8sMcpId}-${project.projectId}`,
+      name: "kubernetes-mcp",
+      alias: "self_k8s",
+      category: "Operations",
+      description: "Self-hosted upstream Kubernetes MCP server.",
+      hostingMode: "self_hosted",
+      selfHosted: {
+        presetId: "kubernetes",
+        image: "ghcr.io/containers/kubernetes-mcp-server:v0.2.0",
+        port: 8080,
+        mcpPath: "/mcp",
+        readOnly: true,
+        config: {},
+        secretRefs: {},
+        phase: "RUNNING",
+        desiredReplicas: 1,
+        readyReplicas: 1,
       },
-    ];
+      transport: "http",
+      endpoint: `http://tali-mcp-k8s.${project.projectId}.svc.cluster.local:8080/mcp`,
+      authType: "none",
+      authReference: "",
+      internalNetworkOnly: true,
+      allowedTools: [],
+      readOnlyTools: [],
+      status: "HEALTHY",
+      tools,
+      lastDiscoveryAttemptAt: now,
+      lastDiscoveredAt: now,
+      lastDiscoveryError: null,
+    }));
+    await project.saveMcpDiscovery(k8sMcpId, {
+      status: "HEALTHY",
+      attemptedAt: now,
+      discoveredAt: now,
+      tools,
+    });
 
-    try {
+    {
       const reconciler = new ProjectReconciler(db);
       const createDefaultCodexInstance = vi.fn(async (input, ownerUserId, key) => {
         await db.agentRecord.create({
@@ -119,7 +152,7 @@ describe("ProjectReconciler", () => {
       expect(createDefaultCodexInstance).toHaveBeenCalledWith(
         expect.objectContaining({
           name: K8S_READONLY_CARD_ID,
-          mcpServerIds: [K8S_READONLY_MCP_ID],
+          mcpServerIds: [k8sMcpId],
           accessPolicyIds: [blueprint?.policyId],
           modelRoutingId: "routing-1",
         }),
@@ -153,8 +186,6 @@ describe("ProjectReconciler", () => {
       expect(afterDismiss.defaultCodexOpsDeployed).toBe(false);
       expect(afterDismiss.defaultCodexOpsSkippedReason).toBe("marker_present");
       expect(createDefaultCodexInstance).toHaveBeenCalledOnce();
-    } finally {
-      config.builtin_mcp_servers = previous;
     }
   });
 

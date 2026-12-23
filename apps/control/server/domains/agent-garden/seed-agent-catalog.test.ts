@@ -1,22 +1,84 @@
-import { createInstanceSchema } from "@tali/contracts";
+import { createInstanceSchema, mcpServerDefinitionSchema, type McpToolDefinition } from "@tali/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { getControlConfig } from "../../infra/config/control-config";
 import { configuredService } from "../../infra/test/configured-agent-service";
 import { createTestStore } from "../../infra/test/store";
+import type { ProjectStore } from "../projects/project-store";
 import { AgentGardenService } from "./agent-garden-service";
 import { AgentGardenStore } from "./agent-garden-store";
 import {
   ensureDefaultK8sReadonlyCodexInstance,
   ensureK8sReadonlyCodexBlueprint,
+  K8S_READONLY_ALLOWED_TOOLS,
   K8S_READONLY_CARD_ID,
-  K8S_READONLY_MCP_ID,
   K8S_READONLY_POLICY_NAME,
-  K8S_READONLY_TOOL_NAMES,
+  K8S_READONLY_SYSTEM_PROMPT,
+  LEGACY_K8S_READONLY_MCP_ID,
 } from "./k8s-readonly-codex-seed";
 import { seedAgentCatalogForExistingProjects } from "./seed-agent-catalog";
 
+async function seedSelfHostedKubernetesMcp(
+  store: ProjectStore,
+  options?: {
+    id?: string;
+    readOnly?: boolean;
+    status?: "HEALTHY" | "UNAVAILABLE";
+    toolNames?: readonly string[];
+  },
+) {
+  const now = new Date().toISOString();
+  const id = options?.id ?? "self-hosted-k8s-mcp-1";
+  const toolNames = options?.toolNames ?? K8S_READONLY_ALLOWED_TOOLS;
+  const tools: McpToolDefinition[] = toolNames.map((name) => ({
+    name,
+    description: `Kubernetes MCP tool ${name}`,
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    discoveredAt: now,
+  }));
+  const definition = mcpServerDefinitionSchema.parse({
+    id,
+    litellmServerId: `${id}-${store.projectId}`,
+    name: "kubernetes-mcp",
+    alias: "self_k8s",
+    category: "Operations",
+    description: "Self-hosted upstream Kubernetes MCP server.",
+    hostingMode: "self_hosted",
+    selfHosted: {
+      presetId: "kubernetes",
+      image: "ghcr.io/containers/kubernetes-mcp-server:v0.2.0",
+      port: 8080,
+      mcpPath: "/mcp",
+      readOnly: options?.readOnly ?? true,
+      config: {},
+      secretRefs: {},
+      phase: "RUNNING",
+      desiredReplicas: 1,
+      readyReplicas: 1,
+    },
+    transport: "http",
+    endpoint: `http://tali-mcp-k8s.${store.projectId}.svc.cluster.local:8080/mcp`,
+    authType: "none",
+    authReference: "",
+    internalNetworkOnly: true,
+    allowedTools: [],
+    readOnlyTools: [],
+    status: options?.status ?? "HEALTHY",
+    tools,
+    lastDiscoveryAttemptAt: now,
+    lastDiscoveredAt: now,
+    lastDiscoveryError: null,
+  });
+  await store.saveMcpServerDefinition(definition);
+  return store.saveMcpDiscovery(definition.id, {
+    status: options?.status ?? "HEALTHY",
+    attemptedAt: now,
+    discoveredAt: now,
+    tools,
+  });
+}
+
 describe("seedAgentCatalogForExistingProjects", () => {
-  it("is a no-op when optional built-in blueprints are disabled", async () => {
+  it("is a no-op when no self-hosted read-only Kubernetes MCP server exists", async () => {
     const project = createTestStore();
 
     await expect(
@@ -27,258 +89,264 @@ describe("seedAgentCatalogForExistingProjects", () => {
     });
   });
 
-  it("seeds k8s-readonly-mcp, self-k8s-readonly policy, and sre-k8s-readonly-codex card when enabled", async () => {
+  it("seeds self-k8s-readonly policy and sre-k8s-readonly-codex card when a healthy read-only self-hosted Kubernetes MCP exists", async () => {
     const project = createTestStore();
-    const config = getControlConfig();
-    const previous = [...config.builtin_mcp_servers];
-    config.builtin_mcp_servers = [
-      {
-        id: K8S_READONLY_MCP_ID,
-        name: K8S_READONLY_MCP_ID,
-        alias: "self_k8s",
-        description: "Read-only K8s MCP",
-        category: "Operations",
-        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-        auth_type: "bearer_token",
-        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-        internal_network_only: true,
-      },
-    ];
+    const mcp = await seedSelfHostedKubernetesMcp(project);
 
-    try {
-      await expect(
-        seedAgentCatalogForExistingProjects(project.database()),
-      ).resolves.toMatchObject({
-        projects: 1,
-        records: 1,
-      });
+    await expect(
+      seedAgentCatalogForExistingProjects(project.database()),
+    ).resolves.toMatchObject({
+      projects: 1,
+      records: 1,
+    });
 
-      const mcp = await project.getMcpServerDefinition(K8S_READONLY_MCP_ID);
-      expect(mcp?.alias).toBe("self_k8s");
-      expect(mcp?.status).toBe("HEALTHY");
-      expect(mcp?.tools.map((t) => t.name).sort()).toEqual(
-        [...K8S_READONLY_TOOL_NAMES].sort(),
-      );
+    const blueprint = await ensureK8sReadonlyCodexBlueprint(project.database(), project.projectId);
+    if (!blueprint?.policyId) throw new Error("Missing inspector policy");
+    expect(blueprint.created).toBe(false);
+    expect(blueprint.mcpServerId).toBe(mcp.id);
+    expect(blueprint.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
+    expect(blueprint.card.configuration.defaultSystemPrompt).toBe(K8S_READONLY_SYSTEM_PROMPT);
 
-      const blueprint = await ensureK8sReadonlyCodexBlueprint(project.database(), project.projectId);
-      if (!blueprint?.policyId) throw new Error("Missing inspector policy");
-      expect(blueprint.created).toBe(false);
-      expect(blueprint?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
-      const policy = await project.database().accessPolicyRecord.findUniqueOrThrow({
-        where: { projectId_id: { projectId: project.projectId, id: blueprint.policyId } },
-      });
-      expect(policy.payload).toMatchObject({
-        id: blueprint.policyId,
-        name: K8S_READONLY_POLICY_NAME,
-        status: "ACTIVE",
-      });
+    const policy = await project.database().accessPolicyRecord.findUniqueOrThrow({
+      where: { projectId_id: { projectId: project.projectId, id: blueprint.policyId } },
+    });
+    expect(policy.payload).toMatchObject({
+      id: blueprint.policyId,
+      name: K8S_READONLY_POLICY_NAME,
+      status: "ACTIVE",
+      serverRules: [
+        {
+          mcpServerId: mcp.id,
+          defaultDecision: "DENY",
+        },
+      ],
+    });
 
-      // Re-running is idempotent
-      await expect(
-        seedAgentCatalogForExistingProjects(project.database()),
-      ).resolves.toMatchObject({
-        projects: 1,
-        records: 0,
-      });
-    } finally {
-      config.builtin_mcp_servers = previous;
-    }
+    // Re-running is idempotent
+    await expect(
+      seedAgentCatalogForExistingProjects(project.database()),
+    ).resolves.toMatchObject({
+      projects: 1,
+      records: 0,
+    });
   });
 
-  it("binds the project policy only at instance creation and skips a disabled policy", async () => {
-    const { store, service } = await configuredService();
-    const config = getControlConfig();
-    const previous = [...config.builtin_mcp_servers];
-    config.builtin_mcp_servers = [
-      {
-        id: K8S_READONLY_MCP_ID,
-        name: K8S_READONLY_MCP_ID,
-        alias: "self_k8s",
-        description: "Read-only K8s MCP",
-        category: "Operations",
-        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-        auth_type: "bearer_token",
-        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-        internal_network_only: true,
-      },
-    ];
+  it("migrates a legacy self-k8s-readonly policy and card from k8s-readonly-mcp to the self-hosted Kubernetes MCP", async () => {
+    const project = createTestStore();
+    const db = project.database();
+    const now = new Date().toISOString();
 
-    try {
-      const db = store.database();
-      const blueprint = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
-      if (!blueprint?.policyId) throw new Error("Missing inspector policy");
-      const { policyId } = blueprint;
-      const garden = new AgentGardenStore(store.projectId, db);
-      const snapshot = async () => (await new AgentGardenService(garden, store).snapshot())
-        .agents.find((card) => card.id === K8S_READONLY_CARD_ID);
-      expect(await snapshot()).toMatchObject({
-        status: "READY",
-        configuration: {
-          defaultInstanceName: blueprint.card.name,
-          defaultAccessPolicyIds: JSON.stringify([policyId]),
-          defaultMcpServerIds: JSON.stringify([blueprint.mcpServerId]),
-          servingMode: "hybrid",
+    const legacyPolicyId = "11111111-1111-4111-8111-111111111111";
+    await db.accessPolicyRecord.create({
+      data: {
+        projectId: project.projectId,
+        id: legacyPolicyId,
+        payload: {
+          id: legacyPolicyId,
+          name: K8S_READONLY_POLICY_NAME,
+          status: "ACTIVE",
+          serverRules: [
+            {
+              mcpServerId: LEGACY_K8S_READONLY_MCP_ID,
+              defaultDecision: "DENY",
+              tools: [{ toolName: "k8s_cluster_overview", decision: "ALLOW" }],
+            },
+          ],
+          revision: 1,
+          createdBy: "system:setup",
+          createdAt: now,
+          updatedAt: now,
         },
-      });
-      expect((await garden.getAgent(K8S_READONLY_CARD_ID))?.configuration)
-        .not.toHaveProperty("defaultAccessPolicyIds");
-      const deploy = () => ensureDefaultK8sReadonlyCodexInstance(db, store.projectId, {
-        targetProjectId: store.projectId,
-        createInstance: (input, actor, key) =>
-          service.create(createInstanceSchema.parse(input), actor, key),
-      });
-      await service.accessPolicies.update(policyId, { status: "DRAFT" }, "local-admin");
-      const disabled = await snapshot();
-      expect(disabled?.status).toBe("UNAVAILABLE");
-      expect(disabled?.configuration).not.toHaveProperty("defaultAccessPolicyIds");
-      await expect(deploy()).resolves.toBe(false);
-      await service.accessPolicies.update(policyId, { status: "ACTIVE" }, "local-admin");
-      const mcp = await store.getMcpServerDefinition(blueprint.mcpServerId);
-      if (!mcp) throw new Error("Missing inspector MCP");
-      await store.saveMcpServerDefinition({ ...mcp, endpoint: "http://another-service/mcp" });
-      expect((await snapshot())?.status).toBe("UNAVAILABLE");
-      await store.saveMcpServerDefinition(mcp);
-      await expect(deploy()).resolves.toBe(true);
-      const instance = await store.getByCreationIdempotencyKey("local-admin", K8S_READONLY_CARD_ID);
-      expect(instance?.accessPolicyIds).toEqual([policyId]);
-      expect(instance?.mcpServerIds).toEqual([blueprint.mcpServerId]);
-      const updated = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
-      expect(updated?.card.configuration.defaultModelRoutingId).toBe("routing-a");
-      expect(updated?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
-    } finally {
-      config.builtin_mcp_servers = previous;
-    }
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+
+    const mcp = await seedSelfHostedKubernetesMcp(project, { id: "self-hosted-k8s-new" });
+    const blueprint = await ensureK8sReadonlyCodexBlueprint(db, project.projectId);
+    expect(blueprint?.mcpServerId).toBe(mcp.id);
+    expect(blueprint?.policyId).toBe(legacyPolicyId);
+
+    const migrated = await db.accessPolicyRecord.findUniqueOrThrow({
+      where: { projectId_id: { projectId: project.projectId, id: legacyPolicyId } },
+    });
+    expect(migrated.payload).toMatchObject({
+      revision: 2,
+      serverRules: [
+        {
+          mcpServerId: mcp.id,
+          defaultDecision: "DENY",
+        },
+      ],
+    });
+  });
+
+  it("binds the project policy only at instance creation and skips disabled policies or writable MCP servers", async () => {
+    const { store, service } = await configuredService();
+    const mcp = await seedSelfHostedKubernetesMcp(store);
+
+    const db = store.database();
+    const blueprint = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
+    if (!blueprint?.policyId) throw new Error("Missing inspector policy");
+    const { policyId } = blueprint;
+    const garden = new AgentGardenStore(store.projectId, db);
+    const snapshot = async () => (await new AgentGardenService(garden, store).snapshot())
+      .agents.find((card) => card.id === K8S_READONLY_CARD_ID);
+    expect(await snapshot()).toMatchObject({
+      status: "READY",
+      configuration: {
+        defaultInstanceName: blueprint.card.name,
+        defaultAccessPolicyIds: JSON.stringify([policyId]),
+        defaultMcpServerIds: JSON.stringify([blueprint.mcpServerId]),
+        servingMode: "hybrid",
+      },
+    });
+    expect((await garden.getAgent(K8S_READONLY_CARD_ID))?.configuration)
+      .not.toHaveProperty("defaultAccessPolicyIds");
+
+    const deploy = () => ensureDefaultK8sReadonlyCodexInstance(db, store.projectId, {
+      targetProjectId: store.projectId,
+      createInstance: (input, actor, key) =>
+        service.create(createInstanceSchema.parse(input), actor, key),
+    });
+
+    // Respects admin-disabled policy
+    await service.accessPolicies.update(policyId, { status: "DRAFT" }, "local-admin");
+    const disabled = await snapshot();
+    expect(disabled?.status).toBe("UNAVAILABLE");
+    expect(disabled?.configuration).not.toHaveProperty("defaultAccessPolicyIds");
+    await expect(deploy()).resolves.toBe(false);
+
+    // Re-enable policy, but reject writable (readOnly: false) self-hosted MCP
+    await service.accessPolicies.update(policyId, { status: "ACTIVE" }, "local-admin");
+    await store.saveMcpServerDefinition({
+      ...mcp,
+      selfHosted: { ...mcp.selfHosted!, readOnly: false },
+    });
+    expect((await snapshot())?.status).toBe("UNAVAILABLE");
+
+    // Restore readOnly: true and deploy
+    await store.saveMcpServerDefinition(mcp);
+    await expect(deploy()).resolves.toBe(true);
+    const instance = await store.getByCreationIdempotencyKey("local-admin", K8S_READONLY_CARD_ID);
+    expect(instance?.accessPolicyIds).toEqual([policyId]);
+    expect(instance?.mcpServerIds).toEqual([blueprint.mcpServerId]);
+    const updated = await ensureK8sReadonlyCodexBlueprint(db, store.projectId);
+    expect(updated?.card.configuration.defaultModelRoutingId).toBe("routing-a");
+    expect(updated?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
   });
 
   it("auto-deploys sre-k8s-readonly-codex once a READY Model Routing exists and never respawns after deletion", async () => {
     const project = createTestStore();
     const db = project.database();
-    const config = getControlConfig();
-    const previous = [...config.builtin_mcp_servers];
-    config.builtin_mcp_servers = [
-      {
-        id: K8S_READONLY_MCP_ID,
-        name: K8S_READONLY_MCP_ID,
-        alias: "self_k8s",
-        description: "Read-only K8s MCP",
-        category: "Operations",
-        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-        auth_type: "bearer_token",
-        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-        internal_network_only: true,
+    const mcp = await seedSelfHostedKubernetesMcp(project);
+
+    const createInstance = vi.fn(async (input, ownerUserId, idempotencyKey) => {
+      await db.agentRecord.create({
+        data: {
+          projectId: project.projectId,
+          id: "ti-seeded-codex-ops",
+          kind: "SUPERVISOR",
+          ownerUserId,
+          createdByUserId: ownerUserId,
+          creationIdempotencyKey: idempotencyKey,
+          payload: { name: input.name, status: "PROVISIONING" },
+          createdAt: new Date(),
+        },
+      });
+    });
+
+    // Without a READY Model Routing, nothing is created.
+    await expect(
+      ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
+        targetProjectId: project.projectId,
+        createInstance,
+      }),
+    ).resolves.toBe(false);
+    expect(createInstance).not.toHaveBeenCalled();
+
+    // Add a READY default Model Routing.
+    const now = new Date().toISOString();
+    await project.saveModelRouting({
+      id: "routing-ready-default",
+      name: "default-routing",
+      description: "",
+      gatewayId: "litellm-default",
+      managementMode: "LITELLM_MANAGED",
+      publicModelAlias: "tali-routing-routing-ready-default",
+      routingPolicy: {
+        version: 1,
+        mode: "SINGLE",
+        modelDeploymentId: "dep-1",
+        fallbackModelDeploymentIds: [],
+        retries: 0,
       },
-    ];
+      complianceDomain: "GLOBAL",
+      status: "READY",
+      isDefault: true,
+      keyPolicy: { perInstance: true, rotationDays: 30 },
+      auditPolicy: { controlPlane: true, requestLogs: true, capturePrompts: false },
+      capabilities: {
+        routerType: "UNKNOWN",
+        automaticRouting: "DISABLED",
+        retries: "UNKNOWN",
+        failover: "UNKNOWN",
+        generalFallback: "UNKNOWN",
+        contextWindowFallback: "UNKNOWN",
+        contentPolicyFallback: "UNKNOWN",
+        adaptiveRouting: "UNKNOWN",
+        sessionAffinity: "UNKNOWN",
+        requestAudit: "UNKNOWN",
+      },
+      conditions: [],
+      configurationHash: "sha256:test",
+      observedGeneration: 1,
+      validationMessage: "ready",
+      consumers: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-    try {
-      const createInstance = vi.fn(async (input, ownerUserId, idempotencyKey) => {
-        await db.agentRecord.create({
-          data: {
-            projectId: project.projectId,
-            id: "ti-seeded-codex-ops",
-            kind: "SUPERVISOR",
-            ownerUserId,
-            createdByUserId: ownerUserId,
-            creationIdempotencyKey: idempotencyKey,
-            payload: { name: input.name, status: "PROVISIONING" },
-            createdAt: new Date(),
-          },
-        });
-      });
+    await expect(
+      ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
+        targetProjectId: project.projectId,
+        createInstance,
+      }),
+    ).resolves.toBe(true);
+    expect(createInstance).toHaveBeenCalledOnce();
+    expect(createInstance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: K8S_READONLY_CARD_ID,
+        agentPlatform: "codex",
+        servingMode: "hybrid",
+        runtime: "openshell",
+        modelRoutingId: "routing-ready-default",
+        mcpServerIds: [mcp.id],
+      }),
+      "local-admin",
+      K8S_READONLY_CARD_ID,
+    );
 
-      // Without a READY Model Routing, nothing is created.
-      await expect(
-        ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
-          targetProjectId: project.projectId,
-          createInstance,
-        }),
-      ).resolves.toBe(false);
-      expect(createInstance).not.toHaveBeenCalled();
+    // Re-running is idempotent while active.
+    await expect(
+      ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
+        targetProjectId: project.projectId,
+        createInstance,
+      }),
+    ).resolves.toBe(false);
+    expect(createInstance).toHaveBeenCalledOnce();
 
-      // Add a READY default Model Routing.
-      const now = new Date().toISOString();
-      await project.saveModelRouting({
-        id: "routing-ready-default",
-        name: "default-routing",
-        description: "",
-        gatewayId: "litellm-default",
-        managementMode: "LITELLM_MANAGED",
-        publicModelAlias: "tali-routing-routing-ready-default",
-        routingPolicy: {
-          version: 1,
-          mode: "SINGLE",
-          modelDeploymentId: "dep-1",
-          fallbackModelDeploymentIds: [],
-          retries: 0,
-        },
-        complianceDomain: "GLOBAL",
-        status: "READY",
-        isDefault: true,
-        keyPolicy: { perInstance: true, rotationDays: 30 },
-        auditPolicy: { controlPlane: true, requestLogs: true, capturePrompts: false },
-        capabilities: {
-          routerType: "UNKNOWN",
-          automaticRouting: "DISABLED",
-          retries: "UNKNOWN",
-          failover: "UNKNOWN",
-          generalFallback: "UNKNOWN",
-          contextWindowFallback: "UNKNOWN",
-          contentPolicyFallback: "UNKNOWN",
-          adaptiveRouting: "UNKNOWN",
-          sessionAffinity: "UNKNOWN",
-          requestAudit: "UNKNOWN",
-        },
-        conditions: [],
-        configurationHash: "sha256:test",
-        observedGeneration: 1,
-        validationMessage: "ready",
-        consumers: 0,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      await expect(
-        ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
-          targetProjectId: project.projectId,
-          createInstance,
-        }),
-      ).resolves.toBe(true);
-      expect(createInstance).toHaveBeenCalledOnce();
-      expect(createInstance).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: K8S_READONLY_CARD_ID,
-          agentPlatform: "codex",
-          servingMode: "hybrid",
-          runtime: "openshell",
-          modelRoutingId: "routing-ready-default",
-          mcpServerIds: [K8S_READONLY_MCP_ID],
-        }),
-        "local-admin",
-        K8S_READONLY_CARD_ID,
-      );
-
-      // Re-running is idempotent while active.
-      await expect(
-        ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
-          targetProjectId: project.projectId,
-          createInstance,
-        }),
-      ).resolves.toBe(false);
-      expect(createInstance).toHaveBeenCalledOnce();
-
-      // Soft-deleting the Agent does not trigger a respawn.
-      await db.agentRecord.update({
-        where: { projectId_id: { projectId: project.projectId, id: "ti-seeded-codex-ops" } },
-        data: { deletedAt: new Date() },
-      });
-      await expect(
-        ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
-          targetProjectId: project.projectId,
-          createInstance,
-        }),
-      ).resolves.toBe(false);
-      expect(createInstance).toHaveBeenCalledOnce();
-    } finally {
-      config.builtin_mcp_servers = previous;
-    }
+    // Soft-deleting the Agent does not trigger a respawn.
+    await db.agentRecord.update({
+      where: { projectId_id: { projectId: project.projectId, id: "ti-seeded-codex-ops" } },
+      data: { deletedAt: new Date() },
+    });
+    await expect(
+      ensureDefaultK8sReadonlyCodexInstance(db, project.projectId, {
+        targetProjectId: project.projectId,
+        createInstance,
+      }),
+    ).resolves.toBe(false);
+    expect(createInstance).toHaveBeenCalledOnce();
   });
 });
