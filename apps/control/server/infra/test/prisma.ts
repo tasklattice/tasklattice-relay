@@ -5,6 +5,7 @@ import openclawHarnessMigration from "../../../prisma/migrations/20261130030000_
 import personalHermesMigration from "../../../prisma/migrations/20261205000000_personal_hermes_template/migration.sql?raw";
 import personalHermesPersonaMigration from "../../../prisma/migrations/20261208000000_personal_hermes_persona/migration.sql?raw";
 import projectBootstrapMarkersMigration from "../../../prisma/migrations/20261215010000_project_bootstrap_markers/migration.sql?raw";
+import ssoFlatGroupPrefixMigration from "../../../prisma/migrations/20261223000000_sso_flat_group_prefix/migration.sql?raw";
 import codingMemoryMigration from "../../../prisma/migrations/20261024220000_coding_agent_memory/migration.sql?raw";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -84,6 +85,7 @@ export function createTestPrisma(): PrismaClient {
     .replace(/CREATE TRIGGER[\s\S]*?;\s*/g, "")
     .replace(/numeric\(\d+,\s*\d+\)/g, "numeric")
     .replace(/    CONSTRAINT knowledge_vector_chunks_embedding_dimensions_check[^\n]+\n/, "")
+    .replace(/,\n    CONSTRAINT external_role_bindings_subject_path_check CHECK \([\s\S]*?END\)\)\)/, "")
     .replace(/CREATE INDEX knowledge_vector_chunks_attributes_idx[^;]+;\s*/, "")
     .replaceAll("public.vector", "text")
     .replaceAll("!~~", "NOT LIKE")
@@ -105,6 +107,11 @@ export function createTestPrisma(): PrismaClient {
   memory.public.none(personalHermesMigration);
   memory.public.none(personalHermesPersonaMigration);
   memory.public.none(projectBootstrapMarkersMigration);
+  memory.public.none(
+    ssoFlatGroupPrefixMigration
+      .replaceAll(" IF NOT EXISTS", "")
+      .replace(/ALTER TABLE "tasklattice"\."external_role_bindings"[\s\S]*?;\s*/g, ""),
+  );
   memory.public.none("UPDATE tasklattice.projects SET name = 'admin' WHERE id = 'individual';");
   memory.public.none("DELETE FROM tasklattice.skills WHERE project_id = 'individual';");
   for (const [sortOrder, skill] of developmentResourceCatalog.skills.entries()) {

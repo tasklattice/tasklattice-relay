@@ -1,9 +1,8 @@
 # Built-in identities for the optional, ephemeral Keycloak test provider.
 # Not production accounts. Credentials are supplied by the credential bootstrap.
 # Stable user IDs preserve OIDC subject mappings across Pod recreation.
-# Realm groups for the two default development Projects. The post-deploy
-# configurator binds every Project it discovers, so additional development
-# Projects do not require script changes.
+# Flat underscore-delimited groups match the Relay SSO Group naming convention
+# (<PREFIX>PLATFORM_ADMIN, <PREFIX>DEPT_<dept>_<ROLE>, <PREFIX>PROJ_<proj>_<ROLE>).
 testProjectIds:
   - proj1
   - isolation-1
@@ -16,88 +15,88 @@ testUsers:
     firstName: Alice
     lastName: Operator
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/isolation-1/r/ROLE_PROJECT_ADMIN
+      - TALI_PROJ_proj1_ADMIN
+      - TALI_PROJ_isolation-1_ADMIN
   - id: 71000000-0000-4000-8000-000000000001
     username: adm
     email: adm@tali.test
     firstName: Development
     lastName: Administrator
     groups:
-      - /tali/r/ROLE_PLATFORM_ADMIN
-      - /tali/d/dep1/r/ROLE_DEPARTMENT_ADMIN
-      - /tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/proj1/r/ROLE_AUDITOR
-      - /tali/d/dep1/p/proj1/r/ROLE_AGENT_DEVELOPER
-      - /tali/d/dep1/p/proj1/r/ROLE_REVIEWER
-      - /tali/d/dep1/p/proj1/r/ROLE_USER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AUDITOR
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AGENT_DEVELOPER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_REVIEWER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_USER
+      - TALI_PLATFORM_ADMIN
+      - TALI_DEPT_dep1_ADMIN
+      - TALI_PROJ_proj1_ADMIN
+      - TALI_PROJ_proj1_AUDITOR
+      - TALI_PROJ_proj1_DEVELOPER
+      - TALI_PROJ_proj1_REVIEWER
+      - TALI_PROJ_proj1_USER
+      - TALI_PROJ_isolation-1_ADMIN
+      - TALI_PROJ_isolation-1_AUDITOR
+      - TALI_PROJ_isolation-1_DEVELOPER
+      - TALI_PROJ_isolation-1_REVIEWER
+      - TALI_PROJ_isolation-1_USER
   - id: 71000000-0000-4000-8000-000000000007
     username: sso-admin
     email: sso-admin@tali.test
     firstName: SSO
     lastName: Administrator
     groups:
-      - /tali/r/ROLE_PLATFORM_ADMIN
-      - /tali/d/dep1/r/ROLE_DEPARTMENT_ADMIN
-      - /tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/proj1/r/ROLE_AUDITOR
-      - /tali/d/dep1/p/proj1/r/ROLE_AGENT_DEVELOPER
-      - /tali/d/dep1/p/proj1/r/ROLE_REVIEWER
-      - /tali/d/dep1/p/proj1/r/ROLE_USER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AUDITOR
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AGENT_DEVELOPER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_REVIEWER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_USER
+      - TALI_PLATFORM_ADMIN
+      - TALI_DEPT_dep1_ADMIN
+      - TALI_PROJ_proj1_ADMIN
+      - TALI_PROJ_proj1_AUDITOR
+      - TALI_PROJ_proj1_DEVELOPER
+      - TALI_PROJ_proj1_REVIEWER
+      - TALI_PROJ_proj1_USER
+      - TALI_PROJ_isolation-1_ADMIN
+      - TALI_PROJ_isolation-1_AUDITOR
+      - TALI_PROJ_isolation-1_DEVELOPER
+      - TALI_PROJ_isolation-1_REVIEWER
+      - TALI_PROJ_isolation-1_USER
   - id: 71000000-0000-4000-8000-000000000002
     username: project-admin
     email: project-admin@tali.test
     firstName: Project
     lastName: Administrator
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN
-      - /tali/d/dep1/p/isolation-1/r/ROLE_PROJECT_ADMIN
+      - TALI_PROJ_proj1_ADMIN
+      - TALI_PROJ_isolation-1_ADMIN
   - id: 71000000-0000-4000-8000-000000000008
     username: department-admin
     email: department-admin@tali.test
     firstName: Department
     lastName: Administrator
     groups:
-      - /tali/d/dep1/r/ROLE_DEPARTMENT_ADMIN
+      - TALI_DEPT_dep1_ADMIN
   - id: 71000000-0000-4000-8000-000000000003
     username: developer
     email: developer@tali.test
     firstName: Agent
     lastName: Developer
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_AGENT_DEVELOPER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AGENT_DEVELOPER
+      - TALI_PROJ_proj1_DEVELOPER
+      - TALI_PROJ_isolation-1_DEVELOPER
   - id: 71000000-0000-4000-8000-000000000004
     username: reviewer
     email: reviewer@tali.test
     firstName: Change
     lastName: Reviewer
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_REVIEWER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_REVIEWER
+      - TALI_PROJ_proj1_REVIEWER
+      - TALI_PROJ_isolation-1_REVIEWER
   - id: 71000000-0000-4000-8000-000000000005
     username: end-user
     email: end-user@tali.test
     firstName: Project
     lastName: User
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_USER
-      - /tali/d/dep1/p/isolation-1/r/ROLE_USER
+      - TALI_PROJ_proj1_USER
+      - TALI_PROJ_isolation-1_USER
   - id: 71000000-0000-4000-8000-000000000006
     username: auditor
     email: auditor@tali.test
     firstName: Project
     lastName: Auditor
     groups:
-      - /tali/d/dep1/p/proj1/r/ROLE_AUDITOR
-      - /tali/d/dep1/p/isolation-1/r/ROLE_AUDITOR
+      - TALI_PROJ_proj1_AUDITOR
+      - TALI_PROJ_isolation-1_AUDITOR

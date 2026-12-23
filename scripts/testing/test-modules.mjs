@@ -45,8 +45,6 @@ export const testModules = [
       "apps/control/src/types/**",
       "charts/tali-relay/templates/keycloak.yaml",
       "scripts/configure-dev-keycloak-sso.sh",
-      "scripts/lib/dev-keycloak-groups.mjs",
-      "scripts/testing/dev-keycloak-groups.test.mjs",
       "scripts/validate-development-defaults.mjs",
     ],
     controlTestPatterns: [
@@ -74,7 +72,7 @@ export const testModules = [
       "apps/control/src/services/access-context.test.ts",
     ],
     pythonTests: [],
-    nodeTests: ["scripts/testing/dev-keycloak-groups.test.mjs"],
+    nodeTests: [],
     runnerTestPatterns: [],
   },
   {

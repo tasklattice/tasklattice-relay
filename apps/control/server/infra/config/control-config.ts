@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "smol-toml";
 import { z } from "zod";
+import {
+  DEFAULT_SSO_GROUP_PREFIX,
+  normalizeSsoGroupPrefix,
+  resolveExternalRoleId,
+  ssoGroupPrefixSchema,
+} from "@tali/contracts";
 
 const defaultRuntimeNamespacesConfig = {
   enabled: false,
@@ -12,6 +18,67 @@ const runtimeNamespacesConfigSchema = z.object({
   enabled: z.boolean(),
   cluster_id: z.string().trim().min(1).max(120),
 });
+
+const staticSsoRoleBindingConfigSchema = z
+  .object({
+    group: z.string().trim().min(1).max(1_024).refine(
+      (value) => !/[\u0000-\u001F\u007F]/.test(value),
+      "Static SSO Group name cannot contain control characters.",
+    ),
+    scope: z.enum(["PLATFORM", "DEPARTMENT", "PROJECT"]),
+    department: z.string().trim().max(80).optional(),
+    project: z.string().trim().max(80).optional(),
+    role: z.string().trim().min(1).max(80),
+    enabled: z.boolean().default(true),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.scope === "PLATFORM" && (value.department || value.project)) {
+      context.addIssue({
+        code: "custom",
+        path: ["scope"],
+        message: "Platform static SSO bindings cannot specify department or project.",
+      });
+    }
+    if (value.scope === "DEPARTMENT" && !value.department) {
+      context.addIssue({
+        code: "custom",
+        path: ["department"],
+        message: "Department static SSO bindings require a department name.",
+      });
+    }
+    if (value.scope === "PROJECT" && !value.project) {
+      context.addIssue({
+        code: "custom",
+        path: ["project"],
+        message: "Project static SSO bindings require a project name.",
+      });
+    }
+    if (!resolveExternalRoleId(value.scope, value.role)) {
+      context.addIssue({
+        code: "custom",
+        path: ["role"],
+        message: `Unsupported role "${value.role}" for ${value.scope} static SSO binding.`,
+      });
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    roleId: resolveExternalRoleId(value.scope, value.role)!,
+  }));
+
+export type StaticSsoRoleBindingConfig = z.infer<typeof staticSsoRoleBindingConfigSchema>;
+
+const ssoAuthConfigSchema = z
+  .object({
+    group_prefix: ssoGroupPrefixSchema.default(DEFAULT_SSO_GROUP_PREFIX),
+    static_role_bindings: z.array(staticSsoRoleBindingConfigSchema).max(500).default([]),
+  })
+  .strict()
+  .transform((value) => ({
+    ...value,
+    group_prefix: normalizeSsoGroupPrefix(value.group_prefix),
+  }));
 
 const localAuthConfigSchema = z
   .object({
@@ -69,6 +136,7 @@ const controlConfigSchema = z
       .object({
         secret: z.string().min(32),
         local: localAuthConfigSchema,
+        sso: ssoAuthConfigSchema.prefault({}),
       })
       .superRefine((value, context) => {
         if (

@@ -99,7 +99,7 @@ data:
         },
         {
           "name": "groups",
-          "description": "TaskLattice Relay full Group paths",
+          "description": "TaskLattice Relay flat Group names",
           "protocol": "openid-connect",
           "attributes": {
             "include.in.token.scope": "true",
@@ -112,7 +112,7 @@ data:
               "protocolMapper": "oidc-group-membership-mapper",
               "consentRequired": false,
               "config": {
-                "full.path": "true",
+                "full.path": "false",
                 "id.token.claim": "true",
                 "access.token.claim": "true",
                 "userinfo.token.claim": "true",
@@ -154,57 +154,16 @@ data:
         }
       ],
       "groups": [
-        {
-          "name": "tali",
-          "subGroups": [
-            {
-              "name": "r",
-              "subGroups": [
-                { "name": "ROLE_PLATFORM_ADMIN" }
-              ]
-            },
-            {
-              "name": "d",
-              "subGroups": [
-                {
-                  "name": "dep1",
-                  "subGroups": [
-                    {
-                      "name": "r",
-                      "subGroups": [
-                        { "name": "ROLE_DEPARTMENT_ADMIN" },
-                        { "name": "ROLE_DEPARTMENT_MEMBER" }
-                      ]
-                    },
-                    {
-                      "name": "p",
-                      "subGroups": [
-                        {{- range $projectIndex, $projectId := $identities.testProjectIds }}
-                        {{- if $projectIndex }},{{ end }}
-                        {
-                          "name": {{ required "every built-in Keycloak testProjectIds entry requires a Project ID" $projectId | quote }},
-                          "subGroups": [
-                            {
-                              "name": "r",
-                              "subGroups": [
-                                { "name": "ROLE_PROJECT_ADMIN" },
-                                { "name": "ROLE_AGENT_DEVELOPER" },
-                                { "name": "ROLE_AUDITOR" },
-                                { "name": "ROLE_REVIEWER" },
-                                { "name": "ROLE_USER" }
-                              ]
-                            }
-                          ]
-                        }
-                        {{- end }}
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
+        { "name": "TALI_PLATFORM_ADMIN" },
+        { "name": "TALI_DEPT_dep1_ADMIN" },
+        { "name": "TALI_DEPT_dep1_MEMBER" }
+        {{- range $projectId := $identities.testProjectIds }},
+        { "name": {{ printf "TALI_PROJ_%s_ADMIN" (required "every built-in Keycloak testProjectIds entry requires a Project name" $projectId) | quote }} },
+        { "name": {{ printf "TALI_PROJ_%s_DEVELOPER" $projectId | quote }} },
+        { "name": {{ printf "TALI_PROJ_%s_AUDITOR" $projectId | quote }} },
+        { "name": {{ printf "TALI_PROJ_%s_REVIEWER" $projectId | quote }} },
+        { "name": {{ printf "TALI_PROJ_%s_USER" $projectId | quote }} }
+        {{- end }}
       ],
       "users": [
         {{- range $index, $user := $identities.testUsers }}

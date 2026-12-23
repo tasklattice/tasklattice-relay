@@ -424,6 +424,19 @@ auth:
   local:
     username: admin
     email: admin@tasklattice.local
+  sso:
+    # Flat underscore-delimited SSO Group prefix (e.g. "TALI_", "ABC_"):
+    #   <prefix>PLATFORM_ADMIN
+    #   <prefix>DEPT_<departmentName>_<ADMIN|MEMBER>
+    #   <prefix>PROJ_<projectName>_<ADMIN|DEVELOPER|REVIEWER|AUDITOR|USER>
+    # Set to "" to disable automatic prefix resolution.
+    groupPrefix: "TALI_"
+    # Hardcoded mappings from existing corporate SSO Groups to Relay Roles:
+    #   - group: "CORP_SRE_ONCALL"
+    #     scope: "PROJECT"
+    #     project: "proj1"
+    #     role: "ROLE_PROJECT_ADMIN"   # or short form: ADMIN/DEVELOPER/REVIEWER/AUDITOR/USER
+    staticRoleBindings: []
 
 # Embedded test identity provider. Enable with keycloak.enabled=true and a
 # browser- and Pod-reachable keycloak.publicUrl; the Chart renders it wherever

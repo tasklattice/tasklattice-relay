@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const scopedEntityNameLimits = {
   min: 2,
-  max: 80,
+  max: 48,
 } as const;
 
 export const scopedEntityIdLimits = {
@@ -10,15 +10,11 @@ export const scopedEntityIdLimits = {
   max: 48,
 } as const;
 
-const forbiddenDisplayNameCharacters = /[\/\\\p{Cc}]/u;
-const letterOrNumber = /[\p{L}\p{N}]/u;
-const scopedEntityIdPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const scopedEntitySlugPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const scopedEntityIdPattern = scopedEntitySlugPattern;
 
 export function normalizeScopedEntityName(value: string): string {
-  return value
-    .normalize("NFKC")
-    .trim()
-    .replace(/[\p{Zs}\t]+/gu, " ");
+  return value.normalize("NFKC").trim().toLowerCase();
 }
 
 function createScopedEntityNameSchema(label: "Department" | "Project") {
@@ -33,13 +29,9 @@ function createScopedEntityNameSchema(label: "Department" | "Project") {
         scopedEntityNameLimits.max,
         `${label} name must contain at most ${scopedEntityNameLimits.max} characters.`,
       )
-      .refine(
-        (value) => !forbiddenDisplayNameCharacters.test(value),
-        `${label} name cannot contain slashes, backslashes, or control characters.`,
-      )
-      .refine(
-        (value) => letterOrNumber.test(value),
-        `${label} name must include at least one letter or number.`,
+      .regex(
+        scopedEntitySlugPattern,
+        `${label} name must use only lowercase letters, numbers, and hyphens (no underscores, spaces, or special characters), starting and ending with a letter or number.`,
       ));
 }
 

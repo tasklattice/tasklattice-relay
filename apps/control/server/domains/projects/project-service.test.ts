@@ -127,19 +127,19 @@ describe("ProjectService", () => {
     const project = await service.create(
       local,
       "dep1",
-      "  Agent\tPlatform  ",
+      "  Agent-Platform  ",
       [],
       "department",
     );
 
     expect(project).toMatchObject({
       id: expect.stringMatching(/^tp-[a-z2-7]{13}$/),
-      name: "Agent Platform",
+      name: "agent-platform",
     });
     expect(await db.projectRuntimeTarget.findUnique({
       where: { projectId: project.id },
     })).toMatchObject({ namespace: project.id });
-    const another = await service.create(local, "dep1", "Another Project", [], "platform");
+    const another = await service.create(local, "dep1", "another-project", [], "platform");
     expect(another.id).toMatch(/^tp-[a-z2-7]{13}$/);
     expect(another.id).not.toBe(project.id);
   });
@@ -170,9 +170,9 @@ describe("ProjectService", () => {
     ]);
     expect(initialProjects[0]).not.toHaveProperty("type");
 
-    const team = await service.create(local, "dep1", "AI Platform", []);
+    const team = await service.create(local, "dep1", "ai-platform", []);
     expect(team).toMatchObject({
-      name: "AI Platform",
+      name: "ai-platform",
       features: { durableMemory: true },
       activeRole: "admin",
       assignedRoles: ["admin"],
@@ -241,7 +241,7 @@ describe("ProjectService", () => {
       username: "admin",
     });
 
-    const project = await service.create(local, "dep1", "Budgeted Project", []);
+    const project = await service.create(local, "dep1", "budgeted-project", []);
     const quota = await db.projectQuotaRecord.findUniqueOrThrow({
       where: { projectId: project.id },
     });
@@ -256,7 +256,7 @@ describe("ProjectService", () => {
       enqueueProjectRuntimeReconcile: enqueue, enqueueProjectDeletion: vi.fn() };
     const service = new ProjectService(db, undefined, undefined, jobs);
     const local = auth({ displayName: "Local Administrator", email: "admin@tali.local", hasPassword: true, username: "admin" });
-    const project = await service.create(local, "dep1", "Runtime Project", []);
+    const project = await service.create(local, "dep1", "runtime-project", []);
     expect(enqueue).toHaveBeenCalledWith(project.id, "created", expect.objectContaining({ project: expect.anything() }));
     expect(await db.projectRuntimeTarget.findUnique({ where: { projectId: project.id } })).toMatchObject({ status: "pending", observedGeneration: 0 });
     expect(await db.projectQuotaRecord.findUnique({ where: { projectId: project.id } })).not.toBeNull();
@@ -269,7 +269,7 @@ describe("ProjectService", () => {
       enqueueProjectRuntimeReconcile: vi.fn(async () => { throw new Error("Queue unavailable"); }), enqueueProjectDeletion: vi.fn() };
     const service = new ProjectService(db, undefined, undefined, jobs);
     const local = auth({ displayName: "Local Administrator", email: "admin@tali.local", hasPassword: true, username: "admin" });
-    await expect(service.create(local, "dep1", "Failed Runtime Project", [])).rejects.toThrow("Queue unavailable");
+    await expect(service.create(local, "dep1", "failed-runtime-project", [])).rejects.toThrow("Queue unavailable");
     // pg-mem cannot implement rollback; the database integration checks atomicity.
   });
 
@@ -334,7 +334,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       administrator,
       "dep1",
-      "Agent Operations",
+      "agent-operations",
       [
         { email: "member@example.com", role: "user" },
         { email: "future-admin@example.com", role: "admin" },
@@ -345,7 +345,7 @@ describe("ProjectService", () => {
 
     expect(team).toMatchObject({
       memberCount: 2,
-      name: "Agent Operations",
+      name: "agent-operations",
       activeRole: "admin",
       assignedRoles: ["admin"],
     });
@@ -405,7 +405,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       administrator,
       "dep1",
-      "Redacted Membership",
+      "redacted-membership",
       [],
     );
     await db.projectMember.create({
@@ -454,13 +454,13 @@ describe("ProjectService", () => {
     await grantDepartmentAdministrator(db, administrator.user.id);
 
     await expect(
-      service.create(administrator, "dep1", "Duplicate Team", [
+      service.create(administrator, "dep1", "duplicate-team", [
         { email: "member@example.com", role: "user" },
         { email: "MEMBER@example.com", role: "admin" },
       ]),
     ).rejects.toThrow(/unique/i);
     await expect(
-      service.create(administrator, "dep1", "Creator Team", [
+      service.create(administrator, "dep1", "creator-team", [
         { email: "administrator@tali.local", role: "user" },
       ]),
     ).rejects.toThrow(/already included/i);
@@ -481,17 +481,17 @@ describe("ProjectService", () => {
     const project = await service.create(
       administrator,
       "dep1",
-      "Security Research",
+      "Security-Research",
       [],
     );
     const administratorId = await service.requireUser(administrator);
     await switchToAdministrator(db, project.id, administratorId);
 
     await expect(
-      service.create(administrator, "dep1", "security research", []),
+      service.create(administrator, "dep1", "security-research", []),
     ).rejects.toThrow(/already exists/i);
     await expect(
-      service.rename(project.id, administratorId, "Renamed Security Research"),
+      service.rename(project.id, administratorId, "renamed-security-research"),
     ).rejects.toThrow(/immutable/i);
   });
 
@@ -524,7 +524,7 @@ describe("ProjectService", () => {
     const project = await service.create(
       administrator,
       "dep1",
-      "Retained Project",
+      "retained-project",
       [],
     );
     const administratorId = await service.requireUser(administrator);
@@ -566,7 +566,7 @@ describe("ProjectService", () => {
       auditLogsRetained: true,
       delayMinutes: 10,
       projectId: project.id,
-      projectName: "Retained Project",
+      projectName: "retained-project",
     });
     expect(impact.resourceCounts).toEqual(
       expect.arrayContaining([
@@ -615,7 +615,7 @@ describe("ProjectService", () => {
     ).toMatchObject({
       deletedAt: expect.any(Date),
       deletedBy: administratorId,
-      name: "Retained Project",
+      name: "retained-project",
     });
     expect(
       (await service.list(administrator)).map(({ id }) => id),
@@ -624,7 +624,7 @@ describe("ProjectService", () => {
       await db.auditLogRecord.count({ where: { projectId: project.id } }),
     ).toBe(1);
     await expect(
-      service.create(administrator, "dep1", "Retained Project", []),
+      service.create(administrator, "dep1", "retained-project", []),
     ).rejects.toThrow(/already exists/i);
     await expect(
       service.requireRole(project.id, administratorId, ["admin"]),
@@ -681,7 +681,7 @@ describe("ProjectService", () => {
     expect(await service.list(alex)).toEqual([
       expect.objectContaining({
         id: project.id,
-        name: "Research",
+        name: "research",
         activeRole: "admin",
         assignedRoles: ["admin"],
       }),
@@ -783,7 +783,7 @@ describe("ProjectService", () => {
     expect(mailer.invitations).toEqual([
       expect.objectContaining({
         email: "new-user@example.com",
-        projectName: "SRE",
+        projectName: "sre",
         role: "admin",
       }),
     ]);
@@ -808,7 +808,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       administrator,
       "dep1",
-      "Email disabled",
+      "email-disabled",
       [],
     );
     await switchToAdministrator(db, team.id, administratorId);
@@ -843,7 +843,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       administrator,
       "dep1",
-      "Retry delivery",
+      "retry-delivery",
       [],
     );
     await switchToAdministrator(db, team.id, administratorId);
@@ -895,7 +895,7 @@ describe("ProjectService", () => {
     await syncAuthUser(db, service, administrator.user);
     await grantDepartmentAdministrator(db, administrator.user.id);
     const administratorId = await service.requireUser(administrator);
-    const team = await service.create(administrator, "dep1", "Role Safety", []);
+    const team = await service.create(administrator, "dep1", "role-safety", []);
     await switchToAdministrator(db, team.id, administratorId);
 
     await service.invite(
@@ -937,7 +937,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       first,
       "dep1",
-      "Concurrent Admin Safety",
+      "concurrent-admin-safety",
       [],
     );
     await switchToAdministrator(db, team.id, firstId);
@@ -985,7 +985,7 @@ describe("ProjectService", () => {
     const team = await service.create(
       administrator,
       "dep1",
-      "Owned Resource Safety",
+      "owned-resource-safety",
       [],
     );
     await switchToAdministrator(db, team.id, administratorId);
@@ -1050,7 +1050,7 @@ describe("ProjectService", () => {
       const team = await service.create(
         administrator,
         "dep1",
-        "Revocation Safety",
+        "revocation-safety",
         [],
       );
       await switchToAdministrator(db, team.id, administratorId);
@@ -1087,7 +1087,7 @@ describe("ProjectService", () => {
     });
     await syncAuthUser(db, service, owner.user);
     await grantDepartmentAdministrator(db, owner.user.id);
-    const team = await service.create(owner, "dep1", "Restricted Project", []);
+    const team = await service.create(owner, "dep1", "restricted-project", []);
     const local = auth({
       displayName: "Local Administrator",
       email: "admin@tali.local",
@@ -1129,7 +1129,7 @@ describe("ProjectService", () => {
     const project = await service.create(
       platformAdministrator,
       "dep1",
-      "Platform Created Project",
+      "platform-created-project",
       [],
       "platform",
     );

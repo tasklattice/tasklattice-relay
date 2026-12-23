@@ -1,9 +1,9 @@
 import { z } from "zod";
 import {
   builtinProjectRoleIds,
-  canonicalExternalRoleGroupPath,
   departmentRoleIds,
   externalRoleIds,
+  normalizeSsoGroupPrefix,
   platformRoleIds,
   type ExternalRoleId,
   type ProjectMembershipRole,
@@ -72,6 +72,17 @@ export const platformClientSecretUpdateSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("clear") }).strict(),
 ]);
 
+export const ssoGroupPrefixSchema = z.string()
+  .transform((value) => normalizeSsoGroupPrefix(value))
+  .pipe(
+    z.string()
+      .max(64, "Group prefix must contain at most 64 characters.")
+      .refine(
+        (value) => value === "" || /^[A-Za-z0-9][A-Za-z0-9_-]*_$/.test(value),
+        "Group prefix must start with a letter or number and contain only letters, numbers, hyphens, or underscores.",
+      ),
+  );
+
 const platformSsoSettingsSchema = z.object({
   clientId: z.string().trim().max(500),
   clientSecret: platformClientSecretUpdateSchema,
@@ -81,6 +92,7 @@ const platformSsoSettingsSchema = z.object({
     /^[A-Za-z0-9_.:-]+$/,
     "Group claim may contain letters, numbers, dots, underscores, colons, and hyphens.",
   ).optional(),
+  groupPrefix: ssoGroupPrefixSchema.optional(),
   issuer: z.string().trim().max(2_000),
 }).strict().superRefine((value, context) => {
   if (!value.enabled) return;
@@ -131,9 +143,9 @@ export type ExternalRoleBindingScope =
 export const externalRoleBindingInputSchema = z.object({
   id: z.uuid().optional(),
   enabled: z.boolean(),
-  group: z.string().trim().min(1).max(1_024).regex(
-    /^\/(?:[^/\u0000-\u001F\u007F]+\/)*[^/\u0000-\u001F\u007F]+$/,
-    "Use a complete Keycloak Group path beginning with / and without an ending slash.",
+  group: z.string().trim().min(1, "SSO Group name is required.").max(1_024).refine(
+    (value) => !/[\u0000-\u001F\u007F]/.test(value),
+    "SSO Group name cannot contain control characters.",
   ),
   scope: z.enum(externalRoleBindingScopes),
   departmentId: departmentIdSchema.nullable(),
@@ -187,14 +199,6 @@ export const externalRoleBindingInputSchema = z.object({
         message: "Select a Project role for a Project binding.",
       });
     }
-  }
-  const canonicalGroup = canonicalExternalRoleGroupPath(value);
-  if (canonicalGroup && value.group !== canonicalGroup) {
-    context.addIssue({
-      code: "custom",
-      path: ["group"],
-      message: `Use the canonical Keycloak Group path ${canonicalGroup}.`,
-    });
   }
 });
 
@@ -251,10 +255,13 @@ export interface PlatformSecuritySettingsView {
     displayName: string;
     enabled: boolean;
     groupClaim: string;
+    groupPrefix: string;
     issuer: string;
     roleBindings: ExternalRoleBindingView[];
   };
 }
+
+export type ExternalRoleBindingSource = "DATABASE" | "CONFIG";
 
 export interface ExternalRoleBindingView {
   id: string;
@@ -266,6 +273,7 @@ export interface ExternalRoleBindingView {
   projectId: string | null;
   projectName: string | null;
   roleId: ExternalRoleId;
+  source?: ExternalRoleBindingSource;
   lastMatchedAt: string | null;
 }
 

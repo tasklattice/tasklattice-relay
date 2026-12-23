@@ -11,8 +11,8 @@ const developmentProjects = JSON.parse(
   readFileSync("deploy/config/development-projects.json", "utf8"),
 );
 const expectedProjects = [
-  { departmentId: "dep1", name: "proj1", keycloakGroup: "proj1" },
-  { departmentId: "dep1", name: "Isolation 1", keycloakGroup: "isolation-1" },
+  { departmentId: "dep1", name: "proj1" },
+  { departmentId: "dep1", name: "isolation-1" },
 ];
 if (JSON.stringify(developmentProjects) !== JSON.stringify(expectedProjects)) {
   throw new Error(
@@ -96,15 +96,13 @@ for (const user of realm.users) {
     );
   }
 }
-const taliGroup = realm.groups?.find(({ name }) => name === "tali");
-const departmentProjects = taliGroup?.subGroups
-  ?.find(({ name }) => name === "d")?.subGroups
-  ?.find(({ name }) => name === "dep1")?.subGroups
-  ?.find(({ name }) => name === "p")?.subGroups
-  ?.map(({ name }) => name) ?? [];
-for (const { keycloakGroup: groupName } of expectedProjects) {
-  if (!departmentProjects.includes(groupName)) {
-    throw new Error(`The Keycloak realm is missing Project group ${groupName}.`);
+const groupNames = new Set((realm.groups ?? []).map(({ name }) => name));
+for (const { name: projectName } of expectedProjects) {
+  for (const role of ["ADMIN", "DEVELOPER", "AUDITOR", "REVIEWER", "USER"]) {
+    const expected = `TALI_PROJ_${projectName}_${role}`;
+    if (!groupNames.has(expected)) {
+      throw new Error(`The Keycloak realm is missing flat Project group ${expected}.`);
+    }
   }
 }
 

@@ -201,9 +201,22 @@ const testRealm = JSON.parse(optionalComponents.find(o => o.data?.["tali-realm.j
 const identities = parseYaml(readFileSync(`${chartPath}/files/keycloak-test-identities.yaml`, "utf8"));
 assert.deepEqual(testRealm.users.map(u => ({ id: u.id, username: u.username, groups: u.groups })),
   identities.testUsers.map(u => ({ id: u.id, username: u.username, groups: u.groups })));
-const realmProjects = testRealm.groups.find(g => g.name === "tali").subGroups.find(g => g.name === "d")
-  .subGroups.find(g => g.name === "dep1").subGroups.find(g => g.name === "p").subGroups;
-assert.deepEqual(realmProjects.map(g => g.name), identities.testProjectIds);
+const realmGroupNames = new Set(testRealm.groups.map(g => g.name));
+assert(realmGroupNames.has("TALI_PLATFORM_ADMIN"));
+assert(realmGroupNames.has("TALI_DEPT_dep1_ADMIN"));
+for (const projectName of identities.testProjectIds) {
+  assert(realmGroupNames.has(`TALI_PROJ_${projectName}_ADMIN`));
+}
+const customSso = controlConfig(parseObjects(renderChart([
+  "--set-string", "auth.sso.groupPrefix=ABC_",
+  "--set-string", "auth.sso.staticRoleBindings[0].group=CORP_SRE_ONCALL",
+  "--set-string", "auth.sso.staticRoleBindings[0].scope=PROJECT",
+  "--set-string", "auth.sso.staticRoleBindings[0].project=proj1",
+  "--set-string", "auth.sso.staticRoleBindings[0].role=ROLE_PROJECT_ADMIN",
+])));
+assert.equal(customSso.auth.sso.group_prefix, "ABC_");
+assert.equal(customSso.auth.sso.static_role_bindings.length, 1);
+assert.equal(customSso.auth.sso.static_role_bindings[0].group, "CORP_SRE_ONCALL");
 const customLiteLLMPort = parseObjects(renderChart(["--set", "litellm.service.port=4100"]));
 const liteLLMService = customLiteLLMPort.find(o => o.kind === "Service" && o.metadata.name.endsWith("-litellm"));
 assert.equal(new URL(controlConfig(customLiteLLMPort).litellm.url).port, String(liteLLMService.spec.ports[0].port));

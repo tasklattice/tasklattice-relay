@@ -145,7 +145,7 @@ describe("DepartmentSettingsService", () => {
     const project = await new ProjectService(database).create(
       administrator,
       "dep1",
-      "Inherited Project",
+      "inherited-project",
       [],
       "department",
     );

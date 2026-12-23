@@ -396,6 +396,24 @@ initial_platform_administrator_username = {{ required "auth.local.username is re
 initial_platform_administrator_email = {{ required "auth.local.email is required" .Values.auth.local.email | toJson }}
 initial_platform_administrator_password = {{ (include "tali.credential" "initialPlatformAdministratorPassword") | toJson }}
 
+{{- $ssoAuth := .Values.auth.sso | default dict }}
+[auth.sso]
+group_prefix = {{ if hasKey $ssoAuth "groupPrefix" }}{{ $ssoAuth.groupPrefix | toJson }}{{ else }}"TALI_"{{ end }}
+{{- range $binding := ($ssoAuth.staticRoleBindings | default list) }}
+
+[[auth.sso.static_role_bindings]]
+group = {{ required "auth.sso.staticRoleBindings[].group is required" $binding.group | toJson }}
+scope = {{ required "auth.sso.staticRoleBindings[].scope is required" $binding.scope | toJson }}
+{{- with $binding.department }}
+department = {{ . | toJson }}
+{{- end }}
+{{- with $binding.project }}
+project = {{ . | toJson }}
+{{- end }}
+role = {{ required "auth.sso.staticRoleBindings[].role is required" $binding.role | toJson }}
+enabled = {{ if hasKey $binding "enabled" }}{{ $binding.enabled }}{{ else }}true{{ end }}
+{{- end }}
+
 [runner]
 url = "http://embedded.tali.local"
 token = {{ (include "tali.credential" "runnerToken") | toJson }}

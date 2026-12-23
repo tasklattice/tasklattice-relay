@@ -520,7 +520,6 @@ export class ProjectService {
     }
     const duplicate = await this.db.project.findFirst({
       where: {
-        departmentId,
         name: { equals: projectName, mode: "insensitive" },
       },
       select: { id: true },

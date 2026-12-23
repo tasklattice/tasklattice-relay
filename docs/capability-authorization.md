@@ -124,22 +124,28 @@ removal, Project portfolio view/create/delete, and Department quota view/update.
 Manual Department membership and verified external SSO grants remain the two
 binding sources; both resolve through this same Capability composition.
 
-### Canonical Keycloak Group paths
+### Flat SSO Group naming and explicit mappings
 
-Group-to-Role bindings use one compact, generated path format. Administrators
-select the scope, Department, Project, and stable Role ID; Relay does not accept
-an independently typed Group alias.
+Relay supports two complementary SSO Group authorization mechanisms against the
+verified OIDC `groups` claim:
+
+1. **Prefix-based flat underscore convention** (default prefix `TALI_`, configurable
+   in Helm `auth.sso.groupPrefix` and **Platform Setting -> Security & SSO**):
 
 ```text
-/tali/r/{roleId}
-/tali/d/{departmentId}/r/{roleId}
-/tali/d/{departmentId}/p/{projectId}/r/{roleId}
+<PREFIX>PLATFORM_ADMIN
+<PREFIX>DEPT_<departmentName>_<ADMIN|MEMBER>
+<PREFIX>PROJ_<projectName>_<ADMIN|DEVELOPER|REVIEWER|AUDITOR|USER>
 ```
 
-The first form is Platform-scoped, the second is Department-scoped, and the
-third is Project-scoped. Namespace segments and entity IDs are lowercase;
-built-in Role IDs retain their uppercase `ROLE_*` form. Matching against the
-verified OIDC `groups` claim is exact and case-sensitive.
+Department and Project names are normalized to lowercase hyphenated slugs
+(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, 2–48 characters, globally unique for
+Projects) so underscore splitting is unambiguous.
+
+2. **Explicit Group mappings** for pre-existing corporate SSO Groups, declared
+   either via `auth.sso.staticRoleBindings` in Helm/`control.toml` or via
+   **Platform Setting -> Security & SSO**. Both mechanisms synchronize and
+   revoke external grants atomically on sign-in without modifying manual roles.
 
 ### Project Administrator
 

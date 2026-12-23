@@ -9,16 +9,27 @@ import { describe, expect, it } from "vitest";
 import { createProjectInputSchema } from "./schemas";
 
 describe("Department and Project naming rules", () => {
-  it("normalizes display-name width and spacing without restricting languages", () => {
-    expect(departmentNameSchema.parse("  Research\t＆ Development  ")).toBe(
-      "Research & Development",
-    );
-    expect(projectNameSchema.parse("客户支持")).toBe("客户支持");
+  it("normalizes names to unambiguous lowercase hyphenated slugs for flat SSO group parsing", () => {
+    expect(departmentNameSchema.parse("  Research-Dev  ")).toBe("research-dev");
+    expect(projectNameSchema.parse("Isolation-1")).toBe("isolation-1");
+    expect(projectNameSchema.parse("proj1")).toBe("proj1");
   });
 
-  it("rejects path separators, control characters, and punctuation-only names", () => {
-    for (const name of ["Research/AI", "Research\\AI", "Research\nAI", "---"]) {
+  it("rejects underscores, spaces, slashes, special characters, and non-ASCII names", () => {
+    for (const name of [
+      "proj_1",
+      "Research AI",
+      "Research/AI",
+      "Research\\AI",
+      "Research\nAI",
+      "客户支持",
+      "-leading",
+      "trailing-",
+      "---",
+      "a",
+    ]) {
       expect(projectNameSchema.safeParse(name).success).toBe(false);
+      expect(departmentNameSchema.safeParse(name).success).toBe(false);
     }
   });
 
@@ -37,18 +48,18 @@ describe("Department and Project naming rules", () => {
     expect(createProjectInputSchema.parse({
       departmentId: "dep1",
       invitations: [],
-      name: "AI Platform",
+      name: "ai-platform",
     })).toEqual({
       departmentId: "dep1",
       invitations: [],
-      name: "AI Platform",
+      name: "ai-platform",
     });
   });
 
   it("rejects client-supplied Project IDs, including canonical-looking IDs", () => {
     for (const id of ["agent-platform", "tp-v3i65n4c7jslorbf"]) {
       expect(createProjectInputSchema.safeParse({
-        departmentId: "dep1", invitations: [], name: "AI Platform", id,
+        departmentId: "dep1", invitations: [], name: "ai-platform", id,
       }).success).toBe(false);
     }
   });

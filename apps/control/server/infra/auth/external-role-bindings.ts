@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { decodeJwt } from "jose";
-import type {
-  ExternalRoleBindingInput,
-  ExternalRoleBindingView,
-  ExternalRoleId,
-  ReplaceExternalRoleBindingsInput,
+import {
+  DEFAULT_SSO_GROUP_PREFIX,
+  normalizeSsoGroupPrefix,
+  parseFlatSsoGroupName,
+  type ExternalRoleBindingInput,
+  type ExternalRoleBindingView,
+  type ExternalRoleId,
+  type ReplaceExternalRoleBindingsInput,
 } from "@tali/contracts";
+import { getControlConfig, type StaticSsoRoleBindingConfig } from "../config/control-config";
 import { prisma } from "../db/prisma";
 import type {
   ExternalRoleBinding,
@@ -15,6 +19,12 @@ import type {
 } from "../generated/prisma/client";
 
 export const corporateSsoProviderId = "corporate-sso";
+export const SYSTEM_PREFIX_BINDING_CREATOR = "system:prefix";
+export const SYSTEM_CONFIG_BINDING_CREATOR = "system:config";
+const SYSTEM_BINDING_CREATORS = [
+  SYSTEM_PREFIX_BINDING_CREATOR,
+  SYSTEM_CONFIG_BINDING_CREATOR,
+] as const;
 
 const projectRoleById = {
   ROLE_PROJECT_ADMIN: "admin",
@@ -327,24 +337,187 @@ export function groupsFromVerifiedIdToken(
   return Array.from(new Set(groups.map((group) => group.trim()).filter(Boolean)));
 }
 
+interface ResolvedTarget {
+  group: string;
+  scope: "PLATFORM" | "DEPARTMENT" | "PROJECT";
+  departmentId: string | null;
+  projectId: string | null;
+  roleId: ExternalRoleId;
+  creator: typeof SYSTEM_PREFIX_BINDING_CREATOR | typeof SYSTEM_CONFIG_BINDING_CREATOR;
+}
+
+async function resolveTargetByName(
+  transaction: Database,
+  target:
+    | { scope: "PLATFORM"; roleId: ExternalRoleId }
+    | { scope: "DEPARTMENT"; departmentName: string; roleId: ExternalRoleId }
+    | { scope: "PROJECT"; projectName: string; roleId: ExternalRoleId },
+): Promise<Omit<ResolvedTarget, "group" | "creator"> | null> {
+  if (target.scope === "PLATFORM") {
+    return {
+      scope: "PLATFORM",
+      departmentId: null,
+      projectId: null,
+      roleId: target.roleId,
+    };
+  }
+  if (target.scope === "DEPARTMENT") {
+    const dept = await transaction.department.findFirst({
+      where: {
+        status: "active",
+        name: { equals: target.departmentName, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (!dept) return null;
+    return {
+      scope: "DEPARTMENT",
+      departmentId: dept.id,
+      projectId: null,
+      roleId: target.roleId,
+    };
+  }
+  const project = await transaction.project.findFirst({
+    where: {
+      deletedAt: null,
+      name: { equals: target.projectName, mode: "insensitive" },
+      department: { status: "active" },
+    },
+    select: { id: true, departmentId: true },
+  });
+  if (!project) return null;
+  return {
+    scope: "PROJECT",
+    departmentId: project.departmentId,
+    projectId: project.id,
+    roleId: target.roleId,
+  };
+}
+
+async function ensureSystemTrackingBinding(
+  transaction: Database,
+  resolved: ResolvedTarget,
+): Promise<ExternalRoleBinding> {
+  const existing = await transaction.externalRoleBinding.findFirst({
+    where: {
+      providerId: corporateSsoProviderId,
+      subjectType: "GROUP",
+      subjectValue: resolved.group,
+      scope: resolved.scope,
+      departmentId: resolved.departmentId,
+      projectId: resolved.projectId,
+      roleId: resolved.roleId,
+      createdBy: resolved.creator,
+    },
+  });
+  if (existing) {
+    if (!existing.enabled) {
+      return transaction.externalRoleBinding.update({
+        where: { id: existing.id },
+        data: { enabled: true },
+      });
+    }
+    return existing;
+  }
+  return transaction.externalRoleBinding.create({
+    data: {
+      id: randomUUID(),
+      providerId: corporateSsoProviderId,
+      subjectType: "GROUP",
+      subjectValue: resolved.group,
+      scope: resolved.scope,
+      departmentId: resolved.departmentId,
+      projectId: resolved.projectId,
+      roleId: resolved.roleId,
+      enabled: true,
+      createdBy: resolved.creator,
+    },
+  });
+}
+
+export interface SynchronizeExternalRoleBindingsOptions {
+  groupPrefix?: string;
+  staticRoleBindings?: readonly StaticSsoRoleBindingConfig[];
+}
+
 export async function synchronizeExternalRoleBindings(
   userId: string,
   idToken: string,
   groupClaim: string,
   database: PrismaClient = prisma(),
+  options?: SynchronizeExternalRoleBindingsOptions,
 ): Promise<{ groups: string[]; matchedBindingIds: string[] }> {
   const groups = groupsFromVerifiedIdToken(idToken, groupClaim);
+  const configSso = getControlConfig().auth.sso;
+  const effectivePrefix = normalizeSsoGroupPrefix(
+    options?.groupPrefix ?? configSso.group_prefix ?? DEFAULT_SSO_GROUP_PREFIX,
+  );
+  const staticBindings = options?.staticRoleBindings ?? configSso.static_role_bindings;
+  const groupSet = new Set(groups);
+
   return database.$transaction(async (transaction) => {
-    const matched = groups.length
+    // 1. Explicit DB-managed bindings
+    const explicitMatched = groups.length
       ? await transaction.externalRoleBinding.findMany({
           where: {
             providerId: corporateSsoProviderId,
             subjectType: "GROUP",
             subjectValue: { in: groups },
             enabled: true,
+            NOT: { createdBy: { in: [...SYSTEM_BINDING_CREATORS] } },
           },
         })
       : [];
+
+    const matchedById = new Map<string, ExternalRoleBinding>(
+      explicitMatched.map((binding) => [binding.id, binding]),
+    );
+
+    // 2. Hardcoded config static_role_bindings (existing corporate SSO groups -> Project/Department/Platform roles)
+    for (const staticRule of staticBindings) {
+      if (!staticRule.enabled || !groupSet.has(staticRule.group)) continue;
+      const target = staticRule.scope === "PLATFORM"
+        ? await resolveTargetByName(transaction, {
+            scope: "PLATFORM",
+            roleId: staticRule.roleId,
+          })
+        : staticRule.scope === "DEPARTMENT"
+          ? await resolveTargetByName(transaction, {
+              scope: "DEPARTMENT",
+              departmentName: staticRule.department!,
+              roleId: staticRule.roleId,
+            })
+          : await resolveTargetByName(transaction, {
+              scope: "PROJECT",
+              projectName: staticRule.project!,
+              roleId: staticRule.roleId,
+            });
+      if (!target) continue;
+      const tracked = await ensureSystemTrackingBinding(transaction, {
+        ...target,
+        group: staticRule.group,
+        creator: SYSTEM_CONFIG_BINDING_CREATOR,
+      });
+      matchedById.set(tracked.id, tracked);
+    }
+
+    // 3. Flat prefix-based auto-resolved groups (<PREFIX>PLATFORM_ADMIN / DEPT_<dept>_<ROLE> / PROJ_<proj>_<ROLE>)
+    if (effectivePrefix) {
+      for (const group of groups) {
+        const parsed = parseFlatSsoGroupName(group, effectivePrefix);
+        if (!parsed) continue;
+        const target = await resolveTargetByName(transaction, parsed);
+        if (!target) continue;
+        const tracked = await ensureSystemTrackingBinding(transaction, {
+          ...target,
+          group,
+          creator: SYSTEM_PREFIX_BINDING_CREATOR,
+        });
+        matchedById.set(tracked.id, tracked);
+      }
+    }
+
+    const matched = [...matchedById.values()];
     const matchedIds = new Set(matched.map(({ id }) => id));
     const current = await transaction.externalRoleGrant.findMany({
       where: {
@@ -430,6 +603,7 @@ export class ExternalRoleBindingService {
         where: {
           providerId: corporateSsoProviderId,
           subjectType: "GROUP",
+          NOT: { createdBy: { in: [...SYSTEM_BINDING_CREATORS] } },
         },
       });
       const byId = new Map(existing.map((binding) => [binding.id, binding]));
@@ -487,23 +661,41 @@ export class ExternalRoleBindingService {
   }
 
   async list(): Promise<ExternalRoleBindingView[]> {
-    const bindings = await this.db.externalRoleBinding.findMany({
-      where: {
-        providerId: corporateSsoProviderId,
-        subjectType: "GROUP",
-      },
-      include: {
-        department: { select: { name: true } },
-        project: { select: { name: true } },
-        grants: {
-          select: { lastSeenAt: true },
-          orderBy: { lastSeenAt: "desc" },
-          take: 1,
+    const [bindings, configTracked] = await Promise.all([
+      this.db.externalRoleBinding.findMany({
+        where: {
+          providerId: corporateSsoProviderId,
+          subjectType: "GROUP",
+          NOT: { createdBy: { in: [...SYSTEM_BINDING_CREATORS] } },
         },
-      },
-      orderBy: [{ scope: "asc" }, { subjectValue: "asc" }],
-    });
-    return bindings.map((binding) => ({
+        include: {
+          department: { select: { name: true } },
+          project: { select: { name: true } },
+          grants: {
+            select: { lastSeenAt: true },
+            orderBy: { lastSeenAt: "desc" },
+            take: 1,
+          },
+        },
+        orderBy: [{ scope: "asc" }, { subjectValue: "asc" }],
+      }),
+      this.db.externalRoleBinding.findMany({
+        where: {
+          providerId: corporateSsoProviderId,
+          subjectType: "GROUP",
+          createdBy: SYSTEM_CONFIG_BINDING_CREATOR,
+        },
+        include: {
+          grants: {
+            select: { lastSeenAt: true },
+            orderBy: { lastSeenAt: "desc" },
+            take: 1,
+          },
+        },
+      }),
+    ]);
+
+    const databaseViews: ExternalRoleBindingView[] = bindings.map((binding) => ({
       id: binding.id,
       enabled: binding.enabled,
       group: binding.subjectValue,
@@ -513,7 +705,59 @@ export class ExternalRoleBindingService {
       projectId: binding.projectId,
       projectName: binding.project?.name ?? null,
       roleId: binding.roleId as ExternalRoleId,
+      source: "DATABASE",
       lastMatchedAt: binding.grants[0]?.lastSeenAt.toISOString() ?? null,
     }));
+
+    const staticRules = getControlConfig().auth.sso.static_role_bindings;
+    if (!staticRules.length) return databaseViews;
+
+    const configViews: ExternalRoleBindingView[] = [];
+    for (let index = 0; index < staticRules.length; index++) {
+      const rule = staticRules[index]!;
+      let departmentId: string | null = null;
+      let departmentName: string | null = rule.department ?? null;
+      let projectId: string | null = null;
+      let projectName: string | null = rule.project ?? null;
+      if (rule.scope === "DEPARTMENT" && rule.department) {
+        const dept = await this.db.department.findFirst({
+          where: { status: "active", name: { equals: rule.department, mode: "insensitive" } },
+          select: { id: true, name: true },
+        });
+        departmentId = dept?.id ?? null;
+        departmentName = dept?.name ?? rule.department;
+      } else if (rule.scope === "PROJECT" && rule.project) {
+        const proj = await this.db.project.findFirst({
+          where: { deletedAt: null, name: { equals: rule.project, mode: "insensitive" } },
+          select: { id: true, name: true, departmentId: true, department: { select: { name: true } } },
+        });
+        projectId = proj?.id ?? null;
+        projectName = proj?.name ?? rule.project;
+        departmentId = proj?.departmentId ?? null;
+        departmentName = proj?.department.name ?? null;
+      }
+      const matchedGrant = configTracked.find((tracked) =>
+        tracked.subjectValue === rule.group
+        && tracked.scope === rule.scope
+        && tracked.roleId === rule.roleId
+        && tracked.departmentId === departmentId
+        && tracked.projectId === projectId,
+      );
+      configViews.push({
+        id: `config:${index}`,
+        enabled: rule.enabled,
+        group: rule.group,
+        scope: rule.scope,
+        departmentId,
+        departmentName,
+        projectId,
+        projectName,
+        roleId: rule.roleId,
+        source: "CONFIG",
+        lastMatchedAt: matchedGrant?.grants[0]?.lastSeenAt.toISOString() ?? null,
+      });
+    }
+
+    return [...configViews, ...databaseViews];
   }
 }

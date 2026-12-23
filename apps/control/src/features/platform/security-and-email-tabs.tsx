@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   builtinProjectRoleIds,
-  canonicalExternalRoleGroupPath,
   departmentRoleIds,
   externalRoleBindingInputSchema,
+  formatFlatSsoGroupName,
+  normalizeSsoGroupPrefix,
   platformRoleIds,
   type ExternalRoleBindingInput,
   type ExternalRoleBindingScope,
@@ -64,18 +65,24 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
   const [issuer, setIssuer] = useState(security.sso.issuer);
   const [clientId, setClientId] = useState(security.sso.clientId);
   const [groupClaim, setGroupClaim] = useState(security.sso.groupClaim);
+  const [groupPrefix, setGroupPrefix] = useState(security.sso.groupPrefix);
   const [clientSecret, setClientSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
+  const configBindings = security.sso.roleBindings.filter(
+    (binding) => binding.source === "CONFIG",
+  );
   const [bindings, setBindings] = useState<ExternalRoleBindingInput[]>(
-    security.sso.roleBindings.map((binding) => ({
-      id: binding.id,
-      enabled: binding.enabled,
-      group: binding.group,
-      scope: binding.scope,
-      departmentId: binding.departmentId,
-      projectId: binding.projectId,
-      roleId: binding.roleId,
-    })),
+    security.sso.roleBindings
+      .filter((binding) => binding.source !== "CONFIG")
+      .map((binding) => ({
+        id: binding.id,
+        enabled: binding.enabled,
+        group: binding.group,
+        scope: binding.scope,
+        departmentId: binding.departmentId,
+        projectId: binding.projectId,
+        roleId: binding.roleId,
+      })),
   );
   const [bindingSheetOpen, setBindingSheetOpen] = useState(false);
 
@@ -92,6 +99,7 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
     setIssuer(updated.sso.issuer);
     setClientId(updated.sso.clientId);
     setGroupClaim(updated.sso.groupClaim);
+    setGroupPrefix(updated.sso.groupPrefix);
     setClientSecret("");
     setClearSecret(false);
   };
@@ -107,15 +115,17 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
     mutationFn: (next: ExternalRoleBindingInput[]) =>
       replaceExternalRoleBindings({ bindings: next }),
     onSuccess: (updated) => {
-      setBindings(updated.map((binding) => ({
-        id: binding.id,
-        enabled: binding.enabled,
-        group: binding.group,
-        scope: binding.scope,
-        departmentId: binding.departmentId,
-        projectId: binding.projectId,
-        roleId: binding.roleId,
-      })));
+      setBindings(updated
+        .filter((binding) => binding.source !== "CONFIG")
+        .map((binding) => ({
+          id: binding.id,
+          enabled: binding.enabled,
+          group: binding.group,
+          scope: binding.scope,
+          departmentId: binding.departmentId,
+          projectId: binding.projectId,
+          roleId: binding.roleId,
+        })));
       queryClient.setQueryData<PlatformSettingsView>(
         platformSettingsQueryKey,
         (current) => current
@@ -131,12 +141,14 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
       setBindingSheetOpen(false);
     },
   });
+  const normalizedPrefix = normalizeSsoGroupPrefix(groupPrefix);
   const dirty = localAuthenticationEnabled !== security.localAuthenticationEnabled
     || enabled !== security.sso.enabled
     || displayName !== security.sso.displayName
     || issuer !== security.sso.issuer
     || clientId !== security.sso.clientId
     || groupClaim !== security.sso.groupClaim
+    || normalizedPrefix !== security.sso.groupPrefix
     || Boolean(clientSecret)
     || clearSecret;
   const configuredSecret = Boolean(clientSecret)
@@ -172,6 +184,7 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
         displayName: displayName.trim(),
         enabled,
         groupClaim: groupClaim.trim(),
+        groupPrefix: normalizedPrefix,
         issuer: issuer.trim(),
       },
       validationToken: validateSso.data.validationToken,
@@ -187,6 +200,7 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
         displayName: displayName.trim(),
         enabled,
         groupClaim: groupClaim.trim(),
+        groupPrefix: normalizedPrefix,
         issuer: issuer.trim(),
       },
     });
@@ -232,7 +246,22 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
         <div className="space-y-2">
           <Label htmlFor="security-oidc-group-claim">Group claim</Label>
           <Input id="security-oidc-group-claim" className="h-11 font-mono text-xs" disabled={!editable} value={groupClaim} onChange={(event) => { draftChanged(); setGroupClaim(event.target.value); }} placeholder="groups" />
-          <p className="text-xs leading-5 text-muted-foreground">Claim containing complete Keycloak Group paths in the verified ID token.</p>
+        </div>
+        <div className="space-y-2 lg:col-span-2">
+          <Label htmlFor="security-oidc-group-prefix">Flat Group prefix (auto-resolution)</Label>
+          <Input
+            id="security-oidc-group-prefix"
+            className="h-11 font-mono text-xs"
+            disabled={!editable}
+            value={groupPrefix}
+            onChange={(event) => { draftChanged(); setGroupPrefix(event.target.value); }}
+            placeholder="TALI_ (leave empty to disable prefix auto-resolution)"
+          />
+          {normalizedPrefix ? (
+            <p className="font-mono text-[11px] leading-5 text-muted-foreground">
+              {normalizedPrefix}PLATFORM_ADMIN · {normalizedPrefix}DEPT_&lt;dept&gt;_ADMIN · {normalizedPrefix}PROJ_&lt;project&gt;_DEVELOPER
+            </p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="security-oidc-client-secret">Client secret</Label>
@@ -299,9 +328,9 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
       <div className="mt-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-sm font-semibold">Group role bindings</h3>
+            <h3 className="text-sm font-semibold">Explicit Group role bindings</h3>
             <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-              Match complete Keycloak Group paths to one explicit Platform, Department, or Project Role. Group names are never parsed as authority by themselves.
+              Map pre-existing corporate SSO Groups (via config file or UI) directly to a Platform, Department, or Project Role alongside automatic prefix resolution.
             </p>
           </div>
           <Button className="h-11" variant="outline" disabled={!editable} onClick={() => { updateBindings.reset(); setBindingSheetOpen(true); }}>
@@ -309,8 +338,35 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
             Add binding
           </Button>
         </div>
-        {bindings.length ? (
+        {configBindings.length || bindings.length ? (
           <div className="mt-4 divide-y border-y">
+            {configBindings.map((binding) => {
+              const target = binding.scope === "PLATFORM"
+                ? "Platform"
+                : binding.scope === "DEPARTMENT"
+                  ? `Department · ${binding.departmentName ?? binding.departmentId ?? "Unresolved"}`
+                  : `Project · ${binding.projectName ?? binding.projectId ?? "Unresolved"}`;
+              return (
+                <div key={binding.id} className="grid min-w-0 gap-3 py-4 lg:grid-cols-[minmax(0,1fr)_14rem_15rem_auto] lg:items-center">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate font-mono text-xs font-medium" title={binding.group}>{binding.group}</p>
+                      <Badge variant="secondary" className="shrink-0 text-[10px]">Config</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{target}</p>
+                  </div>
+                  <code className="text-xs font-semibold">{binding.roleId}</code>
+                  <div className="text-xs text-muted-foreground">
+                    {binding.lastMatchedAt
+                      ? `Last matched ${new Date(binding.lastMatchedAt).toLocaleString(locale, { timeZone })}`
+                      : "Not matched yet"}
+                  </div>
+                  <div className="flex items-center justify-end text-xs text-muted-foreground">
+                    {binding.enabled ? "Enabled" : "Disabled"}
+                  </div>
+                </div>
+              );
+            })}
             {bindings.map((binding) => {
               const view = security.sso.roleBindings.find(({ id }) => id === binding.id);
               const target = binding.scope === "PLATFORM"
@@ -362,7 +418,7 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
           </div>
         ) : (
           <div className="mt-4 border-y py-8 text-center text-sm text-muted-foreground">
-            No Group role bindings are configured. SSO users can authenticate but receive no SSO-managed Platform, Department, or Project Role.
+            No explicit Group role bindings configured.{normalizedPrefix ? ` Groups matching prefix ${normalizedPrefix} are resolved automatically on login.` : ""}
           </div>
         )}
         {updateBindings.isSuccess ? (
@@ -376,6 +432,7 @@ export function SecuritySettings({ settings }: { settings: PlatformSettingsView 
       </div>
       <ExternalRoleBindingSheet
         {...(updateBindings.error ? { error: updateBindings.error.message } : {})}
+        groupPrefix={normalizedPrefix}
         open={bindingSheetOpen}
         onOpenChange={setBindingSheetOpen}
         pending={updateBindings.isPending}
@@ -404,12 +461,14 @@ const externalRoleLabels: Record<ExternalRoleBindingInput["roleId"], string> = {
 
 function ExternalRoleBindingSheet({
   error,
+  groupPrefix,
   onOpenChange,
   onSave,
   open,
   pending,
 }: {
   error?: string;
+  groupPrefix: string;
   onOpenChange: (open: boolean) => void;
   onSave: (binding: ExternalRoleBindingInput) => void;
   open: boolean;
@@ -426,9 +485,14 @@ function ExternalRoleBindingSheet({
   const [roleId, setRoleId] = useState<ExternalRoleBindingInput["roleId"]>(
     "ROLE_AGENT_DEVELOPER",
   );
+  const [customGroup, setCustomGroup] = useState("");
+  const [groupTouched, setGroupTouched] = useState(false);
 
   const selectedDepartment = organization.data?.departments.find(
     (department) => department.id === departmentId,
+  );
+  const selectedProject = selectedDepartment?.projects.find(
+    (project) => project.id === projectId,
   );
   const roleOptions: readonly ExternalRoleBindingInput["roleId"][] =
     scope === "PLATFORM"
@@ -436,15 +500,17 @@ function ExternalRoleBindingSheet({
       : scope === "DEPARTMENT"
         ? departmentRoleIds
         : builtinProjectRoleIds;
-  const canonicalGroup = canonicalExternalRoleGroupPath({
+  const suggestedGroup = formatFlatSsoGroupName({
+    prefix: groupPrefix || "TALI_",
     scope,
-    departmentId: scope === "PLATFORM" ? null : departmentId || null,
-    projectId: scope === "PROJECT" ? projectId || null : null,
+    departmentName: selectedDepartment?.name ?? null,
+    projectName: selectedProject?.name ?? null,
     roleId,
   }) ?? "";
+  const effectiveGroup = groupTouched ? customGroup : (customGroup || suggestedGroup);
   const draft: ExternalRoleBindingInput = {
     enabled: true,
-    group: canonicalGroup,
+    group: effectiveGroup.trim(),
     scope,
     departmentId: scope === "PLATFORM" ? null : departmentId || null,
     projectId: scope === "PROJECT" ? projectId || null : null,
@@ -457,6 +523,8 @@ function ExternalRoleBindingSheet({
     setDepartmentId("");
     setProjectId("");
     setRoleId("ROLE_AGENT_DEVELOPER");
+    setCustomGroup("");
+    setGroupTouched(false);
   };
   const close = () => {
     if (pending) return;
@@ -482,7 +550,6 @@ function ExternalRoleBindingSheet({
       onOpenChange={(next) => next ? onOpenChange(true) : close()}
       eyebrow="Security & SSO"
       title="New Group role binding"
-      description="Select an internal scope and stable Role ID, then create the exact matching Group path in Keycloak."
       width="md"
       footer={(
         <>
@@ -519,7 +586,7 @@ function ExternalRoleBindingSheet({
               <SelectTrigger id="binding-department" size="lg" className="w-full"><SelectValue placeholder={organization.isPending ? "Loading Departments…" : "Select Department"} /></SelectTrigger>
               <SelectContent>
                 {organization.data?.departments.map((department) => (
-                  <SelectItem key={department.id} value={department.id}>{department.name} · {department.id}</SelectItem>
+                  <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -532,7 +599,7 @@ function ExternalRoleBindingSheet({
               <SelectTrigger id="binding-project" size="lg" className="w-full"><SelectValue placeholder="Select Project" /></SelectTrigger>
               <SelectContent>
                 {selectedDepartment?.projects.map((project) => (
-                  <SelectItem key={project.id} value={project.id}>{project.name} · {project.id}</SelectItem>
+                  <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -550,18 +617,26 @@ function ExternalRoleBindingSheet({
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="binding-group">Keycloak Group path</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="binding-group" required>SSO Group name</Label>
+            {suggestedGroup && effectiveGroup !== suggestedGroup ? (
+              <button
+                type="button"
+                className="text-xs font-medium text-link hover:underline"
+                onClick={() => { setCustomGroup(suggestedGroup); setGroupTouched(true); }}
+              >
+                Use {suggestedGroup}
+              </button>
+            ) : null}
+          </div>
           <Input
             id="binding-group"
             className="h-11 font-mono text-xs"
-            value={canonicalGroup}
-            readOnly
-            aria-readonly="true"
-            placeholder={canonicalGroup || "/tali/d/department-id/p/project-id/r/ROLE_ID"}
+            value={effectiveGroup}
+            onChange={(event) => { setCustomGroup(event.target.value); setGroupTouched(true); }}
+            placeholder={suggestedGroup || "CORP_SRE_ONCALL"}
+            required
           />
-          <p className="text-xs leading-5 text-muted-foreground">
-            Generated from the selected scope, stable IDs, and Role. Matching is exact and case-sensitive.
-          </p>
         </div>
         {error ? (
           <p className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>

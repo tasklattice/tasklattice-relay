@@ -84,8 +84,8 @@ describe("PersonalProfileService", () => {
         id: "profile-test-sso-account",
         idToken: idToken({
           groups: [
-            "/tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN",
-            "/tali/d/dep1/p/proj1/r/ROLE_AGENT_DEVELOPER",
+            "TALI_PROJ_proj1_ADMIN",
+            "TALI_PROJ_proj1_DEVELOPER",
           ],
           sub: "keycloak-user-42",
         }),
@@ -104,8 +104,8 @@ describe("PersonalProfileService", () => {
       groupClaim: "groups",
       groupClaimError: null,
       groups: [
-        "/tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN",
-        "/tali/d/dep1/p/proj1/r/ROLE_AGENT_DEVELOPER",
+        "TALI_PROJ_proj1_ADMIN",
+        "TALI_PROJ_proj1_DEVELOPER",
       ],
       issuer: "http://keycloak.example/realms/tali",
       providerId: "corporate-sso",

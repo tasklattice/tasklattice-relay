@@ -223,6 +223,7 @@ model PlatformSettingsRecord {
   oidcIssuer                             String   @default("") @map("oidc_issuer")
   oidcClientId                           String   @default("") @map("oidc_client_id")
   oidcGroupClaim                         String   @default("groups") @map("oidc_group_claim")
+  oidcGroupPrefix                        String   @default("TALI_") @map("oidc_group_prefix")
   oidcClientSecretEncrypted              String?  @map("oidc_client_secret_encrypted")
   smtpEnabled                            Boolean  @default(false) @map("smtp_enabled")
   smtpHost                               String   @default("") @map("smtp_host")

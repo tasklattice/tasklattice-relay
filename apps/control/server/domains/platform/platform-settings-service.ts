@@ -95,6 +95,7 @@ export interface PlatformAuthRuntimeSettings {
     displayName: string;
     enabled: boolean;
     groupClaim: string;
+    groupPrefix: string;
     issuer: string;
   };
 }
@@ -398,6 +399,7 @@ export class PlatformSettingsService {
           displayName: "SSO",
           enabled: false,
           groupClaim: "groups",
+          groupPrefix: config.auth.sso.group_prefix,
           issuer: "",
         },
       };
@@ -418,6 +420,7 @@ export class PlatformSettingsService {
           displayName: settings.oidcDisplayName,
           enabled: settings.oidcEnabled,
           groupClaim: settings.oidcGroupClaim,
+          groupPrefix: settings.oidcGroupPrefix ?? config.auth.sso.group_prefix,
           issuer: settings.oidcIssuer,
         },
       };
@@ -435,6 +438,7 @@ export class PlatformSettingsService {
           displayName: settings.oidcDisplayName,
           enabled: false,
           groupClaim: settings.oidcGroupClaim,
+          groupPrefix: settings.oidcGroupPrefix ?? config.auth.sso.group_prefix,
           issuer: "",
         },
       };
@@ -479,6 +483,7 @@ export class PlatformSettingsService {
         oidcIssuer: input.sso.issuer,
         oidcClientId: input.sso.clientId,
         oidcGroupClaim: input.sso.groupClaim ?? "groups",
+        oidcGroupPrefix: input.sso.groupPrefix ?? config.auth.sso.group_prefix,
         oidcClientSecretEncrypted: encryptedSecret,
         localAuthenticationEnabled: input.localAuthenticationEnabled,
         updatedBy: actor,
@@ -489,6 +494,7 @@ export class PlatformSettingsService {
         oidcIssuer: input.sso.issuer,
         oidcClientId: input.sso.clientId,
         oidcGroupClaim: input.sso.groupClaim ?? "groups",
+        ...(input.sso.groupPrefix !== undefined ? { oidcGroupPrefix: input.sso.groupPrefix } : {}),
         oidcClientSecretEncrypted: encryptedSecret,
         localAuthenticationEnabled: input.localAuthenticationEnabled,
         updatedBy: actor,
@@ -758,6 +764,7 @@ export class PlatformSettingsService {
         displayName: input.sso.displayName,
         enabled: input.sso.enabled,
         groupClaim: input.sso.groupClaim ?? "groups",
+        groupPrefix: input.sso.groupPrefix ?? getControlConfig().auth.sso.group_prefix,
         issuer: input.sso.issuer.replace(/\/+$/, ""),
       },
     };
@@ -834,6 +841,7 @@ export class PlatformSettingsService {
         displayName: settings?.oidcDisplayName ?? "SSO",
         enabled: settings?.oidcEnabled ?? false,
         groupClaim: settings?.oidcGroupClaim ?? "groups",
+        groupPrefix: settings?.oidcGroupPrefix ?? config.auth.sso.group_prefix,
         issuer: settings?.oidcIssuer ?? "",
         roleBindings,
       },

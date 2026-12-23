@@ -1,12 +1,10 @@
 [
   {
     "departmentId": "dep1",
-    "name": "proj1",
-    "keycloakGroup": "proj1"
+    "name": "proj1"
   },
   {
     "departmentId": "dep1",
-    "name": "Isolation 1",
-    "keycloakGroup": "isolation-1"
+    "name": "isolation-1"
   }
 ]

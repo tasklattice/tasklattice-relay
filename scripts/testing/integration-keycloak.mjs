@@ -229,8 +229,8 @@ try {
   if (claims.preferred_username !== "alice") {
     throw new Error(`Expected the alice identity, received ${claims.preferred_username}.`);
   }
-  if (!groups.includes("/tali/d/dep1/p/proj1/r/ROLE_PROJECT_ADMIN")) {
-    throw new Error(`Keycloak access token omitted the Project role group: ${JSON.stringify(groups)}`);
+  if (!groups.includes("TALI_PROJ_proj1_ADMIN")) {
+    throw new Error(`Keycloak access token omitted the flat Project role group: ${JSON.stringify(groups)}`);
   }
   const userInfoResponse = await fetch(discovery.userinfo_endpoint, {
     headers: { authorization: `Bearer ${tokens.access_token}` },

@@ -135,6 +135,8 @@ function createBetterAuth(
                   session.userId,
                   account.idToken,
                   runtime.sso.groupClaim,
+                  prisma(),
+                  { groupPrefix: runtime.sso.groupPrefix },
                 );
               }
             }

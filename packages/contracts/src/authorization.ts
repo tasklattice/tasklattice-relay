@@ -277,20 +277,142 @@ export const externalRoleIds = [
 ] as const;
 export type ExternalRoleId = (typeof externalRoleIds)[number];
 
-export function canonicalExternalRoleGroupPath(input: {
+export const DEFAULT_SSO_GROUP_PREFIX = "TALI_";
+
+const flatScopeNamePattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+const departmentRoleShortById: Record<DepartmentRoleId, string> = {
+  ROLE_DEPARTMENT_ADMIN: "ADMIN",
+  ROLE_DEPARTMENT_MEMBER: "MEMBER",
+};
+
+const departmentRoleIdByShort: Record<string, DepartmentRoleId> = {
+  ADMIN: "ROLE_DEPARTMENT_ADMIN",
+  MEMBER: "ROLE_DEPARTMENT_MEMBER",
+};
+
+const projectRoleShortById: Record<BuiltinProjectRoleId, string> = {
+  ROLE_PROJECT_ADMIN: "ADMIN",
+  ROLE_AGENT_DEVELOPER: "DEVELOPER",
+  ROLE_REVIEWER: "REVIEWER",
+  ROLE_AUDITOR: "AUDITOR",
+  ROLE_USER: "USER",
+};
+
+const projectRoleIdByShort: Record<string, BuiltinProjectRoleId> = {
+  ADMIN: "ROLE_PROJECT_ADMIN",
+  DEVELOPER: "ROLE_AGENT_DEVELOPER",
+  REVIEWER: "ROLE_REVIEWER",
+  AUDITOR: "ROLE_AUDITOR",
+  USER: "ROLE_USER",
+};
+
+export function normalizeSsoGroupPrefix(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  return trimmed.endsWith("_") ? trimmed : `${trimmed}_`;
+}
+
+export function resolveExternalRoleId(
+  scope: AuthorizationScope,
+  role: string,
+): ExternalRoleId | null {
+  const normalized = role.trim().toUpperCase();
+  if (scope === "PLATFORM") {
+    if (normalized === "ROLE_PLATFORM_ADMIN" || normalized === "PLATFORM_ADMIN" || normalized === "ADMIN") {
+      return "ROLE_PLATFORM_ADMIN";
+    }
+    return null;
+  }
+  if (scope === "DEPARTMENT") {
+    if (normalized === "ROLE_DEPARTMENT_ADMIN" || normalized === "ROLE_DEPARTMENT_MEMBER") {
+      return normalized;
+    }
+    return departmentRoleIdByShort[normalized] ?? null;
+  }
+  if (scope === "PROJECT") {
+    if ((builtinProjectRoleIds as readonly string[]).includes(normalized)) {
+      return normalized as BuiltinProjectRoleId;
+    }
+    return projectRoleIdByShort[normalized] ?? null;
+  }
+  return null;
+}
+
+/**
+ * Formats the canonical flat underscore-delimited SSO Group name:
+ * - Platform:   <PREFIX>PLATFORM_ADMIN
+ * - Department: <PREFIX>DEPT_<departmentName>_<ADMIN|MEMBER>
+ * - Project:    <PREFIX>PROJ_<projectName>_<ADMIN|DEVELOPER|REVIEWER|AUDITOR|USER>
+ */
+export function formatFlatSsoGroupName(input: {
+  prefix?: string;
   scope: AuthorizationScope;
-  departmentId: string | null;
-  projectId: string | null;
+  departmentName?: string | null;
+  projectName?: string | null;
   roleId: ExternalRoleId;
 }): string | null {
+  const prefix = normalizeSsoGroupPrefix(input.prefix ?? DEFAULT_SSO_GROUP_PREFIX);
+  if (!prefix) return null;
   if (input.scope === "PLATFORM") {
-    return `/tali/r/${input.roleId}`;
+    return input.roleId === "ROLE_PLATFORM_ADMIN" ? `${prefix}PLATFORM_ADMIN` : null;
   }
-  if (input.scope === "DEPARTMENT" && input.departmentId) {
-    return `/tali/d/${input.departmentId}/r/${input.roleId}`;
+  if (input.scope === "DEPARTMENT") {
+    const dept = input.departmentName?.trim().toLowerCase() ?? "";
+    const shortRole = departmentRoleShortById[input.roleId as DepartmentRoleId];
+    if (!dept || !flatScopeNamePattern.test(dept) || !shortRole) return null;
+    return `${prefix}DEPT_${dept}_${shortRole}`;
   }
-  if (input.scope === "PROJECT" && input.departmentId && input.projectId) {
-    return `/tali/d/${input.departmentId}/p/${input.projectId}/r/${input.roleId}`;
+  if (input.scope === "PROJECT") {
+    const proj = input.projectName?.trim().toLowerCase() ?? "";
+    const shortRole = projectRoleShortById[input.roleId as BuiltinProjectRoleId];
+    if (!proj || !flatScopeNamePattern.test(proj) || !shortRole) return null;
+    return `${prefix}PROJ_${proj}_${shortRole}`;
+  }
+  return null;
+}
+
+export type ParsedFlatSsoGroup =
+  | { scope: "PLATFORM"; roleId: PlatformRoleId }
+  | { scope: "DEPARTMENT"; departmentName: string; roleId: DepartmentRoleId }
+  | { scope: "PROJECT"; projectName: string; roleId: BuiltinProjectRoleId };
+
+/**
+ * Parses an underscore-delimited SSO Group name matching the configured prefix.
+ * Department and Project names are restricted to [a-z0-9-] (no underscores),
+ * making underscore splitting unambiguous regardless of case.
+ */
+export function parseFlatSsoGroupName(
+  group: string,
+  rawPrefix: string = DEFAULT_SSO_GROUP_PREFIX,
+): ParsedFlatSsoGroup | null {
+  const prefix = normalizeSsoGroupPrefix(rawPrefix);
+  if (!prefix) return null;
+  const trimmed = group.trim();
+  if (!trimmed.toUpperCase().startsWith(prefix.toUpperCase())) return null;
+  const remainder = trimmed.slice(prefix.length);
+  if (!remainder) return null;
+
+  if (remainder.toUpperCase() === "PLATFORM_ADMIN") {
+    return { scope: "PLATFORM", roleId: "ROLE_PLATFORM_ADMIN" };
+  }
+
+  const parts = remainder.split("_");
+  if (parts.length !== 3) return null;
+  const kind = parts[0]!.toUpperCase();
+  const targetName = parts[1]!.toLowerCase();
+  const roleShort = parts[2]!.toUpperCase();
+  if (targetName.length < 2 || targetName.length > 48 || !flatScopeNamePattern.test(targetName)) {
+    return null;
+  }
+
+  if (kind === "DEPT") {
+    const roleId = departmentRoleIdByShort[roleShort];
+    return roleId ? { scope: "DEPARTMENT", departmentName: targetName, roleId } : null;
+  }
+  if (kind === "PROJ") {
+    const roleId = projectRoleIdByShort[roleShort];
+    return roleId ? { scope: "PROJECT", projectName: targetName, roleId } : null;
   }
   return null;
 }
