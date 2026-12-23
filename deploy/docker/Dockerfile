@@ -82,6 +82,8 @@ COPY --from=helm-cli /usr/local/bin/helm /usr/local/bin/helm
 COPY --from=openshell-cli /usr/local/bin/openshell /usr/local/bin/openshell
 COPY package.json package-lock.json ./
 COPY apps/control/package.json apps/control/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY --from=control-build /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=control-build /app/apps/control/prisma ./apps/control/prisma
 COPY --from=control-build /app/apps/control/prisma.config.ts ./apps/control/prisma.config.ts
 COPY --from=control-build /app/apps/control/server/infra/config ./apps/control/server/infra/config
@@ -97,7 +99,7 @@ USER 10001
 # COPY --chmod also sets newly created parent directories. Validate the shipped
 # entrypoint as the actual non-root user so inaccessible parents fail the build.
 RUN node --check /app/scripts/credential-bootstrap/bootstrap-secrets.mjs \
-    && node --input-type=module -e 'import { LRUCache } from "lru-cache"; import { createParser } from "eventsource-parser"; if (typeof LRUCache !== "function" || typeof createParser !== "function") process.exit(1);'
+    && node --input-type=module -e 'import { LRUCache } from "lru-cache"; import { createParser } from "eventsource-parser"; import { parseFlatSsoGroupName } from "@tali/contracts"; if (typeof LRUCache !== "function" || typeof createParser !== "function" || typeof parseFlatSsoGroupName !== "function") process.exit(1);'
 EXPOSE 8080
 CMD ["node", "apps/control/.output/server/index.mjs"]
 

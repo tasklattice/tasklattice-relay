@@ -322,12 +322,16 @@ Whether it is deployed is entirely a values decision, independent of the target
 environment; released installations normally use an external OIDC provider
 instead. See the Chart README for test users and deployment examples.
 
-SSO authorization is also database-owned. Configure the OIDC Group claim
-(normally `groups`) and explicit Group Role Bindings in Platform Setting. A
-binding targets the Platform, one Department ID, or one Project ID and one
-stable Role ID. The Control plane matches complete Group paths exactly during
-SSO sign-in; it never grants authority merely because a Group name resembles a
-Role. Removing a Group revokes only its external grant and preserves manually
+SSO authorization supports both prefix-based flat group naming and explicit
+group-to-role bindings. Configure the OIDC Group claim (normally `groups`),
+the flat Group prefix (default `TALI_`, or `""` to disable automatic prefix
+resolution), optional static config mappings (`auth.sso.staticRoleBindings` in
+Helm / `[auth.sso.static_role_bindings]` in `control.toml`), and UI-managed
+explicit Group Role Bindings in **Platform Setting -> Security & SSO**. During
+SSO sign-in, Control reconciles prefix-matched flat groups
+(`<PREFIX>PLATFORM_ADMIN`, `<PREFIX>DEPT_<dept>_<ROLE>`,
+`<PREFIX>PROJ_<project>_<ROLE>`) alongside explicit config/database bindings.
+Removing a Group revokes only its external grant and preserves manually
 assigned memberships.
 
 Project provisioning is asynchronous; see [Project resource lifecycle](project-resource-lifecycle.md).
