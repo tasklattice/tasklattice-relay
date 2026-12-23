@@ -74,6 +74,15 @@ const workerConfigSchema = z
     project_openshell: openShellConfig.prefault({}),
     project_runtime_bridge: runtimeConfig.prefault({}),
     expert_agent_runtime: runtimeConfig.prefault({}),
+    self_hosted_mcp: z
+      .object({
+        k8sReadonlyClusterRole: z.string().default(""),
+        argoWorkflowsReadonlyClusterRole: z.string().default(""),
+        imagePullPolicy: pullPolicy.default("IfNotPresent"),
+        imagePullSecrets: pullSecrets.default([]),
+      })
+      .strict()
+      .prefault({}),
     resource_ownership: z
       .object({
         controlRelease: z.string().default(""),

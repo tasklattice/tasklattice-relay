@@ -7,6 +7,7 @@ export const CONTROL_JOB_QUEUES = {
   resourceOperation: "control-resource-operation",
   deadLetter: "control-dead-letter",
   instanceLifecycle: "control-instance-lifecycle",
+  mcpLifecycle: "control-mcp-lifecycle",
   maintenance: "control-maintenance",
   projectDeletion: "control-project-delete",
   projectRuntimeReconcile: "control-project-runtime-reconcile",
@@ -42,11 +43,22 @@ export interface InstanceLifecycleJobPayload {
   action: "provision" | "delete";
 }
 
+export interface McpLifecycleJobPayload {
+  projectId: string;
+  serverId: string;
+  action: "deploy" | "restart" | "delete";
+  namespace?: string;
+}
+
 export type ControlJobMetadata<T extends object> = JobWithMetadata<T>;
 
 export interface ControlJobPublisher {
   enqueueInstanceLifecycle?(
     payload: InstanceLifecycleJobPayload,
+    transaction?: Prisma.TransactionClient,
+  ): Promise<string | undefined>;
+  enqueueMcpLifecycle?(
+    payload: McpLifecycleJobPayload,
     transaction?: Prisma.TransactionClient,
   ): Promise<string | undefined>;
   enqueueProjectDeletion(
@@ -151,6 +163,25 @@ export class PgBossControlJobQueue implements ControlJobPublisher {
       },
     );
     return id ?? undefined;
+  }
+
+  async enqueueMcpLifecycle(
+    payload: McpLifecycleJobPayload,
+    transaction?: Prisma.TransactionClient,
+  ): Promise<string | undefined> {
+    await this.start();
+    const result = await this.boss.upsert(
+      CONTROL_JOB_QUEUES.mcpLifecycle,
+      payload,
+      {
+        group: { id: `${payload.projectId}:${payload.serverId}` },
+        priority: payload.action === "delete" ? 90 : 60,
+        singletonKey: `${payload.projectId}:${payload.serverId}:${payload.action}`,
+        startAfter: 0,
+        ...(transaction ? { db: fromPrisma(transaction) } : {}),
+      },
+    );
+    return result.jobs[0];
   }
 
   async enqueueProjectRuntimeReconcile(
@@ -259,6 +290,7 @@ export class PgBossControlJobQueue implements ControlJobPublisher {
     for (const name of [
       CONTROL_JOB_QUEUES.resourceOperation,
       CONTROL_JOB_QUEUES.instanceLifecycle,
+      CONTROL_JOB_QUEUES.mcpLifecycle,
       CONTROL_JOB_QUEUES.projectDeletion,
       CONTROL_JOB_QUEUES.projectRuntimeReconcile,
       CONTROL_JOB_QUEUES.vectorDocumentIngestion,

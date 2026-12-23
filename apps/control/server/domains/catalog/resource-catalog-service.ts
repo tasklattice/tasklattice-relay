@@ -7,7 +7,7 @@ import {
   skillCompatibilityTargets,
   uploadSkillBundleSchema,
 } from "@tali/contracts";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   hasValidatedEmbeddingModel,
   type AgentSkillDiscoveryEntry,
@@ -52,7 +52,11 @@ import {
   SKILL_BUNDLE_LIMITS,
   type PackagedSkillBundle,
 } from "./skill-bundle";
-import { controlJobQueue } from "../../infra/jobs/control-job-queue";
+import { controlJobQueue, type ControlJobPublisher } from "../../infra/jobs/control-job-queue";
+import {
+  managedMcpResourceName,
+  selfHostedMcpServiceEndpoint,
+} from "../../infra/kubernetes/managed-mcp-runtime-client";
 import {
   LiteLLMClient,
   type LiteLLMAdminClient,
@@ -71,21 +75,7 @@ import {
   vectorStoreBridgeApiBase,
   vectorStoreBridgeApiKey,
 } from "./vector-store-bridge-auth";
-import {
-  BUILT_IN_CONTROL_PLANE_MCP_ALIAS,
-  BUILT_IN_CONTROL_PLANE_MCP_ID,
-  BUILT_IN_CONTROL_PLANE_MCP_NAME,
-  CONTROL_PLANE_MCP_AUTH_REF_PREFIX,
-  controlPlaneMcpAuthReference,
-  controlPlaneMcpBearerToken,
-  controlPlaneMcpEndpointUrl,
-} from "./control-plane-mcp-auth";
 import { discoverUpstreamMcpTools } from "../mcp/relay-mcp-client";
-import {
-  CONTROL_PLANE_MCP_READ_ONLY_TOOLS,
-  CONTROL_PLANE_MCP_TOOL_NAMES,
-  controlPlaneMcpToolDefinitions,
-} from "./control-plane-mcp-server";
 import {
   VectorDocumentService,
   type UploadedVectorDocument,
@@ -128,6 +118,7 @@ export class ResourceCatalogService {
     readonly secrets: SecretStore = createSecretStore(),
     vectorDatabase?: KnowledgeVectorDatabase,
     vectorDocuments?: VectorDocumentService,
+    private readonly jobs?: Pick<ControlJobPublisher, "enqueueMcpLifecycle">,
   ) {
     this.vectorDatabase = vectorDatabase ?? new KnowledgeVectorDatabase(store, {
       createEmbeddings: (model, input, inputType) =>
@@ -544,10 +535,101 @@ export class ResourceCatalogService {
     };
   }
 
+  private async resolveProjectRuntimeNamespace(): Promise<string> {
+    const target = await this.store.database().projectRuntimeTarget.findUnique({
+      where: { projectId: this.store.projectId },
+      select: { namespace: true },
+    });
+    return target?.namespace || this.store.projectId;
+  }
+
+  private async enqueueMcpLifecycle(payload: {
+    serverId: string;
+    action: "deploy" | "restart" | "delete";
+    namespace?: string;
+  }): Promise<void> {
+    const enqueue = this.jobs?.enqueueMcpLifecycle
+      ?? ((job) => controlJobQueue().enqueueMcpLifecycle(job));
+    await enqueue({
+      projectId: this.store.projectId,
+      ...payload,
+    });
+  }
+
+  private async persistSelfHostedSecretValues(
+    serverId: string,
+    existingRefs: Record<string, string>,
+    incomingRefs: Record<string, string>,
+    secretValues?: Record<string, string>,
+  ): Promise<Record<string, string>> {
+    const merged: Record<string, string> = { ...existingRefs, ...incomingRefs };
+    if (!secretValues) return merged;
+    for (const [envKey, rawValue] of Object.entries(secretValues)) {
+      const trimmed = rawValue.trim();
+      if (!trimmed) continue;
+      merged[envKey] = await this.secrets.put(
+        this.store.projectId,
+        `mcp-${serverId.slice(0, 8)}-${envKey.toLowerCase()}`,
+        trimmed,
+      );
+    }
+    return merged;
+  }
+
   async createMcpServer(input: CreateMcpServerDefinitionInput): Promise<McpServerDefinition> {
     this.assertSafeRegistration(input);
     await this.quotas.assertCanCreate("mcp");
     const id = randomUUID();
+    if (input.hostingMode === "self_hosted" && input.selfHosted) {
+      const namespace = await this.resolveProjectRuntimeNamespace();
+      const resourceName = managedMcpResourceName(id);
+      const endpoint = selfHostedMcpServiceEndpoint(
+        namespace,
+        resourceName,
+        input.selfHosted.port,
+        input.selfHosted.mcpPath,
+      );
+      let authReference = input.authReference;
+      if (input.authType === "bearer_token" && !authReference) {
+        authReference = await this.secrets.put(
+          this.store.projectId,
+          `mcp-inbound-${id.slice(0, 8)}`,
+          randomBytes(32).toString("hex"),
+        );
+      }
+      const { secretValues, ...selfHostedWithoutRawSecrets } = input.selfHosted;
+      const secretRefs = await this.persistSelfHostedSecretValues(
+        id,
+        {},
+        input.selfHosted.secretRefs,
+        secretValues,
+      );
+      const server = await this.store.saveMcpServerDefinition({
+        id,
+        litellmServerId: liteLLMServerId(this.store.projectId, id),
+        ...input,
+        endpoint,
+        authReference,
+        internalNetworkOnly: true,
+        selfHosted: {
+          ...selfHostedWithoutRawSecrets,
+          secretRefs,
+          namespace,
+          deploymentName: resourceName,
+          serviceName: resourceName,
+          phase: "PROVISIONING",
+          readyReplicas: 0,
+          lastError: null,
+        },
+        status: "UNCHECKED",
+        tools: [],
+        lastDiscoveryAttemptAt: null,
+        lastDiscoveredAt: null,
+        lastDiscoveryError: null,
+      });
+      await this.enqueueMcpLifecycle({ serverId: server.id, action: "deploy" });
+      return server;
+    }
     const server = await this.store.saveMcpServerDefinition({
       id,
       litellmServerId: liteLLMServerId(this.store.projectId, id),
@@ -565,6 +647,55 @@ export class ResourceCatalogService {
     this.assertSafeRegistration(input);
     const current = await this.store.getMcpServerDefinition(id);
     if (!current) throw new Error("MCP server was not found.");
+    if (input.hostingMode === "self_hosted" && input.selfHosted) {
+      const namespace = current.selfHosted?.namespace || await this.resolveProjectRuntimeNamespace();
+      const resourceName = managedMcpResourceName(id);
+      const endpoint = selfHostedMcpServiceEndpoint(
+        namespace,
+        resourceName,
+        input.selfHosted.port,
+        input.selfHosted.mcpPath,
+      );
+      let authReference = input.authReference || current.authReference;
+      if (input.authType === "bearer_token" && !authReference) {
+        authReference = await this.secrets.put(
+          this.store.projectId,
+          `mcp-inbound-${id.slice(0, 8)}`,
+          randomBytes(32).toString("hex"),
+        );
+      }
+      const { secretValues, ...selfHostedWithoutRawSecrets } = input.selfHosted;
+      const secretRefs = await this.persistSelfHostedSecretValues(
+        id,
+        current.selfHosted?.secretRefs ?? {},
+        input.selfHosted.secretRefs,
+        secretValues,
+      );
+      const updated = await this.store.saveMcpServerDefinition({
+        ...current,
+        ...input,
+        id,
+        endpoint,
+        authReference,
+        internalNetworkOnly: true,
+        selfHosted: {
+          ...selfHostedWithoutRawSecrets,
+          secretRefs,
+          namespace,
+          deploymentName: resourceName,
+          serviceName: resourceName,
+          phase: "PROVISIONING",
+          readyReplicas: current.selfHosted?.readyReplicas ?? 0,
+          ...(current.selfHosted?.podName ? { podName: current.selfHosted.podName } : {}),
+          lastDeployedAt: current.selfHosted?.lastDeployedAt ?? null,
+          lastError: null,
+        },
+        status: "UNCHECKED",
+        lastDiscoveryError: null,
+      });
+      await this.enqueueMcpLifecycle({ serverId: id, action: "deploy" });
+      return updated;
+    }
     await this.store.saveMcpServerDefinition({
       ...current,
       ...input,
@@ -575,19 +706,54 @@ export class ResourceCatalogService {
     return this.discoverMcpServer(id);
   }
 
+  async restartSelfHostedMcpServer(id: string): Promise<McpServerDefinition> {
+    const current = await this.store.getMcpServerDefinition(id);
+    if (!current) throw new Error("MCP server was not found.");
+    if (current.hostingMode !== "self_hosted" || !current.selfHosted) {
+      throw new Error("Only self-hosted MCP servers can be restarted.");
+    }
+    const updated = await this.store.saveMcpServerDefinition({
+      ...current,
+      selfHosted: {
+        ...current.selfHosted,
+        phase: "PROVISIONING",
+        lastError: null,
+      },
+    });
+    await this.enqueueMcpLifecycle({ serverId: id, action: "restart" });
+    return updated;
+  }
+
+  async redeploySelfHostedMcpServer(id: string): Promise<McpServerDefinition> {
+    const current = await this.store.getMcpServerDefinition(id);
+    if (!current) throw new Error("MCP server was not found.");
+    if (current.hostingMode !== "self_hosted" || !current.selfHosted) {
+      throw new Error("Only self-hosted MCP servers can be redeployed.");
+    }
+    const updated = await this.store.saveMcpServerDefinition({
+      ...current,
+      selfHosted: {
+        ...current.selfHosted,
+        phase: "PROVISIONING",
+        lastError: null,
+      },
+      status: "UNCHECKED",
+      lastDiscoveryError: null,
+    });
+    await this.enqueueMcpLifecycle({ serverId: id, action: "deploy" });
+    return updated;
+  }
+
   async discoverMcpServer(id: string): Promise<McpServerDefinition> {
     const current = await this.store.getMcpServerDefinition(id);
     if (!current) throw new Error("MCP server was not found.");
     const attemptedAt = new Date().toISOString();
     try {
-      const tools =
-        current.id === BUILT_IN_CONTROL_PLANE_MCP_ID
-          ? controlPlaneMcpToolDefinitions(attemptedAt)
-          : await discoverUpstreamMcpTools(
-              current,
-              this.secrets,
-              this.store.projectId,
-            );
+      const tools = await discoverUpstreamMcpTools(
+        current,
+        this.secrets,
+        this.store.projectId,
+      );
       return this.store.saveMcpDiscovery(id, {
         status: "HEALTHY",
         attemptedAt,
@@ -605,48 +771,6 @@ export class ResourceCatalogService {
 
   async reconcileMcpServer(id: string): Promise<McpServerDefinition> {
     return this.discoverMcpServer(id);
-  }
-
-  async ensureBuiltInControlPlaneMcpServer(): Promise<McpServerDefinition> {
-    const endpoint = await controlPlaneMcpEndpointUrl(
-      this.store.projectId,
-      this.store.database(),
-    );
-    const id = BUILT_IN_CONTROL_PLANE_MCP_ID;
-    const now = new Date().toISOString();
-    const existing = await this.store.getMcpServerDefinition(id);
-    await this.store.saveMcpServerDefinition({
-      id,
-      litellmServerId: existing?.litellmServerId ?? liteLLMServerId(this.store.projectId, id),
-      name: BUILT_IN_CONTROL_PLANE_MCP_NAME,
-      alias: BUILT_IN_CONTROL_PLANE_MCP_ALIAS,
-      description:
-        "Built-in Control Plane MCP server exposing Project-scoped Agent, Durable Memory, Access Policy, Model Routing, and Catalog management tools.",
-      category: "Platform Control",
-      transport: "http",
-      endpoint,
-      args: [],
-      environment: [],
-      authType: "bearer_token",
-      authReference: controlPlaneMcpAuthReference(this.store.projectId),
-      accessGroups: [],
-      allowedTools: [...CONTROL_PLANE_MCP_TOOL_NAMES],
-      readOnlyTools: [...CONTROL_PLANE_MCP_READ_ONLY_TOOLS],
-      extraHeaders: [],
-      staticHeaders: [],
-      internalNetworkOnly: true,
-      status: existing?.status ?? "UNCHECKED",
-      tools: existing?.tools ?? [],
-      lastDiscoveryAttemptAt: existing?.lastDiscoveryAttemptAt ?? null,
-      lastDiscoveredAt: existing?.lastDiscoveredAt ?? null,
-      lastDiscoveryError: existing?.lastDiscoveryError ?? null,
-    });
-    return this.store.saveMcpDiscovery(id, {
-      status: "HEALTHY",
-      attemptedAt: now,
-      discoveredAt: now,
-      tools: controlPlaneMcpToolDefinitions(now),
-    });
   }
 
   async createKnowledgeSource(input: CreateKnowledgeSourceDefinitionInput): Promise<KnowledgeSourceDefinition> {
@@ -725,7 +849,15 @@ export class ResourceCatalogService {
     if (kind === "mcp-servers") {
       const server = await this.store.getMcpServerDefinition(id);
       if (!server) return false;
-      return this.store.deleteMcpServerDefinition(id);
+      const deleted = await this.store.deleteMcpServerDefinition(id);
+      if (deleted && server.hostingMode === "self_hosted") {
+        await this.enqueueMcpLifecycle({
+          serverId: id,
+          action: "delete",
+          ...(server.selfHosted?.namespace ? { namespace: server.selfHosted.namespace } : {}),
+        });
+      }
+      return deleted;
     }
     const source = await this.store.getKnowledgeSourceDefinition(id);
     if (!source) return false;
@@ -964,15 +1096,10 @@ export class ResourceCatalogService {
   }
 
   private async liteLLMInput(server: McpServerDefinition): Promise<LiteLLMMcpServerInput> {
-    const isBuiltInControlPlane =
-      server.id === BUILT_IN_CONTROL_PLANE_MCP_ID
-      && Boolean(server.authReference?.startsWith(CONTROL_PLANE_MCP_AUTH_REF_PREFIX));
     const [credential, staticHeaders, environment] = await Promise.all([
-      isBuiltInControlPlane
-        ? Promise.resolve(controlPlaneMcpBearerToken(this.store.projectId))
-        : server.authReference
-          ? this.secrets.get(server.authReference)
-          : Promise.resolve(undefined),
+      server.authReference
+        ? this.secrets.get(server.authReference)
+        : Promise.resolve(undefined),
       this.resolveReferences(server.staticHeaders.map((entry) => [entry.name, entry.valueReference])),
       this.resolveReferences(server.environment.map((entry) => [entry.name, entry.valueReference])),
     ]);
@@ -1061,8 +1188,8 @@ export class ResourceCatalogService {
   }
 
   private assertSafeRegistration(input: CreateMcpServerDefinitionInput): void {
-    if (input.authReference?.startsWith(CONTROL_PLANE_MCP_AUTH_REF_PREFIX) || input.authReference?.startsWith("internal://")) {
-      throw new Error("Internal Control Plane secret references cannot be used for custom MCP servers.");
+    if (input.authReference?.startsWith("internal://")) {
+      throw new Error("Internal secret references cannot be used for custom MCP servers.");
     }
     if (input.transport !== "stdio") return;
     const matched = builtInMcpRegistryServers.find(

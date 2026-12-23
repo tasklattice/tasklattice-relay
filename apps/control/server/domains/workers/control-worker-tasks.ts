@@ -11,6 +11,7 @@ import {
   type ControlJobMetadata,
   type ControlMaintenanceJobPayload,
   type InstanceLifecycleJobPayload,
+  type McpLifecycleJobPayload,
   type PgBossControlJobQueue,
   type ProjectDeletionJobPayload,
   type ProjectRuntimeReconcileJobPayload,
@@ -25,6 +26,7 @@ import { ProjectDeletionService } from "../projects/project-deletion-service";
 import { ProjectReconciler } from "../projects/project-reconciler";
 import { ProjectRuntimeTargetService } from "../projects/project-runtime-target-service";
 import { ResourceCatalogService } from "../catalog/resource-catalog-service";
+import { SelfHostedMcpService } from "../mcp/self-hosted-mcp-service";
 import { ProjectStore } from "../projects/project-store";
 import { InstanceService } from "../instances/instance-service";
 import { InstanceLifecycleOperationService } from "../instances/instance-lifecycle-service";
@@ -51,6 +53,12 @@ const instanceLifecyclePayloadSchema = z.object({
   instanceId: instanceIdSchema,
   operationId: z.string().uuid(),
   action: z.enum(["provision", "delete"]),
+});
+const mcpLifecyclePayloadSchema = z.object({
+  projectId: z.string().trim().min(1),
+  serverId: z.string().trim().min(1),
+  action: z.enum(["deploy", "restart", "delete"]),
+  namespace: z.string().trim().min(1).optional(),
 });
 
 export interface InstanceLifecycleService {
@@ -550,6 +558,18 @@ export class ControlWorkerTasks {
           job! as ControlJobMetadata<InstanceLifecycleJobPayload>,
         ),
       ),
+      boss.work<McpLifecycleJobPayload>(
+        CONTROL_JOB_QUEUES.mcpLifecycle,
+        {
+          groupConcurrency: 1,
+          includeMetadata: true,
+          localConcurrency: 2,
+          pollingIntervalSeconds: 2,
+        },
+        async ([job]) => this.mcpLifecycle(
+          job! as ControlJobMetadata<McpLifecycleJobPayload>,
+        ),
+      ),
       boss.work<ProjectDeletionJobPayload>(
         CONTROL_JOB_QUEUES.projectDeletion,
         {
@@ -597,6 +617,30 @@ export class ControlWorkerTasks {
         ),
       ),
     ]);
+  }
+
+  async mcpLifecycle(
+    job: ControlJobMetadata<McpLifecycleJobPayload>,
+  ): Promise<void> {
+    const payload = mcpLifecyclePayloadSchema.parse(job.data);
+    this.logJob("info", "worker.mcp_lifecycle.started", job, payload);
+    const service = new SelfHostedMcpService(this.db);
+    try {
+      if (payload.action === "deploy") {
+        await service.deploy(payload.projectId, payload.serverId);
+      } else if (payload.action === "restart") {
+        await service.restart(payload.projectId, payload.serverId);
+      } else {
+        await service.remove(payload.projectId, payload.serverId, payload.namespace);
+      }
+      this.logJob("info", "worker.mcp_lifecycle.completed", job, payload);
+    } catch (error) {
+      this.logJob("error", "worker.mcp_lifecycle.failed", job, {
+        ...payload,
+        ...serializeError(error),
+      });
+      throw error;
+    }
   }
 
   private logJob(

@@ -1,8 +1,14 @@
 import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import type { McpRegistryServer, McpRegistryServerResponse } from "@tali/contracts";
+import {
+  selfHostedMcpPresets,
+  type McpRegistryServer,
+  type McpRegistryServerResponse,
+  type SelfHostedMcpPresetDefinition,
+} from "@tali/contracts";
 import {
   ArrowRight,
+  Container,
   Globe,
   Layers,
   RefreshCw,
@@ -17,7 +23,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { McpBrandIcon, resolveMcpRegistryBrand } from "./mcp-brand-icon";
 
-type RegistrySourceMode = "builtin" | "external";
+type RegistrySourceMode = "self_hosted" | "builtin" | "external";
 
 interface RelayMeta {
   category?: string;
@@ -45,15 +51,17 @@ export function McpTemplateCatalog({
   onCategoryChange,
   onCustom,
   onSelect,
+  onSelectSelfHosted,
   servers: builtInServers,
 }: {
   category?: string;
   onCategoryChange?: (category: string) => void;
   onCustom: () => void;
   onSelect: (server: McpRegistryServer) => void;
+  onSelectSelfHosted: (preset: SelfHostedMcpPresetDefinition) => void;
   servers: McpRegistryServerResponse[];
 }) {
-  const [sourceMode, setSourceMode] = useState<RegistrySourceMode>("builtin");
+  const [sourceMode, setSourceMode] = useState<RegistrySourceMode>("self_hosted");
   const [internalCategory, setInternalCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [registryUrl, setRegistryUrl] = useState("");
@@ -82,7 +90,6 @@ export function McpTemplateCatalog({
     selectCategory("All");
   };
 
-  const registryLoaded = sourceMode === "builtin" || Boolean(loadedExternal);
   const activeEntries = sourceMode === "builtin"
     ? builtInServers
     : (loadedExternal?.servers ?? []);
@@ -90,6 +97,14 @@ export function McpTemplateCatalog({
   const categories = ["All", ...new Set(activeEntries.map((entry) => serverCategory(entry.server)))];
   const rawCategory = controlledCategory ?? internalCategory;
   const category = categories.includes(rawCategory) ? rawCategory : "All";
+
+  const filteredSelfHosted = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return selfHostedMcpPresets;
+    return selfHostedMcpPresets.filter((preset) =>
+      `${preset.name} ${preset.defaultServerName} ${preset.description} ${preset.defaultImage}`.toLowerCase().includes(query),
+    );
+  }, [search]);
 
   const grouped = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -106,31 +121,45 @@ export function McpTemplateCatalog({
 
   return (
     <div className="space-y-4">
-      {/* Step 1: Registry Source Selection */}
       <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-md border bg-background p-0.5 text-xs">
             <button
               type="button"
+              aria-pressed={sourceMode === "self_hosted"}
+              onClick={() => switchSource("self_hosted")}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
+                sourceMode === "self_hosted"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Container className="size-3.5" />
+              Self-Hosted
+              <span className="tabular-nums opacity-75">({selfHostedMcpPresets.length})</span>
+            </button>
+            <button
+              type="button"
               aria-pressed={sourceMode === "builtin"}
               onClick={() => switchSource("builtin")}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors",
+                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
                 sourceMode === "builtin"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Layers className="size-3.5" />
-              Built-in Registry
-              <span className={cn("tabular-nums opacity-75")}>({builtInServers.length})</span>
+              Built-in Remote
+              <span className="tabular-nums opacity-75">({builtInServers.length})</span>
             </button>
             <button
               type="button"
               aria-pressed={sourceMode === "external"}
               onClick={() => switchSource("external")}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors",
+                "inline-flex h-8 items-center gap-1.5 rounded-sm px-3 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
                 sourceMode === "external"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
@@ -151,7 +180,7 @@ export function McpTemplateCatalog({
             onClick={onCustom}
           >
             <ServerCog className="size-3.5" />
-            Custom server
+            Custom URL
           </Button>
         </div>
 
@@ -202,15 +231,60 @@ export function McpTemplateCatalog({
         ) : null}
       </div>
 
-      {/* Step 2: Search, Filter & Select from the Loaded Registry */}
-      {!registryLoaded ? (
+      {sourceMode === "self_hosted" ? (
+        <div className="space-y-4">
+          <InputGroup className="h-9 rounded-md">
+            <InputGroupAddon><Search className="size-3.5" /></InputGroupAddon>
+            <InputGroupInput
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search self-hosted MCP workloads…"
+            />
+          </InputGroup>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {filteredSelfHosted.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onSelectSelfHosted(preset)}
+                className={cn(
+                  "group relative flex min-h-34 items-start gap-4 overflow-hidden rounded-lg border bg-card p-4 text-left shadow-xs transition-[border-color,background-color,box-shadow] duration-200",
+                  "hover:border-primary/30 hover:bg-accent/30",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                )}
+              >
+                <span className="grid size-11 shrink-0 place-items-center rounded-md border bg-background shadow-xs">
+                  <McpBrandIcon brand={preset.brand} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col self-stretch">
+                  <span className="flex items-center gap-2">
+                    <strong className="truncate text-sm leading-5">{preset.name}</strong>
+                    <Badge variant="secondary" className="shrink-0 text-[10px]">Kubernetes</Badge>
+                  </span>
+                  {preset.defaultImage ? (
+                    <span className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+                      {preset.defaultImage}
+                    </span>
+                  ) : null}
+                  <span className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                    {preset.description}
+                  </span>
+                  <span className="mt-auto flex items-center justify-between gap-3 pt-2.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <span>Project Namespace Pod</span>
+                    <span className="flex items-center gap-1 text-foreground/70 transition-colors group-hover:text-link">
+                      Deploy <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : sourceMode === "external" && !loadedExternal ? (
         <div className="rounded-lg border border-dashed px-6 py-12 text-center">
           <Globe className="mx-auto size-6 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium text-foreground">
             Load an MCP Registry v0.1 endpoint
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Enter a Registry URL above and click Load Registry to browse and search its server.json entries.
           </p>
         </div>
       ) : (
@@ -221,7 +295,7 @@ export function McpTemplateCatalog({
               <InputGroupInput
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={`Search ${activeEntries.length} servers in ${sourceMode === "builtin" ? "Built-in Registry" : "loaded Registry"}…`}
+                placeholder={`Search ${activeEntries.length} remote servers…`}
               />
             </InputGroup>
             <div className="flex flex-wrap gap-1.5" aria-label="MCP categories">
@@ -266,12 +340,12 @@ export function McpTemplateCatalog({
                       type="button"
                       onClick={() => onSelect(server)}
                       className={cn(
-                        "group relative flex min-h-32 items-start gap-4 overflow-hidden rounded-lg border bg-card p-4 text-left shadow-xs transition-[border-color,background-color,box-shadow,transform] duration-200",
+                        "group relative flex min-h-32 items-start gap-4 overflow-hidden rounded-lg border bg-card p-4 text-left shadow-xs transition-[border-color,background-color,box-shadow] duration-200",
                         "hover:border-primary/30 hover:bg-accent/30",
                         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                       )}
                     >
-                      <span className="grid size-11 shrink-0 place-items-center rounded-md border bg-background shadow-xs transition-transform duration-200 group-hover:scale-[1.03]">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-md border bg-background shadow-xs">
                         <McpBrandIcon brand={resolveMcpRegistryBrand(server)} />
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col self-stretch">

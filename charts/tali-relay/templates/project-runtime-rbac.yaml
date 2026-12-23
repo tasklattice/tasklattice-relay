@@ -101,6 +101,64 @@ rules:
     verbs: ["get"]
   {{- end }}
   {{- include "tali.projectOpenShellControllerRules" . | nindent 2 }}
+  # Worker binds only these pre-created read-only ClusterRoles to Project self-hosted MCP ServiceAccounts.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames:
+      - {{ include "tali.selfHostedK8sReadonlyClusterRoleName" . | quote }}
+      - {{ include "tali.selfHostedArgoWorkflowsReadonlyClusterRoleName" . | quote }}
+    verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "tali.selfHostedK8sReadonlyClusterRoleName" . }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" "self-hosted-k8s-mcp") | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "foundation") | nindent 4 }}
+rules:
+  # Strictly read-only Kubernetes diagnostics: no secrets, no pods/exec, no mutations.
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "pods/log", "events", "persistentvolumes", "persistentvolumeclaims", "namespaces", "services", "configmaps", "serviceaccounts", "endpoints", "resourcequotas", "limitranges"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "volumeattachments", "csidrivers", "csinodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "tali.selfHostedArgoWorkflowsReadonlyClusterRoleName" . }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" "self-hosted-argo-workflows-mcp") | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "foundation") | nindent 4 }}
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources:
+      - workflows
+      - workflowtemplates
+      - clusterworkflowtemplates
+      - cronworkflows
+      - workfloweventbindings
+      - workflowtaskresults
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

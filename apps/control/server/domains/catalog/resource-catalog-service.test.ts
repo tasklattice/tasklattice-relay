@@ -190,7 +190,7 @@ describe("ResourceCatalogService", () => {
     ).toBe(false);
     expect(
       catalog.mcpRegistryServers.filter(
-        (entry) => relayMetaOf(entry).category === "Developer Tools",
+        (entry) => relayMetaOf(entry).category === "Technical",
       ),
     ).toEqual(
       expect.arrayContaining([
@@ -226,6 +226,93 @@ describe("ResourceCatalogService", () => {
       "io.modelcontextprotocol/mysql": "mysql",
       "io.redis/mcp-redis": "redis",
     });
+  });
+
+  it("queues deploy, restart, redeploy, and delete for self-hosted MCP servers while stripping raw secrets", async () => {
+    const store = createTestStore();
+    const litellm = adapter();
+    const secretMap = new Map<string, string>();
+    const secrets: SecretStore = {
+      referenceFor: (projectId, key) => `db://${projectId}/${key}`,
+      put: async (projectId, key, value) => {
+        const ref = `db://${projectId}/${key}`;
+        secretMap.set(ref, value);
+        return ref;
+      },
+      get: async (ref) => {
+        const value = secretMap.get(ref);
+        if (value === undefined) throw new Error(`Missing secret ${ref}`);
+        return value;
+      },
+      delete: async (ref) => {
+        secretMap.delete(ref);
+      },
+    };
+    const queued: Array<{ projectId: string; serverId: string; action: string; namespace?: string }> = [];
+    const service = new ResourceCatalogService(
+      store,
+      new ProjectQuotaService(store, litellm),
+      litellm,
+      secrets,
+      undefined,
+      undefined,
+      {
+        enqueueMcpLifecycle: async (payload) => {
+          queued.push(payload);
+          return "job-1";
+        },
+      },
+    );
+
+    const created = await service.createMcpServer({
+      hostingMode: "self_hosted",
+      name: "argocd-mcp",
+      alias: "argocd",
+      description: "Self-hosted Argo CD MCP server in the Project namespace.",
+      category: "Technical",
+      transport: "http",
+      args: [],
+      environment: [],
+      authType: "bearer_token",
+      authReference: "",
+      accessGroups: [],
+      allowedTools: [],
+      readOnlyTools: [],
+      extraHeaders: [],
+      staticHeaders: [],
+      internalNetworkOnly: true,
+      selfHosted: {
+        presetId: "argocd",
+        image: "ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1",
+        port: 3000,
+        mcpPath: "/mcp",
+        readOnly: true,
+        config: { argocdBaseUrl: "https://argocd.internal" },
+        secretRefs: {},
+        secretValues: { ARGOCD_API_TOKEN: "super-secret-argo-token" },
+        phase: "PROVISIONING",
+        desiredReplicas: 1,
+        readyReplicas: 0,
+      },
+    });
+
+    expect(created.hostingMode).toBe("self_hosted");
+    expect(created.endpoint).toMatch(
+      new RegExp(`^http://tali-mcp-[a-f0-9]{12}\\.${store.projectId}\\.svc\\.cluster\\.local:3000/mcp$`),
+    );
+    expect(created.authReference).toBeTruthy();
+    expect(created.selfHosted?.phase).toBe("PROVISIONING");
+    expect(created.selfHosted?.secretRefs.ARGOCD_API_TOKEN).toBeTruthy();
+    expect("secretValues" in (created.selfHosted ?? {})).toBe(false);
+    expect(await secrets.get(created.selfHosted!.secretRefs.ARGOCD_API_TOKEN!)).toBe("super-secret-argo-token");
+    expect(queued).toEqual([{ projectId: store.projectId, serverId: created.id, action: "deploy" }]);
+
+    await service.restartSelfHostedMcpServer(created.id);
+    await service.redeploySelfHostedMcpServer(created.id);
+    await service.delete("mcp-servers", created.id);
+
+    expect(queued.map((item) => item.action)).toEqual(["deploy", "restart", "deploy", "delete"]);
+    expect(queued[3]?.namespace).toBe(store.projectId);
   });
 
   it("verifies and returns an immutable PostgreSQL Skill archive", async () => {

@@ -335,8 +335,8 @@ ports:
 {{- else -}}{{ toJson . }}{{- end -}}
 {{- end }}
 
-{{- define "tali.k8sReadonlyMcpEnabled" -}}
-{{- $cfg := .Values.k8sReadonlyMcp | default dict -}}
+{{- define "tali.controlPlaneMcpEnabled" -}}
+{{- $cfg := .Values.controlPlaneMcp | default dict -}}
 {{- if hasKey $cfg "enabled" -}}
 {{- $cfg.enabled -}}
 {{- else -}}
@@ -344,10 +344,22 @@ true
 {{- end -}}
 {{- end }}
 
-{{- define "tali.k8sReadonlyMcpPort" -}}
-{{- $cfg := .Values.k8sReadonlyMcp | default dict -}}
+{{- define "tali.controlPlaneMcpPort" -}}
+{{- $cfg := .Values.controlPlaneMcp | default dict -}}
 {{- $svc := $cfg.service | default dict -}}
 {{- default 8080 $svc.port -}}
+{{- end }}
+
+{{- define "tali.selfHostedK8sReadonlyClusterRoleName" -}}
+{{- $name := include "tali.componentName" (dict "root" . "component" "self-hosted-k8s-ro") -}}
+{{- $scopeId := printf "%s/%s" .Release.Namespace $name -}}
+{{- printf "%s-%s" ($name | trunc 48 | trimSuffix "-") ($scopeId | sha256sum | trunc 12) -}}
+{{- end }}
+
+{{- define "tali.selfHostedArgoWorkflowsReadonlyClusterRoleName" -}}
+{{- $name := include "tali.componentName" (dict "root" . "component" "self-hosted-argowf-ro") -}}
+{{- $scopeId := printf "%s/%s" .Release.Namespace $name -}}
+{{- printf "%s-%s" ($name | trunc 48 | trimSuffix "-") ($scopeId | sha256sum | trunc 12) -}}
 {{- end }}
 
 {{- define "tali.controlConfig" -}}
@@ -401,10 +413,26 @@ image = {{ include "tali.runtimeImage" (dict "root" . "image" .Values.images.exa
 imagePullPolicy = {{ .Values.images.exampleMcp.pullPolicy | toJson }}
 imagePullSecrets = {{ include "tali.tomlValue" .Values.global.imagePullSecrets }}
 
-[k8s_readonly_mcp]
-enabled = {{ include "tali.k8sReadonlyMcpEnabled" . }}
-endpoint = {{ printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "tali.componentName" (dict "root" . "component" "k8s-readonly-mcp")) .Release.Namespace (include "tali.k8sReadonlyMcpPort" .) | toJson }}
-auth_reference = {{ printf "k8s://%s/%s#token" .Release.Namespace (include "tali.k8sReadonlyMcpSecretName" .) | toJson }}
+[service_api]
+{{- if eq (include "tali.controlPlaneMcpEnabled" .) "true" }}
+control_plane_mcp_token = {{ (include "tali.credential" "controlPlaneApiToken") | toJson }}
+{{- else }}
+control_plane_mcp_token = ""
+{{- end }}
+{{- if eq (include "tali.controlPlaneMcpEnabled" .) "true" }}
+{{- $cpCfg := .Values.controlPlaneMcp | default dict }}
+
+[[builtin_mcp_servers]]
+id = "tali-control-plane-mcp"
+name = "TaskLattice Relay Control Plane"
+alias = "control_plane"
+description = "Standalone Control Plane MCP server exposing Project-scoped Agent, Durable Memory, Access Policy, Model Routing, and Catalog management tools."
+category = "Technical"
+endpoint = {{ default (printf "http://%s.%s.svc.cluster.local:%v/mcp/{projectId}" (include "tali.componentName" (dict "root" . "component" "control-plane-mcp")) .Release.Namespace (include "tali.controlPlaneMcpPort" .)) $cpCfg.externalEndpoint | toJson }}
+auth_type = "bearer_token"
+auth_reference = {{ default (printf "k8s://%s/%s#token" .Release.Namespace (include "tali.controlPlaneMcpSecretName" .)) $cpCfg.externalAuthReference | toJson }}
+internal_network_only = true
+{{- end }}
 
 [metrics]
 token = {{ (include "tali.credential" "metricsToken") | toJson }}
@@ -492,6 +520,12 @@ imagePullPolicy = {{ .Values.images.expertAgentRuntime.pullPolicy | toJson }}
 revision = {{ default .Chart.AppVersion .Values.global.rolloutRevision | toJson }}
 imagePullSecrets = {{ include "tali.tomlValue" .Values.global.imagePullSecrets }}
 resources = {{ include "tali.tomlValue" .Values.expertAgentRuntime.resources }}
+
+[worker.self_hosted_mcp]
+k8sReadonlyClusterRole = {{ include "tali.selfHostedK8sReadonlyClusterRoleName" . | toJson }}
+argoWorkflowsReadonlyClusterRole = {{ include "tali.selfHostedArgoWorkflowsReadonlyClusterRoleName" . | toJson }}
+imagePullPolicy = {{ .Values.images.control.pullPolicy | toJson }}
+imagePullSecrets = {{ include "tali.tomlValue" .Values.global.imagePullSecrets }}
 {{- end }}
 
 {{- define "tali.controlConfigChecksum" -}}

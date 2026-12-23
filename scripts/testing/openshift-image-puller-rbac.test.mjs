@@ -41,7 +41,7 @@ test("OpenShift grants only the Worker scoped image-puller binding authority", (
   assert.equal(binding.subjects.length, 1);
   const worker = resources.find(r => r.kind === "ServiceAccount" && r.metadata.name.endsWith("control-worker"));
   assert.deepEqual(binding.subjects[0], { kind: "ServiceAccount", name: worker.metadata.name, namespace: "control-images" });
-  const sccBind = resources.filter(r => r.kind === "ClusterRole").flatMap(r => r.rules.filter(rule => rule.verbs.includes("bind")));
+  const sccBind = resources.filter(r => r.kind === "ClusterRole").flatMap(r => r.rules.filter(rule => rule.verbs.includes("bind") && rule.resourceNames?.some(n => n.startsWith("system:openshift:scc:"))));
   assert.deepEqual(sccBind, [{ apiGroups:["rbac.authorization.k8s.io"], resources:["clusterroles"],
     resourceNames:["system:openshift:scc:privileged", "system:openshift:scc:anyuid"], verbs:["bind"] }]);
   const toml = resources.flatMap(r => Object.values(r.stringData ?? {})).find(s => s.includes("[worker.openshift]"));
@@ -49,7 +49,10 @@ test("OpenShift grants only the Worker scoped image-puller binding authority", (
 });
 test("ordinary Kubernetes does not render OpenShift binding authority", () => {
   assert(!render().some(isPuller));
-  assert(!render().some(r => r.rules?.some(rule => rule.verbs.includes("bind") || rule.resources.includes("securitycontextconstraints"))));
+  assert(!render().some(r => r.rules?.some(rule =>
+    rule.resources.includes("securitycontextconstraints")
+    || (rule.verbs.includes("bind") && rule.resourceNames?.some(n => n.startsWith("system:openshift:") || n === "system:image-puller")),
+  )));
 });
 
 test("tenant SCC flag agrees between Worker config and RBAC, including old values upgrades", () => {

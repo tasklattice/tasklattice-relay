@@ -69,32 +69,58 @@ assert(controlEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.v
 const workerEnv = defaults.find((o) => o.kind === "Deployment" && o.metadata.labels["app.kubernetes.io/component"] === "control-worker").spec.template.spec.containers[0].env;
 assert(workerEnv.some((entry) => entry.name === "TALI_RUNNER_CONFIG" && entry.value === "/etc/tali-runner/runner.json"));
 const defaultConfig = controlConfig(defaults);
-const inspectorName = `${releaseName}-k8s-readonly-mcp`;
-const inspectorResource = (kind, name = inspectorName) =>
+// Default deployment enables ONLY standalone control-plane-mcp; k8s-readonly-mcp,
+// argocd-mcp, and argo-workflows-mcp are opt-in or selectable via ?register=true.
+const controlPlaneMcpName = `${releaseName}-control-plane-mcp`;
+const controlPlaneMcpResource = (kind, name = controlPlaneMcpName) =>
   defaults.find((o) => o.kind === kind && o.metadata.name === name);
-const inspectorPod = inspectorResource("Deployment").spec.template.spec;
-const inspectorRole = scopedClusterRoleName(inspectorName);
-const binding = inspectorResource("ClusterRoleBinding", inspectorRole);
-assert.equal(inspectorPod.serviceAccountName, inspectorResource("ServiceAccount").metadata.name);
-assert.equal(binding.subjects[0].name, inspectorPod.serviceAccountName);
-assert.equal(binding.subjects[0].namespace, releaseNamespace);
-assert.equal(binding.roleRef.name, inspectorRole);
-for (const rule of inspectorResource("ClusterRole", inspectorRole).rules) {
-  assert(rule.verbs.every((v) => v === "get" || v === "list"));
-  assert(!rule.resources.some((r) => ["*", "secrets", "pods/exec"].includes(r)));
+const controlPlaneMcpPod = controlPlaneMcpResource("Deployment").spec.template.spec;
+assert.equal(controlPlaneMcpPod.automountServiceAccountToken, false);
+const cpMcpTokenSecret = controlPlaneMcpPod.containers[0].env.find((e) => e.name === "MCP_TOKEN").valueFrom.secretKeyRef;
+const cpApiTokenSecret = controlPlaneMcpPod.containers[0].env.find((e) => e.name === "CONTROL_PLANE_TOKEN").valueFrom.secretKeyRef;
+assert(controlPlaneMcpResource("Secret", cpMcpTokenSecret.name).stringData[cpMcpTokenSecret.key]);
+assert(controlPlaneMcpResource("Secret", cpApiTokenSecret.name).stringData[cpApiTokenSecret.key]);
+assert(defaultConfig.service_api.control_plane_mcp_token);
+assert.equal(defaultConfig.builtin_mcp_servers.length, 1);
+assert.equal(defaultConfig.builtin_mcp_servers[0].id, "tali-control-plane-mcp");
+assert.equal(
+  defaultConfig.builtin_mcp_servers[0].endpoint,
+  `http://${controlPlaneMcpName}.${releaseNamespace}.svc.cluster.local:8080/mcp/{projectId}`,
+);
+assert.equal(
+  defaultConfig.builtin_mcp_servers[0].auth_reference,
+  `k8s://${releaseNamespace}/${cpMcpTokenSecret.name}#${cpMcpTokenSecret.key}`,
+);
+
+const inspectorName = `${releaseName}-k8s-readonly-mcp`;
+assert(!defaults.some((o) => o.metadata.name.startsWith(inspectorName)));
+assert(!defaults.some((o) => o.metadata.name.startsWith(`${releaseName}-argocd-mcp`)));
+assert(!defaults.some((o) => o.metadata.name.startsWith(`${releaseName}-argo-workflows-mcp`)));
+
+// Project self-hosted MCP read-only ClusterRoles and least-privilege Worker bind rules.
+const selfHostedK8sRoleName = scopedClusterRoleName(`${releaseName}-self-hosted-k8s-ro`);
+const selfHostedArgoWfRoleName = scopedClusterRoleName(`${releaseName}-self-hosted-argowf-ro`);
+const selfHostedK8sRole = defaults.find((o) => o.kind === "ClusterRole" && o.metadata.name === selfHostedK8sRoleName);
+const selfHostedArgoWfRole = defaults.find((o) => o.kind === "ClusterRole" && o.metadata.name === selfHostedArgoWfRoleName);
+assert(selfHostedK8sRole, "Missing self-hosted Kubernetes read-only ClusterRole.");
+assert(selfHostedArgoWfRole, "Missing self-hosted Argo Workflows read-only ClusterRole.");
+for (const role of [selfHostedK8sRole, selfHostedArgoWfRole]) {
+  for (const rule of role.rules) {
+    assert(rule.verbs.every((v) => v === "get" || v === "list"));
+    assert(!rule.resources.some((r) => ["*", "secrets", "pods/exec"].includes(r)));
+  }
 }
-const inspectorService = inspectorResource("Service").spec;
-assert.equal(inspectorService.type, "ClusterIP");
-const inspectorSecret = inspectorPod.containers[0].env.find((e) => e.name === "MCP_TOKEN").valueFrom.secretKeyRef;
-assert(inspectorResource("Secret", inspectorSecret.name).stringData[inspectorSecret.key]);
-assert.equal(defaultConfig.k8s_readonly_mcp.enabled, true);
-assert.equal(defaultConfig.k8s_readonly_mcp.endpoint,
-  `http://${inspectorName}.${releaseNamespace}.svc.cluster.local:${inspectorService.ports[0].port}/mcp`);
-assert.equal(defaultConfig.k8s_readonly_mcp.auth_reference,
-  `k8s://${releaseNamespace}/${inspectorSecret.name}#${inspectorSecret.key}`);
-const withoutInspector = parseObjects(renderChart(["--set", "k8sReadonlyMcp.enabled=false"]));
-assert.equal(controlConfig(withoutInspector).k8s_readonly_mcp.enabled, false);
-assert(!withoutInspector.some((o) => o.metadata.name.startsWith(inspectorName)));
+const workerRole = defaults.find((o) => o.kind === "ClusterRole" && o.metadata.name === controlWorkerClusterRoleName);
+const bindRule = workerRole.rules.find((r) =>
+  r.apiGroups?.includes("rbac.authorization.k8s.io")
+  && r.resources?.includes("clusterroles")
+  && r.verbs?.includes("bind")
+  && r.resourceNames?.includes(selfHostedK8sRoleName),
+);
+assert(bindRule, "Worker ClusterRole must grant scoped bind on self-hosted MCP read-only ClusterRoles.");
+assert.deepEqual(bindRule.resourceNames, [selfHostedK8sRoleName, selfHostedArgoWfRoleName]);
+assert.equal(workerConfig(defaults).self_hosted_mcp.k8sReadonlyClusterRole, selfHostedK8sRoleName);
+assert.equal(workerConfig(defaults).self_hosted_mcp.argoWorkflowsReadonlyClusterRole, selfHostedArgoWfRoleName);
 assert.equal(new URL(defaultConfig.database.url).hostname, `${releaseName}-postgresql.${releaseNamespace}.svc.cluster.local`);
 assert.equal(workerConfig(defaults).project_openshell.enabled, true);
 assert.equal(workerConfig(defaults).project_openshell.targetRouting, true);
@@ -982,6 +1008,12 @@ if (
       verbs: ["get", "create", "patch"],
     },
     ...gatewayInstallerRules,
+    {
+      apiGroups: ["rbac.authorization.k8s.io"],
+      resources: ["clusterroles"],
+      resourceNames: [selfHostedK8sRoleName, selfHostedArgoWfRoleName],
+      verbs: ["bind"],
+    },
   ])
 ) {
   throw new Error(

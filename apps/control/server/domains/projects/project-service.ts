@@ -298,6 +298,7 @@ export class ProjectService {
   }
 
   async requireUser(auth: PlatformPrincipal): Promise<string> {
+    if (auth.servicePrincipal) return auth.user.id;
     const user = await this.db.user.findUnique({
       where: { id: auth.user.id },
       select: { id: true, status: true },
@@ -398,6 +399,25 @@ export class ProjectService {
     if (!match)
       throw new Error("Project scope is required in the request path.");
     const projectId = decodeURIComponent(match[1]!);
+    if (auth.servicePrincipal) {
+      const project = await this.db.project.findFirst({
+        where: {
+          id: projectId,
+          deletedAt: null,
+          department: { status: "active" },
+        },
+        select: { id: true },
+      });
+      if (!project) {
+        throw new Error("Project not found or access denied.");
+      }
+      return {
+        auth,
+        userId: currentUserId,
+        projectId: project.id,
+        activeRole: "admin",
+      };
+    }
     const membership = await this.db.projectMember.findUnique({
       where: { projectId_userId: { projectId, userId: currentUserId } },
       include: {

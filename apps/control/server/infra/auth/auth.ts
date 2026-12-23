@@ -1,9 +1,10 @@
 import { prisma } from "../db/prisma";
-import type { BuiltinRoleId, PlatformCapability } from "@tali/contracts";
+import type { BuiltinProjectRoleId, BuiltinRoleId, PlatformCapability } from "@tali/contracts";
 import { RoleCatalogService } from "../authorization/role-catalog";
 import { jsonResponse, problemResponse } from "../http/responses";
 import { PlatformSettingsService } from "../../domains/platform/platform-settings-service";
 import { auth } from "./better-auth";
+import { resolveServiceTokenPrincipal } from "./service-token";
 
 export type SystemRole = "user" | "platform_administrator";
 
@@ -21,6 +22,9 @@ export interface PlatformPrincipal {
     level: "platform" | "department" | "project";
     resourceId: string | null;
     roleId: BuiltinRoleId;
+  };
+  servicePrincipal?: {
+    projectRoleIds: readonly BuiltinProjectRoleId[];
   };
   sessionId?: string;
   user: AuthUser;
@@ -42,6 +46,22 @@ async function resolveAuth(
   request: Request,
   context: AuthenticationRequestContext,
 ): Promise<PlatformPrincipal> {
+  const servicePrincipal = resolveServiceTokenPrincipal(request);
+  if (servicePrincipal) {
+    return {
+      servicePrincipal: {
+        projectRoleIds: servicePrincipal.projectRoleIds,
+      },
+      user: {
+        displayName: servicePrincipal.displayName,
+        email: servicePrincipal.email,
+        hasPassword: false,
+        id: servicePrincipal.userId,
+        systemRole: "user",
+        username: servicePrincipal.username,
+      },
+    };
+  }
   const result = await (await auth(request)).api.getSession({
     headers: request.headers,
     returnHeaders: true,

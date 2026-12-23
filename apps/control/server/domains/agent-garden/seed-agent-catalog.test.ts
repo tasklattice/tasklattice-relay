@@ -30,12 +30,20 @@ describe("seedAgentCatalogForExistingProjects", () => {
   it("seeds k8s-readonly-mcp, self-k8s-readonly policy, and sre-k8s-readonly-codex card when enabled", async () => {
     const project = createTestStore();
     const config = getControlConfig();
-    const previous = { ...config.k8s_readonly_mcp };
-    config.k8s_readonly_mcp = {
-      enabled: true,
-      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-      auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-    };
+    const previous = [...config.builtin_mcp_servers];
+    config.builtin_mcp_servers = [
+      {
+        id: K8S_READONLY_MCP_ID,
+        name: K8S_READONLY_MCP_ID,
+        alias: "self_k8s",
+        description: "Read-only K8s MCP",
+        category: "Operations",
+        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+        auth_type: "bearer_token",
+        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
+        internal_network_only: true,
+      },
+    ];
 
     try {
       await expect(
@@ -73,19 +81,27 @@ describe("seedAgentCatalogForExistingProjects", () => {
         records: 0,
       });
     } finally {
-      config.k8s_readonly_mcp = previous;
+      config.builtin_mcp_servers = previous;
     }
   });
 
   it("binds the project policy only at instance creation and skips a disabled policy", async () => {
     const { store, service } = await configuredService();
     const config = getControlConfig();
-    const previous = config.k8s_readonly_mcp;
-    config.k8s_readonly_mcp = {
-      enabled: true,
-      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-      auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-    };
+    const previous = [...config.builtin_mcp_servers];
+    config.builtin_mcp_servers = [
+      {
+        id: K8S_READONLY_MCP_ID,
+        name: K8S_READONLY_MCP_ID,
+        alias: "self_k8s",
+        description: "Read-only K8s MCP",
+        category: "Operations",
+        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+        auth_type: "bearer_token",
+        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
+        internal_network_only: true,
+      },
+    ];
 
     try {
       const db = store.database();
@@ -130,7 +146,7 @@ describe("seedAgentCatalogForExistingProjects", () => {
       expect(updated?.card.configuration.defaultModelRoutingId).toBe("routing-a");
       expect(updated?.card.configuration).not.toHaveProperty("defaultAccessPolicyIds");
     } finally {
-      config.k8s_readonly_mcp = previous;
+      config.builtin_mcp_servers = previous;
     }
   });
 
@@ -138,12 +154,20 @@ describe("seedAgentCatalogForExistingProjects", () => {
     const project = createTestStore();
     const db = project.database();
     const config = getControlConfig();
-    const previous = { ...config.k8s_readonly_mcp };
-    config.k8s_readonly_mcp = {
-      enabled: true,
-      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-      auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-    };
+    const previous = [...config.builtin_mcp_servers];
+    config.builtin_mcp_servers = [
+      {
+        id: K8S_READONLY_MCP_ID,
+        name: K8S_READONLY_MCP_ID,
+        alias: "self_k8s",
+        description: "Read-only K8s MCP",
+        category: "Operations",
+        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+        auth_type: "bearer_token",
+        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
+        internal_network_only: true,
+      },
+    ];
 
     try {
       const createInstance = vi.fn(async (input, ownerUserId, idempotencyKey) => {
@@ -254,7 +278,7 @@ describe("seedAgentCatalogForExistingProjects", () => {
       ).resolves.toBe(false);
       expect(createInstance).toHaveBeenCalledOnce();
     } finally {
-      config.k8s_readonly_mcp = previous;
+      config.builtin_mcp_servers = previous;
     }
   });
 });

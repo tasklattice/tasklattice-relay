@@ -94,6 +94,8 @@ import type {
   SandboxAuditEvent,
   SandboxPolicy,
   SandboxPolicyCatalog,
+  SelfHostedMcpLogs,
+  SelfHostedMcpRuntimeStatus,
   SkillDefinition,
   TerminalSessionResponse,
   TerminalTarget,
@@ -537,6 +539,19 @@ export const api = {
     putJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${enc(id)}`, input),
   discoverMcpServer: (id: string) =>
     postJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${enc(id)}/discover`),
+  getSelfHostedMcpRuntime: (id: string) =>
+    request<SelfHostedMcpRuntimeStatus>(`/api/v1/catalog/mcp-servers/${enc(id)}/runtime`),
+  getSelfHostedMcpLogs: (id: string, opts?: { tailLines?: number; previous?: boolean }) =>
+    request<SelfHostedMcpLogs>(
+      `/api/v1/catalog/mcp-servers/${enc(id)}/logs${buildQueryString({
+        tailLines: opts?.tailLines,
+        previous: opts?.previous ? "true" : undefined,
+      })}`,
+    ),
+  restartSelfHostedMcp: (id: string) =>
+    postJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${enc(id)}/restart`),
+  redeploySelfHostedMcp: (id: string) =>
+    postJson<McpServerDefinition>(`/api/v1/catalog/mcp-servers/${enc(id)}/redeploy`),
   listMcpRegistryServers: (search?: string) =>
     request<McpRegistryListResponse>(
       `/api/v1/mcp-registry/v0.1/servers${search?.trim() ? `?search=${enc(search.trim())}` : ""}`,

@@ -371,11 +371,14 @@ exampleMcp:
       cpu: 100m
       memory: 128Mi
 
-# Strictly read-only Kubernetes & storage diagnostics Streamable HTTP MCP
-# Server paired with the built-in Codex SRE inspector Agent Card.
-k8sReadonlyMcp:
+# Standalone Control Plane Streamable HTTP MCP server talking to Relay Control
+# Plane over REST API (can also be deployed externally via externalEndpoint).
+controlPlaneMcp:
   enabled: true
   replicaCount: 1
+  # Optional externally deployed MCP URL (supports {projectId} placeholder).
+  externalEndpoint: ""
+  externalAuthReference: ""
   service:
     port: 8080
   resources:

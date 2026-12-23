@@ -86,7 +86,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Developer Tools",
+          category: "Technical",
           logo: "cloudflare",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,
@@ -118,7 +118,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Developer Tools",
+          category: "Technical",
           logo: "context7",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,
@@ -147,7 +147,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Developer Tools",
+          category: "Technical",
           logo: "deepwiki",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,
@@ -179,7 +179,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Developer Tools",
+          category: "Technical",
           logo: "github",
           defaultAuthType: "oauth2",
         } satisfies RelayMcpRegistryMeta,
@@ -208,7 +208,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Developer Tools",
+          category: "General",
           logo: "atlassian",
           defaultAuthType: "oauth2",
         } satisfies RelayMcpRegistryMeta,
@@ -240,7 +240,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Databases",
+          category: "Technical",
           logo: "postgresql",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,
@@ -275,7 +275,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Databases",
+          category: "Technical",
           logo: "mysql",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,
@@ -314,7 +314,7 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
       ],
       _meta: {
         [RELAY_META_KEY]: {
-          category: "Databases",
+          category: "Technical",
           logo: "redis",
           defaultAuthType: "none",
         } satisfies RelayMcpRegistryMeta,

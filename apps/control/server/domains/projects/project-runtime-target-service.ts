@@ -1,6 +1,7 @@
 import { validateWorkerImageSources } from "../../infra/kubernetes/project-image-pull-readiness";
 import { getWorkerConfig } from "../../infra/config/worker-config";
 import { randomUUID } from "node:crypto";
+import { ensureBuiltinMcpServers } from "../mcp/builtin-mcp-reconciler";
 import { ProjectQuotaService } from "../quotas/project-quota-service";
 import { ResourceCatalogService } from "../catalog/resource-catalog-service";
 import { ProjectStore } from "./project-store";
@@ -182,17 +183,13 @@ export class ProjectRuntimeTargetService implements ProjectRuntimeNamespaceProvi
       if (platformRuntime.litellm.masterKey) {
         const projectStore = new ProjectStore(projectId, this.db);
         await new ProjectQuotaService(projectStore).sync();
-        if (platformRuntime.controlInternalUrl) {
-          await new ResourceCatalogService(projectStore)
-            .ensureBuiltInControlPlaneMcpServer()
-            .catch((error) => {
-              console.warn(
-                `[project-runtime] Built-in Control Plane MCP registration deferred for ${projectId}:`,
-                error instanceof Error ? error.message : String(error),
-              );
-            });
-        }
       }
+      await ensureBuiltinMcpServers(this.db, projectId).catch((error) => {
+        console.warn(
+          `[project-runtime] Built-in MCP server registration deferred for ${projectId}:`,
+          error instanceof Error ? error.message : String(error),
+        );
+      });
       await stillCurrent();
       if (runtime.enabled) {
         validateWorkerImageSources();

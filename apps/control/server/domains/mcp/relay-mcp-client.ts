@@ -3,11 +3,6 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { createParser } from "eventsource-parser";
 import type { McpServerDefinition, McpToolDefinition } from "@tali/contracts";
-import {
-  BUILT_IN_CONTROL_PLANE_MCP_ID,
-  CONTROL_PLANE_MCP_AUTH_REF_PREFIX,
-  controlPlaneMcpBearerToken,
-} from "../catalog/control-plane-mcp-auth";
 import type { SecretStore } from "../../infra/secrets/secret-store";
 
 const MCP_REQUEST_TIMEOUT_MS = 30_000;
@@ -16,18 +11,12 @@ const MCP_CALL_TOOL_TIMEOUT_MS = 60_000;
 export async function resolveMcpUpstreamHeaders(
   server: McpServerDefinition,
   secrets: Pick<SecretStore, "get">,
-  projectId: string,
+  _projectId?: string,
 ): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
-  const isBuiltInControlPlane =
-    server.id === BUILT_IN_CONTROL_PLANE_MCP_ID &&
-    Boolean(server.authReference?.startsWith(CONTROL_PLANE_MCP_AUTH_REF_PREFIX));
-
-  const credential = isBuiltInControlPlane
-    ? controlPlaneMcpBearerToken(projectId)
-    : server.authReference
-      ? await secrets.get(server.authReference)
-      : undefined;
+  const credential = server.authReference
+    ? await secrets.get(server.authReference)
+    : undefined;
 
   if (credential) {
     switch (server.authType) {

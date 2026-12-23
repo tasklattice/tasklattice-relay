@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { McpServerDefinition } from "@tali/contracts";
+import { selfHostedMcpPresets, type McpServerDefinition } from "@tali/contracts";
 import {
   builtInMcpRegistryServers,
   fetchExternalMcpRegistry,
@@ -14,6 +14,7 @@ import {
 
 const sampleControlPlaneServer: McpServerDefinition = {
   id: "tali-control-plane-mcp",
+  hostingMode: "external",
   name: "TaskLattice Relay Control Plane",
   alias: "control_plane",
   description: "Built-in Project-scoped TaskLattice Relay Control Plane MCP Server.",
@@ -155,6 +156,21 @@ describe("Official MCP Registry v0.1 implementation", () => {
       mockFetch as unknown as typeof fetch,
     );
     expect(result.servers).toHaveLength(1);
-    expect(result.servers[0]?.server.name).toBe("com.cloudflare/docs-mcp");
+    expect(result.servers[0]?.server.name).toBe(builtInMcpRegistryServers[0]?.server.name);
+  });
+
+  it("exposes Kubernetes, Argo CD, and Argo Workflows as self-hosted presets and keeps remote registry in 2 categories", () => {
+    expect(selfHostedMcpPresets.map((preset) => preset.id)).toEqual([
+      "kubernetes",
+      "argocd",
+      "argo-workflows",
+      "custom",
+    ]);
+    const categories = [...new Set(
+      builtInMcpRegistryServers.map((entry) =>
+        (entry.server._meta as Record<string, { category?: string }>)?.["io.tasklattice/relay"]?.category,
+      ),
+    )];
+    expect(categories.sort()).toEqual(["General", "Technical"]);
   });
 });

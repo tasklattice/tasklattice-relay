@@ -63,12 +63,20 @@ describe("ProjectReconciler", () => {
     const project = createTestStore();
     const db = project.database();
     const config = getControlConfig();
-    const previous = { ...config.k8s_readonly_mcp };
-    config.k8s_readonly_mcp = {
-      enabled: true,
-      endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
-      auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
-    };
+    const previous = [...config.builtin_mcp_servers];
+    config.builtin_mcp_servers = [
+      {
+        id: "k8s-readonly-mcp",
+        name: "k8s-readonly-mcp",
+        alias: "self_k8s",
+        description: "Read-only K8s MCP",
+        category: "Operations",
+        endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
+        auth_type: "bearer_token",
+        auth_reference: "k8s://tali/tali-relay-k8s-readonly-mcp-auth#token",
+        internal_network_only: true,
+      },
+    ];
 
     try {
       const reconciler = new ProjectReconciler(db);
@@ -146,7 +154,7 @@ describe("ProjectReconciler", () => {
       expect(afterDismiss.defaultCodexOpsSkippedReason).toBe("marker_present");
       expect(createDefaultCodexInstance).toHaveBeenCalledOnce();
     } finally {
-      config.k8s_readonly_mcp = previous;
+      config.builtin_mcp_servers = previous;
     }
   });
 

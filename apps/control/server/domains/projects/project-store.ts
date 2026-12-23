@@ -556,6 +556,7 @@ export class ProjectStore {
       id: row.id,
       litellmServerId: row.litellmServerId,
       ...connection,
+      hostingMode: connection.hostingMode ?? "external",
       status: row.discoveryStatus,
       tools: row.tools.map((tool) => ({
         name: tool.name,

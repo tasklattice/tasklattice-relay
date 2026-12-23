@@ -5,8 +5,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { startA2aServer } from "./a2a.js";
 import { requireBasicAuthentication } from "./basic-auth.js";
+import { startControlPlaneMcpServer } from "./control-plane-mcp.js";
 import { listGitHubCommits } from "./github.js";
-import { startK8sReadonlyMcpServer } from "./k8s-readonly-mcp.js";
 
 const host = process.env.HOST?.trim() || "0.0.0.0";
 const port = parsePort(process.env.PORT);
@@ -205,8 +205,8 @@ if (runtimeMode === "a2a") {
   startA2aServer(runtimeAgentId);
 } else if (runtimeMode === "mcp") {
   startMcpServer();
-} else if (runtimeMode === "k8s-readonly-mcp") {
-  startK8sReadonlyMcpServer();
+} else if (runtimeMode === "control-plane-mcp") {
+  startControlPlaneMcpServer();
 } else {
   throw new Error(`Unknown tali-builtin-agent runtime mode: ${runtimeMode}`);
 }

@@ -176,25 +176,39 @@ export class ProjectAdmissionService {
     capability: ProjectCapability,
     requirement: ProjectCapabilityRequirement,
     preferredRole?: ProjectRole | null,
+    serviceProjectRoleIds?: readonly BuiltinProjectRoleId[],
   ): Promise<AdmissionResult> {
     const projectId = projectIdFromRequest(request);
-    const membership = await this.db.projectMember.findUnique({
-      where: { projectId_userId: { projectId, userId: actorId } },
-      include: {
-        ...membershipAccessInclude,
-        project: {
-          select: {
-            deletedAt: true,
+    let roleIds: readonly BuiltinProjectRoleId[];
+    if (serviceProjectRoleIds?.length) {
+      const project = await this.db.project.findFirst({
+        where: {
+          id: projectId,
+          deletedAt: null,
+          department: { status: "active" },
+        },
+        select: { id: true },
+      });
+      roleIds = project ? serviceProjectRoleIds : [];
+    } else {
+      const membership = await this.db.projectMember.findUnique({
+        where: { projectId_userId: { projectId, userId: actorId } },
+        include: {
+          ...membershipAccessInclude,
+          project: {
+            select: {
+              deletedAt: true,
+            },
           },
         },
-      },
-    });
-    const roleIds = membership
-      && membershipHasAccess(membership)
-      && !membership.project.deletedAt
-      && preferredRole !== null
-      ? activeBuiltinRoleIds(membership, preferredRole)
-      : [];
+      });
+      roleIds = membership
+        && membershipHasAccess(membership)
+        && !membership.project.deletedAt
+        && preferredRole !== null
+        ? activeBuiltinRoleIds(membership, preferredRole)
+        : [];
+    }
     const roleDefinitions = await new RoleCatalogService(this.db).roles(roleIds);
     let evidence = evaluateAdmission({
       actorId,

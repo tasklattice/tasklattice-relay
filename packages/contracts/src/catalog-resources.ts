@@ -208,8 +208,156 @@ export const mcpOauthConfigurationSchema = z.object({
   registrationUrl: z.string().trim().url().optional(),
 }).strict();
 
+export const mcpHostingModeSchema = z.enum(["external", "self_hosted"]);
+export type McpHostingMode = z.infer<typeof mcpHostingModeSchema>;
+
+export const selfHostedMcpPresetIdSchema = z.enum([
+  "kubernetes",
+  "argocd",
+  "argo-workflows",
+  "custom",
+]);
+export type SelfHostedMcpPresetId = z.infer<typeof selfHostedMcpPresetIdSchema>;
+
+export const selfHostedMcpRuntimePhaseSchema = z.enum([
+  "PROVISIONING",
+  "RUNNING",
+  "DEGRADED",
+  "DELETING",
+  "FAILED",
+]);
+export type SelfHostedMcpRuntimePhase = z.infer<typeof selfHostedMcpRuntimePhaseSchema>;
+
+export const selfHostedMcpDeploymentSchema = z.object({
+  presetId: selfHostedMcpPresetIdSchema,
+  image: z.string().trim().min(1).max(500),
+  port: z.number().int().min(1).max(65_535).default(8080),
+  mcpPath: z.string().trim().regex(/^\/[a-zA-Z0-9._/-]*$/).default("/mcp"),
+  readOnly: z.boolean().default(true),
+  config: z.record(z.string(), z.string().max(2_000)).default({}),
+  secretRefs: z.record(z.string(), mcpSecretReferenceSchema).default({}),
+  /** Write-only raw secret values accepted on create/update, stored into SecretStore and stripped before persistence. */
+  secretValues: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().min(1).max(8_000)).optional(),
+  namespace: z.string().trim().max(120).optional(),
+  deploymentName: z.string().trim().max(120).optional(),
+  serviceName: z.string().trim().max(120).optional(),
+  phase: selfHostedMcpRuntimePhaseSchema.default("PROVISIONING"),
+  desiredReplicas: z.number().int().min(0).max(10).default(1),
+  readyReplicas: z.number().int().min(0).max(10).default(0),
+  podName: z.string().trim().max(253).optional(),
+  lastDeployedAt: z.string().datetime().nullable().optional(),
+  lastError: z.string().max(4_000).nullable().optional(),
+}).strict();
+export type SelfHostedMcpDeployment = z.infer<typeof selfHostedMcpDeploymentSchema>;
+
+export const selfHostedMcpRuntimeStatusSchema = z.object({
+  serverId: z.string(),
+  namespace: z.string(),
+  deploymentName: z.string(),
+  serviceName: z.string(),
+  endpoint: z.string(),
+  image: z.string(),
+  phase: selfHostedMcpRuntimePhaseSchema,
+  desiredReplicas: z.number().int(),
+  readyReplicas: z.number().int(),
+  podName: z.string().nullable(),
+  podPhase: z.string().nullable(),
+  restarts: z.number().int(),
+  startedAt: z.string().nullable(),
+  message: z.string().nullable(),
+});
+export type SelfHostedMcpRuntimeStatus = z.infer<typeof selfHostedMcpRuntimeStatusSchema>;
+
+export const selfHostedMcpLogsSchema = z.object({
+  serverId: z.string(),
+  namespace: z.string(),
+  podName: z.string().nullable(),
+  lines: z.array(z.string()),
+  truncated: z.boolean(),
+});
+export type SelfHostedMcpLogs = z.infer<typeof selfHostedMcpLogsSchema>;
+
+export interface SelfHostedMcpPresetDefinition {
+  id: SelfHostedMcpPresetId;
+  name: string;
+  defaultAlias: string;
+  defaultServerName: string;
+  description: string;
+  brand: string;
+  repositoryUrl?: string;
+  defaultImage: string;
+  defaultPort: number;
+  defaultMcpPath: string;
+  defaultReadOnly: boolean;
+  defaultAuthType: "none" | "bearer_token";
+}
+
+export const selfHostedMcpPresets: readonly SelfHostedMcpPresetDefinition[] = [
+  {
+    id: "kubernetes",
+    name: "Kubernetes MCP",
+    defaultAlias: "self_k8s",
+    defaultServerName: "kubernetes-mcp",
+    description:
+      "Deploy containers/kubernetes-mcp-server inside this Project namespace with one-click in-cluster read-only RBAC for Kubernetes and OpenShift diagnostics.",
+    brand: "kubernetes",
+    repositoryUrl: "https://github.com/containers/kubernetes-mcp-server",
+    defaultImage: "ghcr.io/containers/kubernetes-mcp-server:v0.2.0",
+    defaultPort: 8080,
+    defaultMcpPath: "/mcp",
+    defaultReadOnly: true,
+    defaultAuthType: "none",
+  },
+  {
+    id: "argocd",
+    name: "Argo CD MCP",
+    defaultAlias: "argocd",
+    defaultServerName: "argocd-mcp",
+    description:
+      "Deploy argoproj-labs/mcp-for-argocd inside this Project namespace to inspect Argo CD applications, resource trees, logs, and sync status.",
+    brand: "argo",
+    repositoryUrl: "https://github.com/argoproj-labs/mcp-for-argocd",
+    defaultImage: "ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1",
+    defaultPort: 3000,
+    defaultMcpPath: "/mcp",
+    defaultReadOnly: true,
+    defaultAuthType: "bearer_token",
+  },
+  {
+    id: "argo-workflows",
+    name: "Argo Workflows MCP",
+    defaultAlias: "argo_workflows",
+    defaultServerName: "argo-workflows-mcp",
+    description:
+      "Deploy pipekit/mcp-for-argo-workflows inside this Project namespace (in-cluster read-only or Argo Server) to inspect workflows, templates, and logs.",
+    brand: "argo",
+    repositoryUrl: "https://github.com/pipekit/mcp-for-argo-workflows",
+    defaultImage: "ghcr.io/pipekit/mcp-for-argo-workflows:0.6.0",
+    defaultPort: 8080,
+    defaultMcpPath: "/mcp",
+    defaultReadOnly: true,
+    defaultAuthType: "none",
+  },
+  {
+    id: "custom",
+    name: "Custom MCP Container",
+    defaultAlias: "custom_mcp",
+    defaultServerName: "custom-mcp",
+    description:
+      "Deploy any Streamable HTTP MCP container image into this Project namespace and manage its Deployment, Service, and Pod logs directly in Relay.",
+    brand: "tali",
+    defaultImage: "",
+    defaultPort: 8080,
+    defaultMcpPath: "/mcp",
+    defaultReadOnly: false,
+    defaultAuthType: "none",
+  },
+] as const;
+
 const mcpServerConnectionFields = {
   templateId: z.string().trim().min(1).max(120).optional(),
+  hostingMode: mcpHostingModeSchema.optional(),
+  selfHosted: selfHostedMcpDeploymentSchema.optional(),
   name: z.string().trim().min(3).max(120),
   alias: z.string().trim().regex(/^[a-zA-Z0-9_]+$/, "Alias may contain letters, numbers, and underscores only.").max(120),
   description: z.string().trim().min(10).max(1_000),
@@ -237,7 +385,23 @@ function validateMcpServerConnection(
   value: Record<string, unknown>,
   context: z.RefinementCtx,
 ): void {
-  if (["http", "sse"].includes(String(value.transport)) && !value.endpoint) {
+  const isSelfHosted = value.hostingMode === "self_hosted";
+  if (isSelfHosted) {
+    if (!value.selfHosted) {
+      context.addIssue({
+        code: "custom",
+        path: ["selfHosted"],
+        message: "Self-hosted deployment settings are required when hostingMode is self_hosted.",
+      });
+    }
+    if (value.transport !== "http") {
+      context.addIssue({
+        code: "custom",
+        path: ["transport"],
+        message: "Self-hosted MCP servers must use Streamable HTTP (http) transport.",
+      });
+    }
+  } else if (["http", "sse"].includes(String(value.transport)) && !value.endpoint) {
     context.addIssue({ code: "custom", path: ["endpoint"], message: "Endpoint is required for HTTP and SSE transports." });
   }
   if (value.transport === "openapi" && !value.specPath) {
@@ -246,7 +410,7 @@ function validateMcpServerConnection(
   if (value.transport === "stdio" && (!value.command || !Array.isArray(value.args) || value.args.length === 0)) {
     context.addIssue({ code: "custom", path: ["command"], message: "Command and arguments are required for stdio transport." });
   }
-  if (value.authType !== "none" && value.authType !== "oauth2" && !value.authReference) {
+  if (!isSelfHosted && value.authType !== "none" && value.authType !== "oauth2" && !value.authReference) {
     context.addIssue({ code: "custom", path: ["authReference"], message: "A Secret reference is required for this authentication type." });
   }
   if (value.authType === "oauth2" && !value.oauth) {

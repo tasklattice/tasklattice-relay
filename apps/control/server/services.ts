@@ -176,6 +176,7 @@ export async function requireProjectCapability(
       ...options,
     },
     preferredRole,
+    auth.servicePrincipal?.projectRoleIds,
   );
 }
 

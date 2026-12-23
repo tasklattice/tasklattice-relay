@@ -17,6 +17,8 @@ import {
   mcpRegistryServerSchema,
   mcpServerDefinitionSchema,
   onboardAgentSchema,
+  selfHostedMcpLogsSchema,
+  selfHostedMcpRuntimeStatusSchema,
   skillDefinitionSchema,
   uploadSkillBundleSchema,
   updateAgentProfileSchema,
@@ -74,6 +76,8 @@ const updateCatalogInputSchema = z.union([
   updateVectorDatabaseDefinitionSchema,
 ]);
 const catalogResourceSchema = z.union([
+  selfHostedMcpLogsSchema,
+  selfHostedMcpRuntimeStatusSchema,
   skillDefinitionSchema,
   mcpServerDefinitionSchema,
   vectorDatabaseDefinitionSchema,
@@ -227,6 +231,30 @@ export const catalogContracts = defineContracts([
     summary: "Discover MCP server tools", tags: ["Resource catalog"],
     request: { params: catalogNamedResourceParamsSchema },
     responses: { 200: response("Discovered MCP server", mcpServerDefinitionSchema) },
+  }),
+  projectRoute({
+    method: "get", path: "/catalog/mcp-servers/{id}/runtime", operationId: "getSelfHostedMcpRuntime",
+    summary: "Inspect Kubernetes runtime status for a self-hosted MCP server", tags: ["Resource catalog"],
+    request: { params: catalogNamedResourceParamsSchema },
+    responses: { 200: response("Self-hosted MCP runtime status", selfHostedMcpRuntimeStatusSchema) },
+  }),
+  projectRoute({
+    method: "get", path: "/catalog/mcp-servers/{id}/logs", operationId: "getSelfHostedMcpLogs",
+    summary: "Read container logs for a self-hosted MCP server Pod", tags: ["Resource catalog"],
+    request: { params: catalogNamedResourceParamsSchema },
+    responses: { 200: response("Self-hosted MCP container logs", selfHostedMcpLogsSchema) },
+  }),
+  projectRoute({
+    method: "post", path: "/catalog/mcp-servers/{id}/restart", operationId: "restartSelfHostedMcp",
+    summary: "Rolling restart a self-hosted MCP server Pod", tags: ["Resource catalog"],
+    request: { params: catalogNamedResourceParamsSchema },
+    responses: { 202: response("Self-hosted MCP restart queued", mcpServerDefinitionSchema) },
+  }),
+  projectRoute({
+    method: "post", path: "/catalog/mcp-servers/{id}/redeploy", operationId: "redeploySelfHostedMcp",
+    summary: "Redeploy a self-hosted MCP server Deployment", tags: ["Resource catalog"],
+    request: { params: catalogNamedResourceParamsSchema },
+    responses: { 202: response("Self-hosted MCP redeploy queued", mcpServerDefinitionSchema) },
   }),
   projectRoute({
     method: "post", path: "/catalog/skills/{id}/verify", operationId: "verifySkillArtifact",

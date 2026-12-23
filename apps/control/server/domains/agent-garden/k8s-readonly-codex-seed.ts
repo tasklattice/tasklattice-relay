@@ -163,12 +163,18 @@ function json(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
+function configuredK8sReadonlyMcp() {
+  return getControlConfig().builtin_mcp_servers.find(
+    (server) => server.id === K8S_READONLY_MCP_ID,
+  );
+}
+
 export async function ensureK8sReadonlyCodexBlueprint(
   database: PrismaClient,
   projectId: string,
 ): Promise<K8sReadonlyCodexBlueprintResult | null> {
-  const cfg = getControlConfig().k8s_readonly_mcp;
-  if (!cfg.enabled || !cfg.endpoint || !cfg.auth_reference) {
+  const cfg = configuredK8sReadonlyMcp();
+  if (!cfg || !cfg.endpoint || !cfg.auth_reference) {
     return null;
   }
 
@@ -390,8 +396,8 @@ export async function ensureDefaultK8sReadonlyCodexInstance(
   const allowedProjectId = options?.targetProjectId ?? DEFAULT_K8S_READONLY_PROJECT_ID;
   if (projectId !== allowedProjectId) return false;
 
-  const cfg = getControlConfig().k8s_readonly_mcp;
-  if (!cfg.enabled || !cfg.endpoint || !cfg.auth_reference) return false;
+  const cfg = configuredK8sReadonlyMcp();
+  if (!cfg || !cfg.endpoint || !cfg.auth_reference) return false;
 
   if (inFlightDefaultInstantiations.has(projectId)) return false;
   inFlightDefaultInstantiations.add(projectId);

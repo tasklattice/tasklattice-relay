@@ -1,0 +1,100 @@
+{{- $cfg := .Values.controlPlaneMcp | default dict -}}
+{{- if and (eq (include "tali.controlPlaneMcpEnabled" .) "true") (empty $cfg.externalEndpoint) }}
+{{- $defaultResources := dict "requests" (dict "cpu" "25m" "memory" "64Mi") "limits" (dict "cpu" "200m" "memory" "192Mi") -}}
+{{- $component := "control-plane-mcp" -}}
+{{- $name := include "tali.componentName" (dict "root" . "component" $component) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "application") | nindent 4 }}
+spec:
+  replicas: {{ default 1 $cfg.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 8 }}
+      {{- with .Values.global.rolloutRevision }}
+      annotations:
+        tali.ai/rollout-revision: {{ . | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        {{- if not .Values.openshift.enabled }}
+        runAsUser: 1000
+        runAsGroup: 1000
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: control-plane-mcp
+          image: {{ include "tali.image" (dict "root" . "image" .Values.images.exampleMcp) }}
+          imagePullPolicy: {{ .Values.images.exampleMcp.pullPolicy }}
+          args: ["control-plane-mcp"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: CONTROL_PLANE_URL
+              value: {{ printf "http://%s.%s.svc.cluster.local:%v" (include "tali.componentName" (dict "root" . "component" "control")) .Release.Namespace .Values.control.service.port | quote }}
+            - name: MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tali.controlPlaneMcpSecretName" . }}
+                  key: token
+            - name: CONTROL_PLANE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tali.controlPlaneMcpSecretName" . }}
+                  key: api-token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            {{- toYaml ($cfg.resources | default $defaultResources) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "tali.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    {{- include "tali.resourceAnnotations" (dict "root" . "wave" "foundation") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "tali.selectorLabels" (dict "root" . "component" $component) | nindent 6 }}
+  ports:
+    - name: http
+      port: {{ include "tali.controlPlaneMcpPort" . }}
+      targetPort: http
+{{- end }}

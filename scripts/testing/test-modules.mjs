@@ -395,8 +395,6 @@ export const testModules = [
       "scripts/testing/live-credential-bootstrap.mjs",
       "scripts/lib/dev-control-api.sh",
       "scripts/deploy-local.sh",
-      "scripts/deploy-k8s-readonly-mcp-local.sh",
-      "scripts/configure-dev-k8s-agent.mjs",
     ],
     controlTestPatterns: [
       "apps/control/server/domains/agent-ui/*.test.ts",
@@ -413,7 +411,6 @@ export const testModules = [
       "scripts/testing/chart-credentials.test.mjs",
       "scripts/testing/project-openshell-owner.test.mjs",
       "scripts/testing/delete-local.test.mjs",
-      "scripts/testing/dev-k8s-agent.test.mjs",
       "scripts/testing/create-kind-ci.test.mjs",
       "scripts/testing/control-plane-release.test.mjs",
       "scripts/testing/openshift-image-puller-rbac.test.mjs",
@@ -486,7 +483,11 @@ export const testModules = [
     workspaceTests: [{
       workspace: "@tali/builtin-agents",
       root: "apps/builtin-agents",
-      patterns: ["apps/builtin-agents/src/basic-auth.test.ts", "apps/builtin-agents/src/github.test.ts"],
+      patterns: [
+        "apps/builtin-agents/src/basic-auth.test.ts",
+        "apps/builtin-agents/src/control-plane-mcp.test.ts",
+        "apps/builtin-agents/src/github.test.ts",
+      ],
     }],
   },
   {

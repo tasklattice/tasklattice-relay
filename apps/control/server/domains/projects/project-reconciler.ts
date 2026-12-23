@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "../../infra/generated/prisma/client";
+import { ensureBuiltinMcpServers } from "../mcp/builtin-mcp-reconciler";
 import {
   DEFAULT_K8S_READONLY_PROJECT_ID,
   ensureDefaultK8sReadonlyCodexInstance,
@@ -155,6 +156,7 @@ export class ProjectReconciler {
   ): Promise<ProjectBuiltinReconcileResult> {
     const targetProjectId = options?.targetDefaultProjectId ?? DEFAULT_K8S_READONLY_PROJECT_ID;
     const blueprint = await ensureK8sReadonlyCodexBlueprint(this.db, projectId);
+    await ensureBuiltinMcpServers(this.db, projectId).catch(() => undefined);
     const blueprintCreated = Boolean(blueprint?.created);
     const catalogRecords = blueprintCreated ? 1 : 0;
     const defaultPersonalHermesConfigured = await this.ensureDefaultPersonalHermes(projectId);

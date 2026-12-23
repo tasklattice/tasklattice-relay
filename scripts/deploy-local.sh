@@ -324,11 +324,6 @@ if [[ "$enable_keycloak" == "true" ]]; then
 fi
 
 control_helm_args=(--set-string "control.publicUrls[0]=$control_public_url")
-# Helm owns the inspector, its credentials, and its read-only Kubernetes RBAC.
-case "${K8S_OPS_ENABLED:-true}" in
-  true|false) control_helm_args+=(--set "k8sReadonlyMcp.enabled=${K8S_OPS_ENABLED:-true}") ;;
-  *) echo "K8S_OPS_ENABLED must be true or false." >&2; exit 2 ;;
-esac
 
 example_mcp_helm_args=()
 if [[ "$enable_example_mcp" == "true" ]]; then

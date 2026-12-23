@@ -54,10 +54,13 @@ describe("resolveMcpServerBrand", () => {
     }, registryServers)).toBe("kubernetes");
   });
 
-  it("distinguishes the two built-in registry entries", () => {
+  it("distinguishes the built-in registry entries including Argo CD and Argo Workflows", () => {
     const entry = { description: "Project MCP", version: "1.0.0" };
     expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/control_plane" })).toBe("tali");
     expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/self_k8s" })).toBe("kubernetes");
+    expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/k8s-readonly-mcp" })).toBe("kubernetes");
+    expect(resolveMcpRegistryBrand({ ...entry, name: "io.argoproj/argocd-mcp" })).toBe("argo");
+    expect(resolveMcpRegistryBrand({ ...entry, name: "io.argoproj/argo-workflows-mcp" })).toBe("argo");
   });
 
   it("uses the referenced MCP Registry server entry", () => {
@@ -95,6 +98,39 @@ describe("resolveMcpServerBrand", () => {
       name: "k8s-readonly-mcp",
       endpoint: "http://tali-relay-k8s-readonly-mcp.tali.svc.cluster.local:8080/mcp",
     }, registryServers)).toBe("kubernetes");
+  });
+
+  it("resolves preset icons for self-hosted MCP workloads regardless of custom name", () => {
+    expect(resolveMcpServerBrand({
+      name: "prod-cluster",
+      selfHosted: {
+        presetId: "kubernetes",
+        image: "ghcr.io/containers/kubernetes-mcp-server:v0.2.0",
+        port: 8080,
+        mcpPath: "/mcp",
+        readOnly: true,
+        config: {},
+        secretRefs: {},
+        phase: "RUNNING",
+        desiredReplicas: 1,
+        readyReplicas: 1,
+      },
+    }, registryServers)).toBe("kubernetes");
+    expect(resolveMcpServerBrand({
+      name: "gitops-prod",
+      selfHosted: {
+        presetId: "argocd",
+        image: "ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1",
+        port: 3000,
+        mcpPath: "/mcp",
+        readOnly: true,
+        config: {},
+        secretRefs: {},
+        phase: "RUNNING",
+        desiredReplicas: 1,
+        readyReplicas: 1,
+      },
+    }, registryServers)).toBe("argo");
   });
 
   it("keeps unknown custom servers on the generic fallback", () => {

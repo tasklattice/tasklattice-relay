@@ -111,11 +111,22 @@ const controlConfigSchema = z
       imagePullPolicy: z.enum(["Always", "IfNotPresent", "Never"]).default("IfNotPresent"),
       imagePullSecrets: z.array(z.object({ name: z.string().min(1) }).strict()).default([]),
     }).strict().prefault({}),
-    k8s_readonly_mcp: z.object({
-      enabled: z.boolean().default(false),
-      endpoint: z.string().trim().default(""),
-      auth_reference: z.string().trim().default(""),
+    service_api: z.object({
+      control_plane_mcp_token: z.string().trim().default(""),
     }).strict().prefault({}),
+    builtin_mcp_servers: z.array(
+      z.object({
+        id: z.string().trim().min(1),
+        name: z.string().trim().min(1),
+        alias: z.string().trim().min(1),
+        description: z.string().trim().default(""),
+        category: z.string().trim().default("Operations"),
+        endpoint: z.string().trim().url(),
+        auth_type: z.enum(["none", "bearer_token", "api_key", "basic", "authorization"]).default("none"),
+        auth_reference: z.string().trim().default(""),
+        internal_network_only: z.boolean().default(true),
+      }).strict(),
+    ).default([]),
   })
   .strict();
 

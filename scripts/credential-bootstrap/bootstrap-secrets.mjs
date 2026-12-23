@@ -75,8 +75,11 @@ function substitute(value, credentials) {
 function derivedCredentials(credentials) {
   return {
     ...credentials,
-    k8sReadonlyMcpToken: createHmac("sha256", credentials.authSecret)
-      .update("tali:k8s-readonly-mcp-token:v1")
+    controlPlaneMcpToken: createHmac("sha256", credentials.authSecret)
+      .update("tali:control-plane-mcp-token:v1")
+      .digest("hex"),
+    controlPlaneApiToken: createHmac("sha256", credentials.authSecret)
+      .update("tali:control-plane-api-token:v1")
       .digest("hex"),
   };
 }

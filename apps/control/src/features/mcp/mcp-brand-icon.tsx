@@ -1,4 +1,5 @@
 import {
+  siArgo,
   siAtlassian,
   siCloudflare,
   siGithub,
@@ -16,6 +17,8 @@ import { BrandMark } from "@/components/brand/brand-logo";
 import { cn } from "@/lib/utils";
 
 const icons: Record<string, SimpleIcon> = {
+  argo: siArgo,
+  argocd: siArgo,
   atlassian: siAtlassian,
   cloudflare: siCloudflare,
   "cloudflare-docs": siCloudflare,
@@ -73,7 +76,7 @@ export function McpBrandIcon({
 }
 
 type BrandableServer = Pick<McpServerDefinition, "endpoint" | "name" | "sourceUrl" | "templateId">
-  & Partial<Pick<McpServerDefinition, "id">>;
+  & Partial<Pick<McpServerDefinition, "id" | "selfHosted">>;
 
 // Resolve built-in identities before inspecting a shared cluster hostname.
 function builtInBrand(id: string | undefined): string | undefined {
@@ -83,7 +86,15 @@ function builtInBrand(id: string | undefined): string | undefined {
       return "tali";
     case "k8s-readonly-mcp":
     case "io.tasklattice/self_k8s":
+    case "io.tasklattice/k8s-readonly-mcp":
       return "kubernetes";
+    case "argocd-mcp":
+    case "argo-workflows-mcp":
+    case "io.tasklattice/argocd":
+    case "io.tasklattice/argo_workflows":
+    case "io.argoproj/argocd-mcp":
+    case "io.argoproj/argo-workflows-mcp":
+      return "argo";
   }
 }
 
@@ -110,6 +121,8 @@ export function resolveMcpServerBrand(
   server: BrandableServer,
   registryServers: readonly McpRegistryServerResponse[],
 ): string {
+  if (server.selfHosted?.presetId === "kubernetes") return "kubernetes";
+  if (server.selfHosted?.presetId === "argocd" || server.selfHosted?.presetId === "argo-workflows") return "argo";
   const builtIn = builtInBrand(server.id) ?? builtInBrand(server.templateId);
   if (builtIn) return builtIn;
   if (!server.id && server.name === "TaskLattice Relay Control Plane") return "tali";
@@ -142,6 +155,7 @@ function inferKnownBrand(identity: string): string {
   const knownBrands: ReadonlyArray<[brand: string, signals: readonly string[]]> = [
     ["github", ["github", "githubcopilot"]],
     ["kubernetes", ["kubernetes", "k8s"]],
+    ["argo", ["argocd", "argo-workflows", "argo_workflows", "argoproj"]],
     ["cloudflare", ["cloudflare"]],
     ["atlassian", ["atlassian", "jira", "confluence"]],
     ["slack", ["slack"]],
