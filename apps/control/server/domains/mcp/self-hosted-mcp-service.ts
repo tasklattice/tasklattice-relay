@@ -11,7 +11,7 @@ import {
   type ManagedMcpRuntimeClient,
 } from "../../infra/kubernetes/managed-mcp-runtime-client";
 import { createSecretStore, type SecretStore } from "../../infra/secrets/secret-store";
-import { ensureK8sReadonlyCodexBlueprint } from "../agent-garden/k8s-readonly-codex-seed";
+import { ensureAllBuiltinSpecialistBlueprints } from "../agent-garden/builtin-specialist-blueprints";
 import { ProjectStore } from "../projects/project-store";
 import { discoverUpstreamMcpTools } from "./relay-mcp-client";
 
@@ -105,13 +105,11 @@ export class SelfHostedMcpService {
           discoveredAt: new Date().toISOString(),
           tools,
         });
-        if (updated.selfHosted?.presetId === "kubernetes" && updated.selfHosted.readOnly) {
-          await ensureK8sReadonlyCodexBlueprint(this.db, projectId).catch((blueprintError) => {
-            console.warn(
-              `[self-hosted-mcp] failed to sync Kubernetes inspector blueprint for ${projectId}: ${safeError(blueprintError)}`,
-            );
-          });
-        }
+        await ensureAllBuiltinSpecialistBlueprints(this.db, projectId).catch((blueprintError) => {
+          console.warn(
+            `[self-hosted-mcp] failed to sync built-in specialist blueprints for ${projectId}: ${safeError(blueprintError)}`,
+          );
+        });
       } catch (discoveryError) {
         await store.saveMcpDiscovery(updated.id, {
           status: "UNAVAILABLE",

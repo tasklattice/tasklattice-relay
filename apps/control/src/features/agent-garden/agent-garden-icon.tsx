@@ -26,6 +26,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  siArgo,
+  siJupyter,
   siKubernetes,
   siOpenapiinitiative,
   siPostgresql,
@@ -65,6 +67,9 @@ const catalogIcons: Record<string, { icon: LucideIcon; colorClass?: string }> = 
 
 const catalogSimpleIcons: Record<string, SimpleIcon> = {
   "k8s-iac": siKubernetes,
+  "argocd-ops": siArgo,
+  "argo-workflows-ops": siArgo,
+  "jupyter-analyst": siJupyter,
   openapi: siOpenapiinitiative,
   "sql-schema": siPostgresql,
   "log-rca": siPrometheus,

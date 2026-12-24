@@ -70,7 +70,10 @@ import {
   durableMemoryEnabledForProject,
 } from "../memories/durable-memory-feature";
 import { InstanceLifecycleOperationService } from "./instance-lifecycle-service";
-import { K8S_READONLY_CARD_ID } from "../agent-garden/k8s-readonly-codex-seed";
+import {
+  K8S_READONLY_CARD_ID,
+  LEGACY_K8S_READONLY_CARD_ID,
+} from "../agent-garden/k8s-readonly-codex-seed";
 import {
   BOOTSTRAP_MARKER_DEFAULT_CODEX_OPS,
   dismissProjectBootstrapMarker,
@@ -1034,7 +1037,7 @@ export class InstanceService {
     }
     try {
       await this.store.softDelete(id);
-      if (agent.name === K8S_READONLY_CARD_ID) {
+      if (agent.name === K8S_READONLY_CARD_ID || agent.name === LEGACY_K8S_READONLY_CARD_ID) {
         await dismissProjectBootstrapMarker(
           this.store.database(),
           this.store.projectId,

@@ -1,10 +1,11 @@
 import type { Prisma, PrismaClient } from "../../infra/generated/prisma/client";
 import { ensureBuiltinMcpServers } from "../mcp/builtin-mcp-reconciler";
+import { ensureAllBuiltinSpecialistBlueprints } from "../agent-garden/builtin-specialist-blueprints";
 import {
   DEFAULT_K8S_READONLY_PROJECT_ID,
   ensureDefaultK8sReadonlyCodexInstance,
-  ensureK8sReadonlyCodexBlueprint,
   K8S_READONLY_CARD_ID,
+  LEGACY_K8S_READONLY_CARD_ID,
   type DefaultCodexInstanceCreator,
 } from "../agent-garden/k8s-readonly-codex-seed";
 import { durableMemoryAvailableForProject } from "../memories/durable-memory-feature";
@@ -155,10 +156,10 @@ export class ProjectReconciler {
     },
   ): Promise<ProjectBuiltinReconcileResult> {
     const targetProjectId = options?.targetDefaultProjectId ?? DEFAULT_K8S_READONLY_PROJECT_ID;
-    const blueprint = await ensureK8sReadonlyCodexBlueprint(this.db, projectId);
+    const { createdCount } = await ensureAllBuiltinSpecialistBlueprints(this.db, projectId);
     await ensureBuiltinMcpServers(this.db, projectId).catch(() => undefined);
-    const blueprintCreated = Boolean(blueprint?.created);
-    const catalogRecords = blueprintCreated ? 1 : 0;
+    const blueprintCreated = createdCount > 0;
+    const catalogRecords = createdCount;
     const defaultPersonalHermesConfigured = await this.ensureDefaultPersonalHermes(projectId);
 
     if (projectId !== targetProjectId) {
@@ -213,7 +214,10 @@ export class ProjectReconciler {
     // If an instance already existed before markers were introduced, backfill the
     // tombstone so subsequent reconciles short-circuit in one PK lookup.
     const preexisting = await this.db.agentRecord.findFirst({
-      where: { projectId, creationIdempotencyKey: K8S_READONLY_CARD_ID },
+      where: {
+        projectId,
+        creationIdempotencyKey: { in: [K8S_READONLY_CARD_ID, LEGACY_K8S_READONLY_CARD_ID] },
+      },
       select: { deletedAt: true },
     });
     if (preexisting) {

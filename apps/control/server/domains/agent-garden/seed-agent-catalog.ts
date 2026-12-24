@@ -1,6 +1,6 @@
 import type { PrismaClient } from "../../infra/generated/prisma/client";
 import { ensureBuiltinMcpServers } from "../mcp/builtin-mcp-reconciler";
-import { ensureK8sReadonlyCodexBlueprint } from "./k8s-readonly-codex-seed";
+import { ensureAllBuiltinSpecialistBlueprints } from "./builtin-specialist-blueprints";
 
 export interface AgentCatalogSeedResult {
   projects: number;
@@ -18,9 +18,8 @@ export async function seedAgentCatalogForExistingProjects(
   let records = 0;
 
   for (const project of projects) {
-    if ((await ensureK8sReadonlyCodexBlueprint(database, project.id))?.created) {
-      records += 1;
-    }
+    const { createdCount } = await ensureAllBuiltinSpecialistBlueprints(database, project.id);
+    records += createdCount;
     await ensureBuiltinMcpServers(database, project.id, { skipDiscovery: true });
   }
 

@@ -43,7 +43,14 @@ import {
 import { AgentGardenStore } from "./agent-garden-store";
 import { builtInAgentCatalog } from "./built-in-agent-catalog";
 import { difyBridgePaths, normalizeDifyApiBase, probeDifyApp } from "./dify-bridge";
-import { ensureK8sReadonlyCodexBlueprint, k8sInspectorCreationDefaults } from "./k8s-readonly-codex-seed";
+import {
+  applyBuiltinSpecialistCreationDefaults,
+  buildBuiltinSpecialistCatalogCards,
+  BUILTIN_SPECIALIST_BLUEPRINTS,
+  ensureAllBuiltinSpecialistBlueprints,
+  ensureBuiltinSpecialistBlueprintById,
+  getBuiltinSpecialistBlueprint,
+} from "./builtin-specialist-blueprints";
 
 function safeError(error: unknown): string {
   return (
@@ -269,7 +276,7 @@ export class AgentGardenService {
   }
 
   async snapshot(ownerUserId?: string): Promise<AgentGardenSnapshot> {
-    const inspector = await ensureK8sReadonlyCodexBlueprint(
+    const { resultsById: specialistBlueprints } = await ensureAllBuiltinSpecialistBlueprints(
       this.store.database(),
       this.store.projectId,
     );
@@ -279,18 +286,27 @@ export class AgentGardenService {
       this.developedAgents(ownerUserId),
       this.store.listAgents(ownerUserId),
     ]);
-    const builtInIds = new Set(
-      builtInAgentCatalog.map((agent) => agent.id),
+    const builtInIds = new Set([
+      ...builtInAgentCatalog.map((agent) => agent.id),
+      ...BUILTIN_SPECIALIST_BLUEPRINTS.flatMap((spec) =>
+        spec.legacyCardId ? [spec.id, spec.legacyCardId] : [spec.id],
+      ),
+    ]);
+    const persistedById = new Map(persistedAgents.map((agent) => [agent.id, agent]));
+    const specialistCards = buildBuiltinSpecialistCatalogCards(
+      specialistBlueprints,
+      persistedById,
     );
     return {
       agents: [
         ...builtInAgentCatalog,
+        ...specialistCards,
         ...persistedAgents.filter(
           (agent) =>
             !builtInIds.has(agent.id) &&
             (agent.source !== "BUILT_IN" ||
               agent.configuration.onboardingSource === "MANAGED_BLUEPRINT"),
-        ).map((agent) => k8sInspectorCreationDefaults(agent, inspector)),
+        ).map((agent) => applyBuiltinSpecialistCreationDefaults(agent, specialistBlueprints)),
         ...developedAgents,
       ],
       instances: [...managedInstances, ...developedInstances],
@@ -732,6 +748,19 @@ export class AgentGardenService {
     id: string,
     ownerUserId?: string,
   ): Promise<AgentGardenEntry> {
+    const specialistSpec = getBuiltinSpecialistBlueprint(id);
+    if (specialistSpec) {
+      const result = await ensureBuiltinSpecialistBlueprintById(
+        this.store.database(),
+        this.store.projectId,
+        specialistSpec.id,
+      );
+      const resultsById = new Map(result ? [[specialistSpec.id, result]] : []);
+      const persisted = await this.store.getAgent(specialistSpec.id);
+      const persistedById = new Map(persisted ? [[persisted.id, persisted]] : []);
+      return buildBuiltinSpecialistCatalogCards(resultsById, persistedById)
+        .find((card) => card.id === specialistSpec.id)!;
+    }
     const current = await this.requireProjectRegisteredAgent(id);
     let checking = await this.saveAgent({
       ...current,
@@ -1144,7 +1173,7 @@ export class AgentGardenService {
       .slice(0, 80);
     const id = slugBase || `${input.agentPlatform}-agent-${randomUUID().slice(0, 6)}`;
     const existing = await this.store.getAgent(id);
-    if (existing && existing.source === "BUILT_IN") {
+    if ((existing && existing.source === "BUILT_IN") || getBuiltinSpecialistBlueprint(id)) {
       throw new Error("Built-in Agent Cards cannot be overwritten. Choose a distinct Card name.");
     }
     const isServiceCapable = input.servingMode === "hybrid" || input.servingMode === "service";

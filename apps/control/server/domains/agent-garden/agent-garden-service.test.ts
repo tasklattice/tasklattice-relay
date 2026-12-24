@@ -134,9 +134,19 @@ describe("AgentGardenService", () => {
     });
     expect(
       snapshot.agents
-        .filter((agent) => agent.usageCapabilities.interactive)
+        .filter((agent) => agent.usageMode === "INTERACTIVE")
         .map((agent) => agent.name),
     ).toEqual(["Hermes", "OpenClaw", "Codex", "Claude Code"]);
+    expect(
+      snapshot.agents
+        .filter((agent) => agent.configuration.onboardingSource === "MANAGED_BLUEPRINT")
+        .map((agent) => ({ id: agent.id, status: agent.status })),
+    ).toEqual([
+      { id: "k8s-ops", status: "UNAVAILABLE" },
+      { id: "argocd-ops", status: "UNAVAILABLE" },
+      { id: "argo-workflows-ops", status: "UNAVAILABLE" },
+      { id: "jupyter-analyst", status: "UNAVAILABLE" },
+    ]);
     expect(
       snapshot.agents.some((agent) => agent.id === "claude-code"),
     ).toBe(false);
