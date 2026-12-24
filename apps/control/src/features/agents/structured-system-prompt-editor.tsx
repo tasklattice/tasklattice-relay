@@ -22,10 +22,10 @@ You are a dedicated Data Platform specialist working inside an internal enterpri
 - Follow with structured evidence (tables, metrics, or exact file/query references).`;
 
 export const PROMPT_SECTIONS = [
-  { key: "role", label: "## Role & Context", pattern: /^##\s*(role|context|persona|background|背景|角色)/im },
-  { key: "workflow", label: "## Workflow", pattern: /^##\s*(responsibilit|workflow|steps|task|流程|职责)/im },
-  { key: "guardrails", label: "## Guardrails", pattern: /^##\s*(guardrail|constraint|rule|policy|约束|规范)/im },
-  { key: "output", label: "## Output Format", pattern: /^##\s*(output|response|format|return|输出|返回)/im },
+  { key: "role", label: "Role & Context", pattern: /(?:^##\s*(role|context|persona|background|背景|角色)|<role\b)/im },
+  { key: "workflow", label: "Workflow", pattern: /(?:^##\s*(responsibilit|workflow|steps|task|流程|职责)|<workflow\b)/im },
+  { key: "guardrails", label: "Guardrails", pattern: /(?:^##\s*(guardrail|constraint|rule|policy|约束|规范)|<guardrails\b)/im },
+  { key: "output", label: "Output Format", pattern: /(?:^##\s*(output|response|format|return|输出|返回)|<output_contract\b)/im },
 ] as const;
 
 export function StructuredSystemPromptEditor({
@@ -102,7 +102,7 @@ export function StructuredSystemPromptEditor({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           className={cn(
-            "relative z-10 resize-y border-0 bg-transparent font-mono text-xs leading-5 shadow-none focus-visible:ring-0",
+            "relative z-10 resize-y rounded-none border-0 bg-transparent font-mono text-xs leading-5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent",
             minHeightClassName,
           )}
         />
