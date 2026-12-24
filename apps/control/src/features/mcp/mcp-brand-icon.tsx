@@ -3,6 +3,7 @@ import {
   siAtlassian,
   siCloudflare,
   siGithub,
+  siJupyter,
   siKubernetes,
   siMysql,
   siPostgresql,
@@ -25,6 +26,8 @@ const icons: Record<string, SimpleIcon> = {
   context7: siUpstash,
   "context7-docs": siUpstash,
   github: siGithub,
+  jupyter: siJupyter,
+  jupyterhub: siJupyter,
   k8s: siKubernetes,
   kubernetes: siKubernetes,
   mysql: siMysql,
@@ -95,6 +98,9 @@ function builtInBrand(id: string | undefined): string | undefined {
     case "io.argoproj/argocd-mcp":
     case "io.argoproj/argo-workflows-mcp":
       return "argo";
+    case "jupyter-mcp":
+    case "org.jupyter/jupyterhub-mcp":
+      return "jupyter";
   }
 }
 
@@ -123,6 +129,7 @@ export function resolveMcpServerBrand(
 ): string {
   if (server.selfHosted?.presetId === "kubernetes") return "kubernetes";
   if (server.selfHosted?.presetId === "argocd" || server.selfHosted?.presetId === "argo-workflows") return "argo";
+  if (server.selfHosted?.presetId === "jupyter") return "jupyter";
   const builtIn = builtInBrand(server.id) ?? builtInBrand(server.templateId);
   if (builtIn) return builtIn;
   if (!server.id && server.name === "TaskLattice Relay Control Plane") return "tali";
@@ -156,6 +163,7 @@ function inferKnownBrand(identity: string): string {
     ["github", ["github", "githubcopilot"]],
     ["kubernetes", ["kubernetes", "k8s"]],
     ["argo", ["argocd", "argo-workflows", "argo_workflows", "argoproj"]],
+    ["jupyter", ["jupyter", "jupyterhub", "datalayer/jupyter-mcp-server"]],
     ["cloudflare", ["cloudflare"]],
     ["atlassian", ["atlassian", "jira", "confluence"]],
     ["slack", ["slack"]],

@@ -187,6 +187,40 @@ export function buildContainerSpec(input: ManagedMcpDeployInput, secretName: str
       healthPath = undefined;
       break;
     }
+    case "jupyter": {
+      args = [
+        "start",
+        "--transport",
+        "streamable-http",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        String(port),
+      ];
+      env.push(
+        { name: "TRANSPORT", value: "streamable-http" },
+        { name: "HOST", value: "0.0.0.0" },
+        { name: "PORT", value: String(port) },
+        { name: "JUPYTERLAB", value: "True" },
+        { name: "START_NEW_CODE_SANDBOX", value: deployment.readOnly ? "False" : "True" },
+      );
+      if (deployment.config.jupyterUrl) {
+        env.push({ name: "JUPYTER_URL", value: deployment.config.jupyterUrl });
+      }
+      if (deployment.config.documentId) {
+        env.push({ name: "DOCUMENT_ID", value: deployment.config.documentId });
+      }
+      if (inboundAuthToken) {
+        secretEnv("MCP_TOKEN", "MCP_TOKEN");
+      } else {
+        args.push("--insecure-mcp-noauth");
+      }
+      if (envSecrets.JUPYTER_TOKEN) {
+        secretEnv("JUPYTER_TOKEN", "JUPYTER_TOKEN");
+      }
+      healthPath = "/api/healthz";
+      break;
+    }
     case "custom":
     default: {
       args = [...(customArgs ?? [])];
@@ -307,7 +341,10 @@ export class KubernetesManagedMcpRuntimeClient implements ManagedMcpRuntimeClien
     if (input.inboundAuthToken) {
       if (input.deployment.presetId === "argocd") {
         secretData.MCP_AUTH_TOKEN = input.inboundAuthToken;
-      } else if (input.deployment.presetId === "custom") {
+      } else if (
+        input.deployment.presetId === "custom"
+        || input.deployment.presetId === "jupyter"
+      ) {
         secretData.MCP_TOKEN = input.inboundAuthToken;
       }
     }

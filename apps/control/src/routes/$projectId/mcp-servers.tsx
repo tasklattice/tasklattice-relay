@@ -718,6 +718,57 @@ function McpServers() {
                 </>
               ) : null}
 
+              {draft.selfHosted.presetId === "jupyter" ? (
+                <>
+                  <Field label="Jupyter / JupyterHub URL" id="mcp-jupyter-url" required>
+                    <Input
+                      id="mcp-jupyter-url"
+                      className="h-11 font-mono"
+                      required
+                      value={draft.selfHosted.config.jupyterUrl ?? ""}
+                      onChange={(event) => setDraft({
+                        ...draft,
+                        selfHosted: {
+                          ...draft.selfHosted!,
+                          config: { ...draft.selfHosted!.config, jupyterUrl: event.target.value },
+                        },
+                      })}
+                      placeholder="https://jupyterhub.internal/user/alice"
+                    />
+                  </Field>
+                  <Field
+                    label="Jupyter / JupyterHub API Token"
+                    id="mcp-jupyter-token"
+                    required={!draft.selfHosted.secretRefs.JUPYTER_TOKEN}
+                  >
+                    <Input
+                      id="mcp-jupyter-token"
+                      type="password"
+                      className="h-11 font-mono"
+                      required={!draft.selfHosted.secretRefs.JUPYTER_TOKEN}
+                      value={secretInputs.JUPYTER_TOKEN ?? ""}
+                      onChange={(event) => setSecretInputs({ ...secretInputs, JUPYTER_TOKEN: event.target.value })}
+                      placeholder={draft.selfHosted.secretRefs.JUPYTER_TOKEN ? "Saved in Secret store — leave blank to keep" : "Paste JupyterHub or Jupyter Server token"}
+                    />
+                  </Field>
+                  <Field label="Default Notebook Path (optional)" id="mcp-jupyter-doc">
+                    <Input
+                      id="mcp-jupyter-doc"
+                      className="h-11 font-mono"
+                      value={draft.selfHosted.config.documentId ?? ""}
+                      onChange={(event) => setDraft({
+                        ...draft,
+                        selfHosted: {
+                          ...draft.selfHosted!,
+                          config: { ...draft.selfHosted!.config, documentId: event.target.value },
+                        },
+                      })}
+                      placeholder="notebooks/analysis.ipynb (leave blank to browse)"
+                    />
+                  </Field>
+                </>
+              ) : null}
+
               {draft.selfHosted.presetId === "custom" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Container Port" id="mcp-custom-port" required>

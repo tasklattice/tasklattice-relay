@@ -215,6 +215,7 @@ export const selfHostedMcpPresetIdSchema = z.enum([
   "kubernetes",
   "argocd",
   "argo-workflows",
+  "jupyter",
   "custom",
 ]);
 export type SelfHostedMcpPresetId = z.infer<typeof selfHostedMcpPresetIdSchema>;
@@ -337,6 +338,21 @@ export const selfHostedMcpPresets: readonly SelfHostedMcpPresetDefinition[] = [
     defaultMcpPath: "/mcp",
     defaultReadOnly: true,
     defaultAuthType: "none",
+  },
+  {
+    id: "jupyter",
+    name: "Jupyter / JupyterHub MCP",
+    defaultAlias: "jupyter",
+    defaultServerName: "jupyter-mcp",
+    description:
+      "Deploy datalayer/jupyter-mcp-server inside this Project namespace to inspect, edit, and execute notebooks on a remote Jupyter Server or JupyterHub.",
+    brand: "jupyter",
+    repositoryUrl: "https://github.com/datalayer/jupyter-mcp-server",
+    defaultImage: "docker.io/datalayer/jupyter-mcp-server:2.2.7",
+    defaultPort: 4040,
+    defaultMcpPath: "/mcp",
+    defaultReadOnly: false,
+    defaultAuthType: "bearer_token",
   },
   {
     id: "custom",

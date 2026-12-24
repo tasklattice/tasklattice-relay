@@ -232,6 +232,17 @@
       "compressedSizeBytes": 20412,
       "unpackedSizeBytes": 61444,
       "fileCount": 7
+    },
+    {
+      "skillId": "jupyter-notebook",
+      "version": "1.0.0",
+      "archive": "jupyter-notebook-1.0.0.tar.gz",
+      "archiveFormat": "tar+gzip",
+      "contentType": "application/gzip",
+      "digest": "sha256:88e94fe1b31244c94a54b6d1a1122eeebe6a0c02c0cc282e7fbb34457e52aaf5",
+      "compressedSizeBytes": 13646,
+      "unpackedSizeBytes": 31353,
+      "fileCount": 12
     }
   ]
 }

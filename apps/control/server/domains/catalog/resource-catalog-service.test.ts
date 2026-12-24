@@ -111,7 +111,8 @@ describe("ResourceCatalogService", () => {
     const service = new ResourceCatalogService(createTestStore());
     const catalog = await service.catalog();
 
-    expect(catalog.skills).toHaveLength(21);
+    expect(catalog.skills).toHaveLength(22);
+    expect(catalog.skills.some((skill) => skill.id === "jupyter-notebook")).toBe(true);
     expect(catalog.skills[0]).not.toHaveProperty("bindings");
     expect(
       catalog.skills.filter((skill) =>

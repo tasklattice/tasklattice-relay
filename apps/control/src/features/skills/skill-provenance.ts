@@ -31,6 +31,16 @@ const curatedProvenanceById: Record<string, SkillProvenance> = {
     summary:
       "Curated CI failure investigation bundle from OpenAI's official Agent Skills repository, including the check-inspection script and root-cause remediation workflow.",
   },
+  "jupyter-notebook": {
+    publisher: "OpenAI Skills",
+    originType: "Open-Source SkillHub",
+    repositoryLabel: "openai/skills · jupyter-notebook",
+    repositoryUrl: "https://github.com/openai/skills/tree/main/skills/.curated/jupyter-notebook",
+    license: "Apache-2.0",
+    brandAsset: "/assets/providers/openai.webp",
+    summary:
+      "Curated Jupyter notebook engineering bundle from OpenAI's official Agent Skills repository, packaged with experiment/tutorial templates, quality checklists, new_notebook.py, and JupyterHub MCP execution guidance.",
+  },
   "mcp-builder": {
     publisher: "Anthropic Skills",
     originType: "Open-Source SkillHub",

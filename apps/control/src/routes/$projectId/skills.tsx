@@ -51,6 +51,7 @@ import {
   siGithub,
   siGithubactions,
   siHelm,
+  siJupyter,
   siKubernetes,
   siPostgresql,
   siPrometheus,
@@ -947,6 +948,7 @@ const skillSimpleIconsById: Record<string, SimpleIcon> = {
   "infrastructure-change-review": siTerraform,
   "skill-sql-query": siPostgresql,
   "gh-fix-ci": siGithubactions,
+  "jupyter-notebook": siJupyter,
   "incident-triage": siPrometheus,
 };
 
@@ -955,6 +957,7 @@ const skillIconsById: Record<string, LucideIcon> = {
   "mcp-builder": Blocks,
   "systematic-debugging": Bug,
   "gh-fix-ci": Workflow,
+  "jupyter-notebook": BookOpen,
   "skill-code-generation": Code2,
   "kubernetes-expert": Container,
   "helm-chart-developer": Container,

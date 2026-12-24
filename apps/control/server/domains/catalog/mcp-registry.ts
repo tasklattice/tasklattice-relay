@@ -195,6 +195,40 @@ export const builtInMcpRegistryServers: McpRegistryServerResponse[] = [
   {
     server: {
       $schema: MCP_REGISTRY_SERVER_SCHEMA_URL,
+      name: "org.jupyter/jupyterhub-mcp",
+      title: "JupyterHub MCP",
+      description: "Connect directly to a JupyterHub user server exposing the Jupyter MCP Streamable HTTP endpoint.",
+      version: "2.2.7",
+      repository: {
+        url: "https://github.com/datalayer/jupyter-mcp-server",
+        source: "github",
+      },
+      remotes: [
+        {
+          type: "streamable-http",
+          url: "https://jupyterhub.example.com/user/alice/mcp",
+        },
+      ],
+      _meta: {
+        [RELAY_META_KEY]: {
+          category: "Technical",
+          logo: "jupyter",
+          alias: "jupyterhub",
+          defaultAuthType: "bearer_token",
+          internalNetworkOnly: true,
+        } satisfies RelayMcpRegistryMeta,
+      },
+    },
+    _meta: {
+      [OFFICIAL_REGISTRY_META_KEY]: {
+        status: "active",
+        isLatest: true,
+      },
+    },
+  },
+  {
+    server: {
+      $schema: MCP_REGISTRY_SERVER_SCHEMA_URL,
       name: "com.atlassian/rovo-mcp-server",
       title: "Atlassian (Jira & Confluence)",
       description: "Search and update Jira work items, Confluence pages, and Compass resources.",

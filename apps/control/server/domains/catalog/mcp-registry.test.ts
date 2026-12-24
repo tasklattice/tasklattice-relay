@@ -159,13 +159,17 @@ describe("Official MCP Registry v0.1 implementation", () => {
     expect(result.servers[0]?.server.name).toBe(builtInMcpRegistryServers[0]?.server.name);
   });
 
-  it("exposes Kubernetes, Argo CD, and Argo Workflows as self-hosted presets and keeps remote registry in 2 categories", () => {
+  it("exposes Kubernetes, Argo CD, Argo Workflows, and Jupyter as self-hosted presets and keeps remote registry in 2 categories", () => {
     expect(selfHostedMcpPresets.map((preset) => preset.id)).toEqual([
       "kubernetes",
       "argocd",
       "argo-workflows",
+      "jupyter",
       "custom",
     ]);
+    expect(
+      builtInMcpRegistryServers.some((entry) => entry.server.name === "org.jupyter/jupyterhub-mcp"),
+    ).toBe(true);
     const categories = [...new Set(
       builtInMcpRegistryServers.map((entry) =>
         (entry.server._meta as Record<string, { category?: string }>)?.["io.tasklattice/relay"]?.category,

@@ -61,6 +61,7 @@ describe("resolveMcpServerBrand", () => {
     expect(resolveMcpRegistryBrand({ ...entry, name: "io.tasklattice/k8s-readonly-mcp" })).toBe("kubernetes");
     expect(resolveMcpRegistryBrand({ ...entry, name: "io.argoproj/argocd-mcp" })).toBe("argo");
     expect(resolveMcpRegistryBrand({ ...entry, name: "io.argoproj/argo-workflows-mcp" })).toBe("argo");
+    expect(resolveMcpRegistryBrand({ ...entry, name: "org.jupyter/jupyterhub-mcp" })).toBe("jupyter");
   });
 
   it("uses the referenced MCP Registry server entry", () => {
@@ -131,6 +132,21 @@ describe("resolveMcpServerBrand", () => {
         readyReplicas: 1,
       },
     }, registryServers)).toBe("argo");
+    expect(resolveMcpServerBrand({
+      name: "ml-notebooks",
+      selfHosted: {
+        presetId: "jupyter",
+        image: "docker.io/datalayer/jupyter-mcp-server:2.2.7",
+        port: 4040,
+        mcpPath: "/mcp",
+        readOnly: false,
+        config: {},
+        secretRefs: {},
+        phase: "RUNNING",
+        desiredReplicas: 1,
+        readyReplicas: 1,
+      },
+    }, registryServers)).toBe("jupyter");
   });
 
   it("keeps unknown custom servers on the generic fallback", () => {

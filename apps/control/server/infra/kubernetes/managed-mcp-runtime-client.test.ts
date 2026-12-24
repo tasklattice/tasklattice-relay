@@ -125,4 +125,46 @@ describe("managed-mcp-runtime-client", () => {
       "--argo-server", "argo-server.argo:2746", "--argo-insecure-skip-verify",
     ]);
   });
+
+  it("builds Jupyter / JupyterHub MCP spec with Streamable HTTP, MCP_TOKEN, and /api/healthz", () => {
+    const spec = buildContainerSpec({
+      projectId: "tp-demo",
+      namespace: "tp-demo",
+      serverId: "jupyter-1",
+      serverName: "jupyter-mcp",
+      deployment: {
+        presetId: "jupyter",
+        image: "docker.io/datalayer/jupyter-mcp-server:2.2.7",
+        port: 4040,
+        mcpPath: "/mcp",
+        readOnly: false,
+        config: {
+          jupyterUrl: "https://jupyterhub.internal/user/alice",
+          documentId: "notebooks/analysis.ipynb",
+        },
+        secretRefs: {},
+        phase: "PROVISIONING",
+        desiredReplicas: 1,
+        readyReplicas: 0,
+      },
+      inboundAuthToken: "mcp-secret",
+      envSecrets: { JUPYTER_TOKEN: "hub-api-token" },
+    }, "tali-mcp-jup-env");
+    expect(spec.args).toEqual([
+      "start", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "4040",
+    ]);
+    expect(spec.needsInClusterClusterRole).toBeUndefined();
+    expect(spec.healthPath).toBe("/api/healthz");
+    expect(spec.env).toEqual(expect.arrayContaining([
+      { name: "TRANSPORT", value: "streamable-http" },
+      { name: "HOST", value: "0.0.0.0" },
+      { name: "PORT", value: "4040" },
+      { name: "JUPYTERLAB", value: "True" },
+      { name: "START_NEW_CODE_SANDBOX", value: "True" },
+      { name: "JUPYTER_URL", value: "https://jupyterhub.internal/user/alice" },
+      { name: "DOCUMENT_ID", value: "notebooks/analysis.ipynb" },
+      { name: "MCP_TOKEN", valueFrom: { secretKeyRef: { name: "tali-mcp-jup-env", key: "MCP_TOKEN" } } },
+      { name: "JUPYTER_TOKEN", valueFrom: { secretKeyRef: { name: "tali-mcp-jup-env", key: "JUPYTER_TOKEN" } } },
+    ]));
+  });
 });
