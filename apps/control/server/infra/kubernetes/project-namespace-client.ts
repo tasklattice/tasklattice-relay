@@ -171,7 +171,10 @@ export class KubernetesProjectNamespaceClient
     if (!existing) {
       let created: V1Namespace | undefined;
       try {
-        created = await this.core.createNamespace({ body: desired });
+        created = await this.core.createNamespace({
+          body: desired,
+          fieldManager: FIELD_MANAGER,
+        });
       } catch (error) {
         if (kubernetesStatusCode(error) !== 409) {
           throw reconciliationError("creation", error);
@@ -201,7 +204,7 @@ export class KubernetesProjectNamespaceClient
         undefined,
         undefined,
         FIELD_MANAGER,
-        false,
+        true,
         PatchStrategy.ServerSideApply,
       );
     } catch (error) {

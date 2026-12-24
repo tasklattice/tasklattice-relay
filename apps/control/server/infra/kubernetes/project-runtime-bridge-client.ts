@@ -250,7 +250,7 @@ export class KubernetesProjectRuntimeBridgeClient
         undefined,
         undefined,
         FIELD_MANAGER,
-        false,
+        true,
         PatchStrategy.ServerSideApply,
       );
     }

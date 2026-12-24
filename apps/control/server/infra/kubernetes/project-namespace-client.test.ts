@@ -107,7 +107,7 @@ describe("KubernetesProjectNamespaceClient", () => {
       metadata: expect.objectContaining({ annotations: expect.objectContaining({
         "tali.io/control-release": "relay-dev", "tali.io/control-namespace": "tali",
       }) }),
-    }), undefined, undefined, "tali-control-project-runtime", false, PatchStrategy.ServerSideApply);
+    }), undefined, undefined, "tali-control-project-runtime", true, PatchStrategy.ServerSideApply);
   });
 
   it("adds deployment-configured Argo visibility to an existing Project without recreating it", async () => {
@@ -126,7 +126,7 @@ describe("KubernetesProjectNamespaceClient", () => {
           "argocd.argoproj.io/sync-options": "Prune=false,Delete=false",
         }),
       }),
-    }), undefined, undefined, "tali-control-project-runtime", false, PatchStrategy.ServerSideApply);
+    }), undefined, undefined, "tali-control-project-runtime", true, PatchStrategy.ServerSideApply);
     expect(fake.objects.patch.mock.calls[0]?.[0]?.metadata?.ownerReferences).toBeUndefined();
   });
 
@@ -154,6 +154,7 @@ describe("KubernetesProjectNamespaceClient", () => {
           name: input.namespace,
         }),
       }),
+      fieldManager: "tali-control-project-runtime",
     });
     expect(fake.objects.patch).not.toHaveBeenCalled();
   });
@@ -172,7 +173,7 @@ describe("KubernetesProjectNamespaceClient", () => {
       undefined,
       undefined,
       "tali-control-project-runtime",
-      false,
+      true,
       PatchStrategy.ServerSideApply,
     );
   });
