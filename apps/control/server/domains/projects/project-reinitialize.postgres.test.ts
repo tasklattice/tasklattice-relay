@@ -56,7 +56,7 @@ describe.skipIf(!url)("Manual Project initialization on PostgreSQL", () => {
 
   async function fixture(state: "created" | "retry" = "retry") {
     const project = await new ProjectService(db, undefined, undefined, jobs)
-      .create(auth, "dep1", `Reinitialize ${randomUUID()}`, [], "platform");
+      .create(auth, "dep1", `reinitialize-${randomUUID()}`, [], "platform");
     const [job] = await tasks(project.id);
     if (state === "retry") {
       await jobs.boss.update(queue, undefined, {

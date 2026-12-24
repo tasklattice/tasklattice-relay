@@ -46,7 +46,7 @@ describe.skipIf(!url)("Project initialization on PostgreSQL", () => {
 
   it("commits the task and all initial data atomically, then rolls both back on enqueue failure", async () => {
     const service = new ProjectService(db, undefined, undefined, jobs);
-    const created = await service.create(auth, "dep1", "Async integration", [], "platform");
+    const created = await service.create(auth, "dep1", "async-integration", [], "platform");
     projectId = created.id;
     expect(projectId).toMatch(/^tp-[a-z2-7]{13}$/);
     expect(created.initialization?.status).toBe("pending");
@@ -61,7 +61,7 @@ describe.skipIf(!url)("Project initialization on PostgreSQL", () => {
       await PgBossControlJobQueue.prototype.enqueueProjectRuntimeReconcile.apply(jobs, args);
       throw new Error("Injected queue failure");
     });
-    await expect(service.create(auth, "dep1", "Rollback integration", [], "platform")).rejects.toThrow("Injected queue failure");
+    await expect(service.create(auth, "dep1", "rollback-integration", [], "platform")).rejects.toThrow("Injected queue failure");
     failure.mockRestore();
     expect(rolledBackProjectId).toMatch(/^tp-[a-z2-7]{13}$/);
     expect(await db.project.findUnique({ where: { id: rolledBackProjectId! } })).toBeNull();
@@ -98,7 +98,7 @@ describe.skipIf(!url)("Project initialization on PostgreSQL", () => {
   let a2aSequence = 0;
   async function a2aFixture(registered = false) {
     const project = await new ProjectService(db, undefined, undefined, jobs)
-      .create(auth, "dep1", `A2A deletion integration ${++a2aSequence}`, [], "platform");
+      .create(auth, "dep1", `a2a-deletion-integration-${++a2aSequence}`, [], "platform");
     const id = project.id;
     await db.projectRuntimeTarget.update({ where: { projectId: id }, data: { status: "ready" } });
     const publisher = new ResourceOperationService(db, jobs);
